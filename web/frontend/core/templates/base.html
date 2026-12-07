@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% set page_title %}{% block title %}{{ app_name }}{% endblock %}{% endset %}
+  {% set page_description %}{% block description %}{{ site.DESCRIPTION }}{% endblock %}{% endset %}
+  <title>{{ page_title }}</title>
+  <meta name="description" content="{{ page_description | trim }}">
+  {# Pages pass canonical=True once the URL is the canonical one (they redirect otherwise) #}
+  {% if canonical %}<link rel="canonical" href="{{ request.url }}">{% endif %}
+  {% set icon = asset("apple-touch-icon.png") %}
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="{{ app_name }}">
+  <meta property="og:title" content="{{ page_title }}">
+  <meta property="og:description" content="{{ page_description | trim }}">
+  {% if canonical %}<meta property="og:url" content="{{ request.url }}">{% endif %}
+  <meta property="og:image" content="{{ icon if icon.startswith('http') else (request.base_url | string).rstrip('/') ~ icon }}">
+  <meta name="twitter:card" content="summary">
+  {# Browser toolbar color: js/theme.js keeps it on the theme's --color-bg #}
+  <meta name="theme-color" content="">
+  <link rel="icon" href="{{ asset('favicon.svg') }}" type="image/svg+xml">
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
+  <link rel="apple-touch-icon" href="{{ icon }}">
+  {# Saved light/dark choice, applied before the page paints #}
+  <script src="{{ asset('js/theme-init.js') }}"></script>
+  {# THEME setting picks the file in css/themes/ (default.css); css/core.css is every core
+     stylesheet in one (see the comment at its top) #}
+  <link rel="stylesheet" href="{{ asset('css/themes/' ~ theme ~ '.css') }}">
+  <link rel="stylesheet" href="{{ asset('css/core.css') }}">
+  {# The current feature's own CSS (declared in its Feature(styles=[...])) #}
+  {% if feature %}{% for css in feature.styles %}
+  <link rel="stylesheet" href="{{ feature.asset(css) }}">
+  {% endfor %}{% endif %}
+  {% block head %}{% endblock %}
+</head>
+<body data-page="{{ page | default('') }}">
+  {% if page != "home" %}
+  <header class="topbar">
+    <div class="container">
+      <a class="topbar__logo" href="{{ path_for('home') }}">{{ app_name }}</a>
+      <div class="topbar__search">
+        {% with compact=True %}{% include "partials/search.html" %}{% endwith %}
+      </div>
+      <span class="topbar__spacer"></span>
+      {% include "partials/nav.html" %}
+      {% include "partials/theme_toggle.html" %}
+    </div>
+  </header>
+  {% else %}
+  <header class="container home-topbar">
+    {% include "partials/theme_toggle.html" %}
+  </header>
+  {% endif %}
+
+  <main>
+    <div class="container">
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      {{ site.FOOTER }}
+      {% if has_feature("credits") %}<a class="footer__link" href="{{ path_for('credits_page') }}">Credits &amp; licenses</a>{% endif %}
+    </div>
+  </footer>
+
+  <script src="{{ asset('js/css-vars.js') }}" defer></script>
+  <script src="{{ asset('js/fetch.js') }}" defer></script>
+  <script src="{{ asset('js/theme.js') }}" defer></script>
+  <script src="{{ asset('js/search.js') }}" defer></script>
+  <script src="{{ asset('js/tabs.js') }}" defer></script>
+  <script src="{{ asset('js/info.js') }}" defer></script>
+  {% block scripts %}{% endblock %}
+  {# The current feature's own JS (declared in its Feature(scripts=[...])) #}
+  {% if feature %}{% for js in feature.scripts %}
+  <script src="{{ feature.asset(js) }}" defer></script>
+  {% endfor %}{% endif %}
+</body>
+</html>

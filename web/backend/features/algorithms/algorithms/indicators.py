@@ -1,0 +1,67 @@
+"""
+Indicators shared by every algorithm, computed with TA-Lib (https://ta-lib.org).
+
+TA-Lib is the standard open-source technical-analysis library (BSD license, in use since
+2001); its definitions match the textbook ones (e.g. Wilder's RSI). This file only adapts
+it to plain lists of closes (oldest first) and returns None when there isn't enough data,
+so callers can treat "not enough history" explicitly. Credited on the site's /credits page.
+"""
+from __future__ import annotations
+
+import math
+from typing import Dict, Optional, Sequence
+
+import numpy as np
+import pandas as pd
+import talib
+
+
+def _last(values: np.ndarray, ago: int = 0) -> Optional[float]:
+    """The value `ago` steps from the end, or None if TA-Lib had too little data (NaN)."""
+    if ago < 0 or ago >= len(values):
+        return None
+    x = float(values[len(values) - 1 - ago])
+    return None if math.isnan(x) else x
+
+
+def _array(values: Sequence[float]) -> np.ndarray:
+    return np.asarray(values, dtype=float)
+
+
+def sma(values: Sequence[float], window: int, ago: int = 0) -> Optional[float]:
+    """Simple moving average of the last `window` values, ending `ago` values back (TA-Lib SMA)."""
+    if window < 1 or len(values) < window:
+        return None
+    if window == 1:                                  # TA-Lib needs 2+; the average of one value is itself
+        return _last(_array(values), ago)
+    return _last(talib.SMA(_array(values), timeperiod=window), ago)
+
+
+def rsi(values: Sequence[float], period: int = 14) -> Optional[float]:
+    """Wilder's Relative Strength Index (0-100) of the latest value (TA-Lib RSI)."""
+    if period < 2 or len(values) <= period:
+        return None
+    return _last(talib.RSI(_array(values), timeperiod=period))
+
+
+def pct_change(values: Sequence[float], periods: int) -> Optional[float]:
+    """Percent change over the last `periods` values, 12.5 = +12.5% (TA-Lib ROC)."""
+    if periods < 1 or len(values) <= periods:
+        return None
+    return _last(talib.ROC(_array(values), timeperiod=periods))
+
+
+def slope(values: Sequence[float]) -> float:
+    """Least-squares slope per step over all the values (TA-Lib LINEARREG_SLOPE); 0 if < 2."""
+    if len(values) < 2:
+        return 0.0
+    return _last(talib.LINEARREG_SLOPE(_array(values), timeperiod=len(values)))
+
+
+def percentile_ranks(scores: Dict[str, float]) -> Dict[str, int]:
+    """{key: score} -> {key: 1-99}, higher score = higher rank (like IBD's RS rating; pandas rank)."""
+    if len(scores) == 1:
+        return {k: 99 for k in scores}
+    s = pd.Series(scores, dtype=float)
+    ranks = (s.rank(method="first") - 1) / (len(s) - 1)
+    return {k: int(round(1 + 98 * r)) for k, r in ranks.items()}

@@ -1,0 +1,170 @@
+"""
+Create a new feature (a home-page bubble + its page), both backend and frontend halves.
+
+    python web/scripts/new_feature.py watchlist --title "Watchlist" --description "Stocks you follow"
+
+Then restart ./run.sh: the bubble appears on the home page, linking to /watchlist.
+"""
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+WEB = Path(__file__).resolve().parent.parent
+
+BACKEND = {
+    "__init__.py": '''"""
+{title} feature.
+
+    backend/features/{key}/    config.py  <- SETTINGS for this feature
+                               pages.py, api.py, service.py
+    frontend/features/{key}/   templates/{key}/{key}.html, static/ ({key}.css, {key}.js, icon.svg)
+"""
+from ...core.features import Feature
+from . import config
+from .api import router as api_router
+from .pages import router as page_router
+
+feature = Feature(
+    key="{key}",
+    title=config.TILE_TITLE,
+    description=config.TILE_DESCRIPTION,
+    page_router=page_router,
+    api_router=api_router,
+    order=config.TILE_ORDER,
+    styles=["{key}.css"],
+    scripts=["{key}.js"],
+)
+''',
+    "config.py": '''"""
+{title} settings: the one file to edit to change this feature.
+
+Plain values only. ./run.sh reloads after you save.
+"""
+
+# ---------------------------------------------------------------- home-page tile
+TILE_TITLE = "{title}"
+TILE_DESCRIPTION = "{description}"
+TILE_ORDER = {order}                # position among tiles (lower = first)
+
+# ---------------------------------------------------------------- page text
+PAGE_TITLE = "{title}"
+
+# ---------------------------------------------------------------- freshness
+CACHE_SECONDS = 60          # how long service results are reused
+''',
+    "pages.py": '''"""
+{title} HTML pages.
+
+    /{key}
+"""
+from fastapi import APIRouter, Request
+
+from ...templating import page_renderer
+from . import config, service
+
+router = APIRouter(include_in_schema=False)
+render_page = page_renderer(__package__, "{key}", cfg=config)   # adds this feature's CSS/JS to every page
+
+
+@router.get("/{key}")
+def {key}_page(request: Request):
+    return render_page(request, "{key}/{key}.html", {{"data": service.get_overview()}})
+''',
+    "api.py": '''"""
+{title} JSON API (mounted under /api/v1).
+
+    /api/v1/{key}
+"""
+from fastapi import APIRouter
+
+from . import service
+
+router = APIRouter(prefix="/{key}", tags=["{key}"])
+
+
+@router.get("")
+def api_overview():
+    return service.get_overview()
+''',
+    "service.py": '''"""
+{title} logic. The only file in this feature that calls data_stream or backend/sources/
+(outside services: add a client there, see sources/__init__.py).
+
+Raise errors from core/errors.py (NotFound, Unavailable, UpstreamError): the app turns
+them into the right HTTP status, JSON for the API and a friendly page for browsers.
+"""
+from __future__ import annotations
+
+# import data_stream as ds
+# from ...core.cache import ttl_cache
+# from ...core.errors import NotFound
+from . import config  # noqa: F401  (settings: config.CACHE_SECONDS, ...)
+
+
+def get_overview() -> dict:
+    return {{"message": "{title} is ready to build."}}
+''',
+}
+
+FRONTEND = {
+    "templates/{key}/{key}.html": '''{{% extends "base.html" %}}
+
+{{% block title %}}{{{{ cfg.PAGE_TITLE }}}} · {{{{ app_name }}}}{{% endblock %}}
+
+{{% block content %}}
+<section class="{key}">
+  <h1 class="{key}__title">{{{{ cfg.PAGE_TITLE }}}}</h1>
+  <p class="muted">{{{{ data.message }}}}</p>
+</section>
+{{% endblock %}}
+''',
+    "static/{key}.css": '''/* {title} feature styles. Loaded only on this feature's pages.
+   Use theme variables (var(--...)) only, never raw colors. */
+
+.{key}__title {{ font-size: var(--text-xl); }}
+''',
+    "static/{key}.js": '''// {title} feature script. Loaded only on this feature's pages.
+(function () {{
+}})();
+''',
+    "static/icon.svg": '''<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="8"/></svg>
+''',
+}
+
+
+def main(argv=None, web: Path = WEB) -> list:
+    """Create both halves of a feature; returns the files written."""
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("key", help="folder/URL name: lowercase letters, digits, underscores")
+    p.add_argument("--title", help="bubble title (default: from key)")
+    p.add_argument("--description", default="", help="bubble subtitle")
+    p.add_argument("--order", type=int, default=100, help="bubble position (lower = first)")
+    a = p.parse_args(argv)
+
+    if not re.fullmatch(r"[a-z][a-z0-9_]*", a.key):
+        sys.exit("Feature name must be lowercase letters/digits/underscores, starting with a letter.")
+    values = {"key": a.key, "title": a.title or a.key.replace("_", " ").title(),
+              "description": a.description, "order": a.order}
+
+    backend = web / "backend" / "features" / a.key
+    frontend = web / "frontend" / "features" / a.key
+    if backend.exists() or frontend.exists():
+        sys.exit(f"Feature {a.key!r} already exists.")
+
+    written = []
+    for root, files in ((backend, BACKEND), (frontend, FRONTEND)):
+        for rel, template in files.items():
+            path = root / rel.format(**values)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(template.format(**values))
+            written.append(path)
+            print("created", path.relative_to(web.parent))
+    print(f"\nDone. Restart ./run.sh and open http://localhost:8000/{a.key}")
+    return written
+
+
+if __name__ == "__main__":
+    main()

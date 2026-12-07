@@ -1,0 +1,18 @@
+{# Connors RSI(2) pullback (backend: algorithms/rsi2_pullback.py, settings: RSI2_* in config.py).
+   explain(): the method in a few sentences, with the settings it runs with.
+   columns(): one <th> per number shown (layouts/screen.html). data-metric = a key in the result's metrics,
+   data-format = money | pct | num | rank. static/screen.js fills the cells from these. #}
+{% macro explain() -%}
+  Larry Connors' RSI(2) pullback: price above its {{ cfg.RSI2_TREND_SMA }}-day average (a long-term
+  uptrend), a {{ cfg.RSI2_RSI_PERIOD }}-day RSI at or below {{ cfg.RSI2_MAX_RSI | round | int }} (a sharp,
+  short dip), and still below its {{ cfg.RSI2_EXIT_SMA }}-day average (it hasn't bounced yet).
+  Most oversold first.
+  <strong>YES</strong> = passes every rule.
+{%- endmacro %}
+
+{% macro columns() -%}
+  <th scope="col" data-metric="price" data-format="money">Price</th>
+  <th scope="col" data-metric="rsi" data-format="num">RSI({{ cfg.RSI2_RSI_PERIOD }})</th>
+  <th scope="col" class="algos__col-wide" data-metric="trend_sma" data-format="money">{{ cfg.RSI2_TREND_SMA }}-day avg</th>
+  <th scope="col" data-metric="above_trend_pct" data-format="pct">Above avg</th>
+{%- endmacro %}

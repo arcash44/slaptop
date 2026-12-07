@@ -1,0 +1,24 @@
+{# Fibonacci result tables (backend: fibonacci.report): "near" the level, then the "closest".
+   Filled by static/fibonacci.js. Settings: FIB_* in config.py. #}
+{% for group, title, empty in [
+     ("near", "Within " ~ (cfg.FIB_NEAR_PCT | round | int) ~ "% of the level",
+      "No companies are within " ~ (cfg.FIB_NEAR_PCT | round | int) ~ "% right now."),
+     ("closest", "The closest", "No other companies in this range.")] %}
+<section class="card algos__group" data-group="{{ group }}">
+  <h2 class="algos__group-title" data-group-title>{{ title }}</h2>
+  <p class="algos__group-empty muted" data-empty hidden>{{ empty }}</p>
+  <table class="data-table algos__table" data-table hidden>
+    <thead>
+      <tr>
+        <th scope="col">Company</th>
+        <th scope="col">Distance</th>
+        <th scope="col" class="algos__col-wide">Price → Level</th>
+        <th scope="col" class="algos__col-wide">Rally</th>
+        <th scope="col">Trend</th>
+        <th scope="col">Signal</th>
+      </tr>
+    </thead>
+    <tbody data-rows></tbody>
+  </table>
+</section>
+{% endfor %}

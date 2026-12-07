@@ -1,0 +1,20 @@
+{# Minervini Trend Template (backend: algorithms/trend_template.py, settings: TT_* in config.py).
+   explain(): the method in a few sentences, with the settings it runs with.
+   columns(): one <th> per number shown (layouts/screen.html). data-metric = a key in the result's metrics,
+   data-format = money | pct | num | rank. static/screen.js fills the cells from these. #}
+{% macro explain() -%}
+  Mark Minervini's Trend Template: price above its rising 200-day average, with the
+  50-day above the 150-day above the 200-day; at least {{ cfg.TT_MIN_ABOVE_LOW_PCT | round | int }}%
+  above its 52-week low and within {{ cfg.TT_MAX_BELOW_HIGH_PCT | round | int }}% of its 52-week high;
+  and an RS rating of {{ cfg.TT_MIN_RS }}+ (its 12-month performance ranked 1-99 against the
+  fund's other companies).
+  <strong>YES</strong> = passes every rule.
+{%- endmacro %}
+
+{% macro columns() -%}
+  <th scope="col" data-metric="price" data-format="money">Price</th>
+  <th scope="col" class="algos__col-wide" data-metric="ma200" data-format="money">200-day avg</th>
+  <th scope="col" data-metric="below_high_pct" data-format="pct">Below high</th>
+  <th scope="col" class="algos__col-wide" data-metric="above_low_pct" data-format="pct">Above low</th>
+  <th scope="col" data-metric="rs_rating" data-format="rank">RS</th>
+{%- endmacro %}

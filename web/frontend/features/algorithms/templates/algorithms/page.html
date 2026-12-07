@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{# The page for every algorithm (backend algorithms/ALGORITHMS). What differs per algorithm:
+     methods/<key>.html       its explanation (and, for a screen, its table columns)
+     layouts/<layout>.html    its result tables, filled by static/<layout>.js
+   Variables: algo, fund or stock (what it runs on), run_on, available, params, param_choices,
+   api_url, chart_range, here, link, ... #}
+{% import "algorithms/methods/" ~ algo.key ~ ".html" as method with context %}
+
+{% set on = fund or stock %}
+{% block title %}{{ algo.title }}{{ " · " ~ on.symbol if on else "" }} · {{ app_name }}{% endblock %}
+
+{% block content %}
+<section class="algos">
+  {% include "algorithms/_header.html" %}
+
+  {# ---- Controls: what to run on (tabs: a fund, a sector or one stock), then the algorithm's
+         page-adjustable settings ---- #}
+  <div class="card algos__controls">
+    {% include "algorithms/_run_on.html" %}
+    {% for p in algo.params %}
+    <div class="algos__control algos__param">
+      <span class="algos__control-label muted">{{ p.label }}</span>
+      <div class="algos__chips">
+        {% for value in param_choices[p.name] %}
+        <a class="algos__chip" href="{{ link(None, {p.name: value}) }}"
+           {% if (value - params[p.name]) | abs < 0.0001 %}aria-current="true"{% endif %}>
+          {{- "%.1f%%" | format(value * 100) if p.unit == "percent" else value -}}</a>
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  {% include "algorithms/_notices.html" %}
+  {% if not message and available %}
+  {# ---- Results: filled by static/<layout>.js from the API ---- #}
+  <div class="algos__results" data-algo-results data-algo-layout="{{ algo.layout }}"
+       data-api="{{ api_url }}" data-logo-url="{{ cfg.LOGO_URL }}" data-chart-range="{{ chart_range }}"
+       data-stock-base="{{ path_prefix('stock_page') }}">
+    <div class="algos__loading" data-algo-loading role="status">
+      <span class="spinner" aria-hidden="true"></span>
+      <span>{% if stock %}Running on {{ stock.symbol }}…{% else %}Running on up to {{ cfg.MAX_TICKERS }} companies in {{ fund.symbol }}…{% endif %}</span>
+      <span class="muted" data-algo-elapsed hidden></span>
+    </div>
+    <div class="notice algos__error" data-algo-error hidden></div>
+
+    <div data-algo-output hidden>
+      <div class="algos__summary muted" data-algo-summary></div>
+      <div class="notice" data-algo-stale role="status" hidden>These results couldn't be refreshed just now; they're from the last successful run.</div>
+      <div class="notice" data-algo-left-out role="status" hidden></div>
+      {% include "algorithms/layouts/" ~ algo.layout ~ ".html" %}
+    </div>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

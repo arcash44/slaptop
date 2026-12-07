@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block title %}{{ cfg.PAGE_TITLE }} · {{ app_name }}{% endblock %}
+
+{% block content %}
+<section class="credits">
+  <h1 class="credits__title">{{ cfg.PAGE_TITLE }}</h1>
+  <p class="muted">{{ cfg.PAGE_INTRO }}</p>
+
+  {% for heading, items in sections %}
+  <section class="card credits__group">
+    <h2 class="credits__group-title">{{ heading }}</h2>
+    <ul class="credits__list">
+      {% for c in items %}
+      <li class="credits__item">
+        <div class="credits__head">
+          {% if c.url %}<a class="credits__name" href="{{ c.url }}" rel="noopener" target="_blank">{{ c.name }}</a>
+          {% else %}<span class="credits__name">{{ c.name }}</span>{% endif %}
+          {% if c.license %}
+          {% set license_url = cfg.LICENSE_URLS.get(c.license) %}
+          {% if license_url %}<a class="credits__license" href="{{ license_url }}" rel="noopener" target="_blank">{{ c.license }}</a>
+          {% else %}<span class="credits__license">{{ c.license }}</span>{% endif %}
+          {% endif %}
+        </div>
+        <div class="muted">{{ c.use }}</div>
+        {% if c.notice %}<div class="credits__notice muted">{{ c.notice }}</div>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+
+  <p class="credits__disclaimer muted">{{ cfg.DISCLAIMER }}</p>
+</section>
+{% endblock %}

@@ -1,0 +1,43 @@
+/* Home-page feature tiles, shown as bubbles.
+   Markup: frontend/templates/partials/tile.html. Sizes/colors: theme.css "Home tiles". */
+
+.tiles {
+  display: flex; flex-wrap: wrap; justify-content: center;
+  gap: var(--tile-gap);
+  margin: 0; padding: 0; list-style: none;
+}
+
+.tile {
+  display: flex; flex-direction: column; align-items: center; gap: var(--space-3);
+  width: calc(var(--tile-size) + var(--space-8));
+  color: var(--color-text); text-align: center;
+}
+.tile:hover { text-decoration: none; color: var(--color-text); }
+
+.tile__bubble {
+  display: grid; place-items: center;
+  width: var(--tile-size); height: var(--tile-size);
+  border-radius: 50%;
+  background: var(--tile-bg);
+  border: var(--border-width) solid var(--tile-border);
+  box-shadow: var(--tile-shadow);
+  color: var(--tile-accent, var(--tile-icon-color));
+  transition: transform var(--tile-speed) ease, box-shadow var(--tile-speed) ease, border-color var(--tile-speed) ease;
+}
+.tile__bubble svg { width: var(--tile-icon-size); height: var(--tile-icon-size); }
+
+.tile:hover .tile__bubble,
+.tile:focus-visible .tile__bubble {
+  transform: translateY(calc(-1 * var(--tile-lift)));
+  box-shadow: var(--tile-shadow-hover);
+  border-color: var(--tile-ring-hover);
+}
+.tile:focus-visible { outline: none; }
+
+.tile__title { font-weight: var(--weight-bold); font-size: var(--tile-title-size); }
+.tile__description { font-size: var(--text-xs); color: var(--color-text-muted); margin-top: calc(-1 * var(--space-2)); }
+
+@media (prefers-reduced-motion: reduce) {
+  .tile__bubble { transition: none; }
+  .tile:hover .tile__bubble { transform: none; }
+}

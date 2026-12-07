@@ -1,0 +1,27 @@
+{# Reusable search bar. Works without JavaScript (plain form submit);
+   search.js adds the autocomplete dropdown.
+
+   Optional variables (set with {% with %} before including):
+     compact         smaller version without the button (top bar, page headers)
+     search_id       unique id when several search bars are on one page (default: main/top)
+     search_action   where the form submits            (default: the core search -> stock page)
+     search_api      autocomplete endpoint             (default: api("/search"))
+     result_base     where clicking a suggestion goes  (default: /stock/ + symbol)
+     placeholder     input placeholder text
+     query           pre-filled value #}
+{% set sid = search_id | default('top' if compact else 'main') %}
+<div class="search {% if compact %}search--compact{% endif %}" data-search
+     data-search-api="{{ search_api | default(api('/search')) }}"
+     data-result-base="{{ result_base | default(path_prefix('stock_page')) }}">
+  <form class="search__form" action="{{ search_action | default(path_for('search_page')) }}" method="get" role="search" autocomplete="off">
+    <label class="visually-hidden" for="search-{{ sid }}">{{ placeholder | default('Search stocks') }}</label>
+    <input class="search__input" id="search-{{ sid }}" name="q" type="search"
+           placeholder="{{ placeholder | default('Search ticker or company' if compact else 'Search a ticker or company, e.g. AAPL or Apple') }}"
+           value="{{ query | default('') }}" maxlength="64" spellcheck="false"
+           role="combobox" aria-expanded="false" aria-autocomplete="list"
+           aria-controls="search-results-{{ sid }}"
+           {% if not compact %}autofocus{% endif %}>
+    <button class="btn btn--primary" type="submit">Search</button>
+  </form>
+  <ul class="search__results" id="search-results-{{ sid }}" role="listbox" hidden></ul>
+</div>

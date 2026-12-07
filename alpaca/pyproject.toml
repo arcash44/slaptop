@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "data_stream"
+version = "0.2.0"
+description = "Stock price data helpers on top of Alpaca"
+requires-python = ">=3.9"
+# alpaca-py is pinned to a tested minor version: the rate limiter wraps its private
+# client._session (data_stream/_ratelimit.py), which a new release could change.
+dependencies = ["alpaca-py>=0.43,<0.44", "python-dotenv>=1.0", "pandas>=2.0", "numpy>=1.24"]
+
+[tool.setuptools]
+packages = ["data_stream"]          # data_stream_testing (offline fakes) is for tests only: not shipped
+
+[tool.setuptools.package-data]
+data_stream = ["*.json"]

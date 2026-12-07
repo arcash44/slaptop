@@ -1,0 +1,22 @@
+{# "How this works", behind the info button at the end of the algorithm picker
+   (partials/info.html): what the run checks, the algorithm's explanation
+   (methods/<key>.html explain()), and where the method comes from (config.py METHOD_SOURCES).
+   Variables: cfg, algo, fund, stock, method #}
+{% from "partials/info.html" import info %}
+{% call info("algo-about", "How " ~ algo.title ~ " works") %}
+  <span class="algos__explain">
+    {% if stock %}Checks <strong>{{ stock.symbol }}</strong> ({{ stock.name }}) on its own.
+    {% else %}Checks the largest holdings (up to {{ cfg.MAX_TICKERS }}) of <strong>{{ fund.symbol }}</strong>
+    ({{ fund.name }}).{% endif %} {{ method.explain() }}
+  </span>
+  {% set sources = cfg.METHOD_SOURCES.get(algo.key, []) %}
+  {% if sources %}
+  <span class="algos__sources">
+    Method:
+    {% for text, url in sources %}
+      {% if url %}<a href="{{ url }}" rel="noopener" target="_blank">{{ text }}</a>{% else %}{{ text }}{% endif %}{{ "; " if not loop.last else "." }}
+    {% endfor %}
+    {% if has_feature("credits") %}<a href="{{ path_for('credits_page') }}">Credits &amp; licenses</a>.{% endif %}
+  </span>
+  {% endif %}
+{% endcall %}

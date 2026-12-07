@@ -1,0 +1,18 @@
+/* Buttons: shared component. Uses only theme.css variables. */
+
+/* ---- Buttons -------------------------------------------------------------- */
+.btn {
+  font: inherit; font-size: var(--text-sm); font-weight: var(--weight-medium);
+  border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm);
+  background: var(--color-surface); color: var(--color-text);
+  padding: var(--space-2) var(--space-3); cursor: pointer;
+}
+.btn:hover { background: var(--color-surface-2); }
+.btn--primary {
+  background: var(--color-accent); border-color: var(--color-accent);
+  color: var(--color-accent-contrast);
+}
+.btn--primary:hover { background: var(--color-accent-hover); }
+.btn[aria-pressed="true"] { background: var(--color-surface-2); border-color: var(--color-text-muted); }
+.btn--icon { padding: var(--space-2); line-height: 1; }
+.btn--icon .icon { display: block; width: var(--icon-size); height: var(--icon-size); }

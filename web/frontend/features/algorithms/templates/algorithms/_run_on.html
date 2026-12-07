@@ -1,0 +1,47 @@
+{# "Run on": what the algorithm checks, as tabs across (components/toggle.css, core js/tabs.js).
+   One tab per fund group (config.SCAN_FUNDS: Funds, Sectors), then Stocks: a search for any
+   stock, or any fund that isn't a button. The tab holding the current choice is lit when the
+   page opens; picking a button or a search result loads that page.
+   Variables: run_on (pages.run_on_tabs), algo, cfg, query, link(target) #}
+{% set active = run_on | map(attribute="selected") | list %}
+<div class="algos__run-on" data-tabs>
+  <div class="toggle toggle--accent algos__tabs" role="tablist" aria-label="Run on"
+       data-toggle-count="{{ run_on | length }}" data-toggle-index="{{ active.index(true) }}">
+    <span class="toggle__thumb" aria-hidden="true"></span>
+    {% for tab in run_on %}
+    <button class="toggle__option" role="tab" type="button" id="run-on-tab-{{ loop.index }}"
+            aria-controls="run-on-panel-{{ loop.index }}" aria-selected="{{ 'true' if tab.selected else 'false' }}"
+            tabindex="{{ '0' if tab.selected else '-1' }}">
+      <span class="toggle__label">{{ tab.label }}</span>
+      <span class="toggle__sublabel">{{ tab.hint }}</span>
+    </button>
+    {% endfor %}
+  </div>
+
+  {% for tab in run_on %}
+  <div class="algos__panel" role="tabpanel" id="run-on-panel-{{ loop.index }}"
+       aria-labelledby="run-on-tab-{{ loop.index }}" {% if not tab.selected %}hidden{% endif %}>
+    {% if tab.kind == "funds" %}
+    <div class="algos__chips">
+      {% for f in tab.funds %}
+      <a class="algos__chip" href="{{ link({"fund": f.symbol}) }}"
+         title="{{ f.name }}{% if f.stands_in_for %} (in place of {{ f.stands_in_for | join(', ') }}){% endif %}"
+         {% if f.symbol == tab.current %}aria-current="true"{% endif %}>
+        {{ f.label }} <span class="algos__chip-symbol">{{ f.symbol }}</span></a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="algos__search">
+      {% with search_id="algos", compact=True, search_action=path_for("algorithm_search", algo_key=algo.key),
+              result_base=path_for("algorithm_page", algo_key=algo.key) ~ "?stock=", placeholder=cfg.SEARCH_PLACEHOLDER %}
+        {% include "partials/search.html" %}
+      {% endwith %}
+      {% if tab.chosen %}
+      <span class="algos__chip" aria-current="true" title="{{ tab.chosen.name }}">
+        {{ tab.chosen.name }} <span class="algos__chip-symbol">{{ tab.chosen.symbol }}</span></span>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>

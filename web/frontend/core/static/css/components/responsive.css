@@ -1,0 +1,8 @@
+/* Small-screen adjustments for shared components. */
+
+@media (max-width: 640px) {
+  .topbar__search { max-width: none; }
+  .topbar .container { gap: var(--space-3); }
+  .nav__link { padding: var(--space-2); }
+  .card { padding: var(--space-4); }
+}

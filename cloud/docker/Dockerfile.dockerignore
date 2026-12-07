@@ -1,0 +1,14 @@
+# Files kept out of the image (BuildKit reads <Dockerfile>.dockerignore).
+**/.env
+**/.venv
+**/__pycache__
+**/*.egg-info
+**/.cache
+**/.data
+**/build
+**/.pytest_cache
+**/.coverage
+**/.DS_Store
+**/tests
+.git
+alpaca/data_stream_testing

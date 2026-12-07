@@ -1,0 +1,49 @@
+"""Shared indicators (backend/features/algorithms/algorithms/indicators.py, built on TA-Lib),
+checked against their textbook definitions."""
+import pytest
+
+from backend.features.algorithms.algorithms.indicators import (
+    pct_change, percentile_ranks, rsi, slope, sma)
+
+PRICES = [44.3, 44.1, 44.2, 43.6, 44.3, 44.8, 45.1, 45.4, 45.8, 46.1, 45.9, 46.0, 45.6, 46.3, 46.3,
+          46.0, 46.4, 46.2, 45.6, 46.2]
+
+
+def test_sma():
+    assert sma([1, 2, 3, 4, 5], 2) == 4.5 and sma([1, 2, 3], 1) == 3 and sma([1, 2, 3], 1, ago=1) == 2
+    assert sma([1, 2, 3, 4, 5], 2, ago=9) is None
+    assert sma([1, 2, 3, 4, 5], 2, ago=2) == 2.5                      # ending two values back
+    assert sma([1, 2], 3) is None and sma([1, 2], 0) is None and sma([1, 2, 3], 2, ago=-1) is None
+
+
+def wilder_rsi(prices, n):
+    """Wilder's original RSI (1978): average the first n changes, then smooth by (prev*(n-1)+x)/n."""
+    changes = [b - a for a, b in zip(prices, prices[1:])]
+    gain = sum(max(c, 0) for c in changes[:n]) / n
+    loss = sum(max(-c, 0) for c in changes[:n]) / n
+    for c in changes[n:]:
+        gain, loss = (gain * (n - 1) + max(c, 0)) / n, (loss * (n - 1) + max(-c, 0)) / n
+    return 100 - 100 / (1 + gain / loss)
+
+
+@pytest.mark.parametrize("period", [2, 5, 14])
+def test_rsi_is_wilders_definition(period):
+    assert rsi(PRICES, period) == pytest.approx(wilder_rsi(PRICES, period))
+
+
+def test_rsi_edges():
+    assert rsi([1, 2, 3], 3) is None and rsi([1, 2], 0) is None       # not enough data / bad period
+    assert rsi([1, 2, 3, 4], 2) == 100.0                              # only gains
+    assert rsi([4, 3, 2, 1], 2) == 0.0                                # only losses
+
+
+def test_pct_change_and_slope():
+    assert pct_change([100, 110, 121], 2) == pytest.approx(21)
+    assert pct_change([100], 1) is None and pct_change([1, 2], 0) is None
+    assert slope([10, 9, 8, 7, 10]) == pytest.approx(-0.2) and slope([5]) == 0
+
+
+def test_percentile_ranks():
+    assert percentile_ranks({"A": 5.0}) == {"A": 99}
+    ranks = percentile_ranks({"low": -10, "mid": 3, "high": 40})
+    assert ranks == {"low": 1, "mid": 50, "high": 99}

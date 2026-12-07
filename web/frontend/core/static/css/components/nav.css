@@ -1,0 +1,9 @@
+/* Top-bar section links (partials/nav.html). Uses only theme variables. */
+
+.nav { display: flex; gap: var(--space-1); }
+.nav__link {
+  padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm);
+  font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--color-text-muted);
+}
+.nav__link:hover { color: var(--color-text); background: var(--color-surface-2); text-decoration: none; }
+.nav__link[aria-current="page"] { color: var(--color-text); background: var(--color-surface-2); }

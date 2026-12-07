@@ -1,0 +1,53 @@
+# Exact versions for the production image (cloud/docker/Dockerfile installs from this file), so
+# every build is the same. They match what the tests run against locally (alpaca/.venv).
+# Regenerate after changing any requirements file, from the project root:
+#   uv pip compile --python-version 3.15 --python-platform x86_64-unknown-linux-gnu \
+#     --annotation-style line -o cloud/requirements.lock \
+#     alpaca/pyproject.toml web/requirements.txt server/requirements.txt cloud/requirements.txt
+# (add -c <file> with the versions in alpaca/.venv to keep both the same; a test checks the
+#  direct dependencies here satisfy the requirements files)
+alpaca-py==0.43.5         # via data-stream (alpaca/pyproject.toml)
+annotated-doc==0.0.7      # via fastapi
+annotated-types==0.8.0    # via pydantic
+anyio==4.16.0             # via fastapi, starlette, watchfiles
+boto3==1.44.19            # via -r cloud/requirements.txt
+botocore==1.44.19         # via boto3, s3transfer
+certifi==2026.11.20       # via requests
+charset-normalizer==3.5.3  # via requests
+click==8.5.1              # via uvicorn
+et-xmlfile==2.0.0         # via openpyxl
+fastapi==0.165.2          # via -r web/requirements.txt
+h11==0.16.0               # via uvicorn
+httptools==0.9.0          # via uvicorn
+idna==3.21                # via anyio, requests
+jinja2==3.1.6             # via -r web/requirements.txt
+jmespath==1.1.0           # via boto3, botocore
+markupsafe==3.0.4         # via jinja2
+msgpack==1.2.4            # via alpaca-py
+numpy==2.5.5              # via pandas, ta-lib, data-stream (alpaca/pyproject.toml)
+openpyxl==3.1.5           # via -r web/requirements.txt
+opentelemetry-api==1.46.1  # via fastapi
+pandas==3.1.2             # via alpaca-py, data-stream (alpaca/pyproject.toml)
+psycopg==3.3.9            # via -r cloud/requirements.txt
+psycopg-binary==3.3.9     # via psycopg
+pydantic==2.14.4          # via alpaca-py, fastapi
+pydantic-core==2.50.5     # via pydantic
+python-dateutil==2.9.0.post0  # via botocore, pandas
+python-dotenv==1.2.4      # via uvicorn, -r web/requirements.txt, data-stream (alpaca/pyproject.toml)
+pytz==2026.6              # via alpaca-py
+pyyaml==6.0.4             # via uvicorn
+redis==8.2.0              # via -r cloud/requirements.txt
+requests==2.34.2          # via alpaca-py, -r web/requirements.txt
+s3transfer==0.19.3        # via boto3
+six==1.17.0               # via python-dateutil
+sqlalchemy==2.1.10        # via -r web/requirements.txt
+sseclient-py==1.9.0       # via alpaca-py
+starlette==1.10.0         # via fastapi
+ta-lib==0.8.4             # via -r web/requirements.txt
+typing-extensions==4.16.0  # via fastapi, opentelemetry-api, pydantic, pydantic-core, sqlalchemy, typing-inspection
+typing-inspection==0.4.5  # via fastapi, pydantic
+urllib3==2.8.0            # via botocore, requests
+uvicorn==0.55.0           # via -r server/requirements.txt
+uvloop==0.23.0            # via uvicorn
+watchfiles==1.3.0         # via uvicorn
+websockets==17.4          # via alpaca-py, uvicorn

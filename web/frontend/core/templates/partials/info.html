@@ -1,0 +1,15 @@
+{# Info button: a circular "i" that reveals more text on hover, keyboard focus, or a click/tap
+   (touch screens). Styles: components/info.css; js/info.js toggles it on click.
+
+     {% from "partials/info.html" import info %}
+     {% call info("algo-info", "How this works") %} ...any HTML... {% endcall %}
+
+   The panel opens below the nearest positioned ancestor, so put the button in a row with
+   position: relative (e.g. a toolbar) to give the panel that row's width. #}
+{% macro info(id, label) -%}
+<span class="info" data-info>
+  <button class="info__button" type="button" aria-label="{{ label }}" title="{{ label }}"
+          aria-expanded="false" aria-controls="{{ id }}">i</button>
+  <span class="info__panel" id="{{ id }}" role="note">{{ caller() }}</span>
+</span>
+{%- endmacro %}

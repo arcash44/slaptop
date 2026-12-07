@@ -1,0 +1,25 @@
+/* Info button (partials/info.html): a circular "i"; its panel shows on hover, on keyboard
+   focus, or while open (js/info.js sets data-open on click/tap). Uses only theme variables. */
+
+.info { display: inline-flex; }
+.info__button {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: var(--info-size); height: var(--info-size); border-radius: 50%; padding: 0;
+  border: var(--border-width) solid var(--color-border); background: var(--color-surface);
+  color: var(--color-text-muted); font: inherit; font-size: var(--text-sm);
+  font-weight: var(--weight-bold); font-style: italic; cursor: pointer;
+}
+.info__button:hover, .info[data-open] .info__button {
+  border-color: var(--color-accent); color: var(--color-accent);
+}
+
+.info__panel {
+  display: none; position: absolute; z-index: 10; left: 0; top: calc(100% + var(--space-2));
+  width: 100%; max-width: var(--info-width); padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border); border-radius: var(--radius-md);
+  background: var(--color-surface); box-shadow: var(--shadow-popover);
+  font-size: var(--text-sm); color: var(--color-text-muted); text-align: left;
+}
+.info:hover .info__panel, .info:focus-within .info__panel, .info[data-open] .info__panel {
+  display: flex; flex-direction: column; gap: var(--space-3);
+}

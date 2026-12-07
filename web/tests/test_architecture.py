@@ -1,0 +1,193 @@
+"""
+Rules that keep the codebase organized. These fail if a change breaks the structure,
+so they protect it as the app grows. No network needed.
+"""
+import re
+from pathlib import Path
+
+WEB = Path(__file__).resolve().parent.parent
+BACKEND, FRONTEND = WEB / "backend", WEB / "frontend"
+
+
+def test_every_backend_feature_has_a_frontend_half():
+    for pkg in (BACKEND / "features").iterdir():
+        if pkg.is_dir() and not pkg.name.startswith("_") and (pkg / "__init__.py").exists():
+            assert (FRONTEND / "features" / pkg.name).is_dir(), f"missing frontend/features/{pkg.name}"
+
+
+def test_no_html_css_js_in_backend():
+    stray = [p for p in BACKEND.rglob("*") if p.suffix in {".html", ".css", ".js"}]
+    assert not stray, f"frontend files inside backend/: {stray}"
+
+
+def test_no_python_in_frontend():
+    assert not list(FRONTEND.rglob("*.py")), "Python files inside frontend/"
+
+
+IMPORT = r"^\s*(?:import|from)\s+"
+
+
+def test_outside_data_lives_in_sources():
+    """Every outside HTTP service has its client in backend/sources/; nothing else makes requests."""
+    offenders = [p.relative_to(WEB) for p in BACKEND.rglob("*.py")
+                 if re.search(IMPORT + r"(requests|httpx|urllib\.request)\b", p.read_text(), re.M)
+                 and "sources" not in p.relative_to(BACKEND).parts]
+    assert not offenders, f"HTTP clients outside backend/sources/: {offenders}"
+
+
+def test_sources_stand_alone():
+    """Sources know nothing of features (features pick a source by name in their config.py)."""
+    offenders = [p.relative_to(WEB) for p in (BACKEND / "sources").glob("*.py")
+                 if re.search(IMPORT + r"\S*features", p.read_text(), re.M)]
+    assert not offenders, f"sources importing feature code: {offenders}"
+
+
+def test_only_services_use_a_source():
+    """Routes -> service.py -> sources/: a feature's service is its only door to outside data."""
+    offenders = [p.relative_to(WEB) for p in (BACKEND / "features").rglob("*.py")
+                 if re.search(IMPORT + r"(\S*sources\b|\.+\s+import\s+sources\b)", p.read_text(), re.M)
+                 and p.name != "service.py"]
+    assert not offenders, f"feature files using a source directly: {offenders}"
+
+
+def test_features_share_one_shape():
+    """Every feature: config.py + pages.py, a service.py if it has logic, and no ad-hoc
+    data-access folders (outside clients go in backend/sources/)."""
+    for pkg in (BACKEND / "features").iterdir():
+        if not (pkg / "__init__.py").exists():
+            continue
+        assert (pkg / "config.py").exists() and (pkg / "pages.py").exists(), pkg.name
+        stray = [d.name for d in pkg.iterdir() if d.name in {"providers", "services", "sources", "apis", "clients"}]
+        assert not stray, f"features/{pkg.name}: move {stray} to backend/sources/ or service.py"
+        if (pkg / "api.py").exists():
+            assert (pkg / "service.py").exists(), f"features/{pkg.name}: api.py without a service.py"
+
+
+def test_only_services_touch_the_data_layer():
+    """pages.py / api.py must go through a service, never call data_stream directly."""
+    offenders = []
+    for p in BACKEND.rglob("*.py"):
+        if p.name in {"pages.py", "api.py"} and re.search(r"^\s*(import|from)\s+data_stream", p.read_text(), re.M):
+            offenders.append(p.relative_to(WEB))
+    assert not offenders, f"route files importing data_stream: {offenders}"
+
+
+def test_colors_only_in_theme_files():
+    css = [p for p in FRONTEND.rglob("*.css") if "themes" not in p.parts and "vendor" not in p.parts]
+    offenders = [p.relative_to(WEB) for p in css
+                 if re.search(r"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(", p.read_text())]
+    assert not offenders, f"raw colors outside themes/: {offenders}"
+
+
+def test_sizes_only_in_theme_files():
+    """Sizes, spacing and timings are theme variables too (media-query breakpoints can't be)."""
+    length = re.compile(r"(?<![\w-])\d*\.?\d+(px|rem|em|ch|ms|s)\b")
+    allowed = {"width: 1px; height: 1px;"}                                 # .visually-hidden utility
+    offenders = []
+    for p in FRONTEND.rglob("*.css"):
+        if "themes" in p.parts or "vendor" in p.parts:
+            continue
+        for n, line in enumerate(p.read_text().splitlines(), 1):
+            if line.lstrip().startswith("@media") or any(a in line for a in allowed):
+                continue
+            if length.search(line):
+                offenders.append(f"{p.relative_to(WEB)}:{n}: {line.strip()}")
+    assert not offenders, "raw sizes outside themes/ (add a variable to the theme):\n" + "\n".join(offenders)
+
+
+def test_theme_variables_only_defined_in_theme_files():
+    css = [p for p in FRONTEND.rglob("*.css") if "themes" not in p.parts and "vendor" not in p.parts]
+    offenders = [p.relative_to(WEB) for p in css if re.search(r"^\s*:root\b", p.read_text(), re.M)]
+    assert not offenders, f":root overrides outside themes/: {offenders}"
+
+
+def test_no_inline_styles_in_templates():
+    """No style="" and no <style> anywhere: data-driven CSS variables go in data-* attributes
+    (core js/css-vars.js), so the Content-Security-Policy can forbid inline styles."""
+    offenders = [f"{p.relative_to(WEB)}: {m.group(0)}" for p in FRONTEND.rglob("*.html")
+                 for m in re.finditer(r'\bstyle="[^"]*"|<style\b', p.read_text())]
+    assert not offenders, f"inline styles (move to CSS): {offenders}"
+
+
+def test_no_inline_scripts_in_templates():
+    """Scripts are files (the Content-Security-Policy allows no inline script)."""
+    offenders = [f"{p.relative_to(WEB)}: {m.group(0)}" for p in FRONTEND.rglob("*.html")
+                 for m in re.finditer(r"<script(?![^>]*\bsrc=)[^>]*>", p.read_text())]
+    assert not offenders, f"inline scripts (move to a .js file): {offenders}"
+
+
+def test_dark_theme_blocks_match():
+    """Each theme repeats its dark palette for the OS setting and for the toggle: keep them equal."""
+    for p in (FRONTEND / "core" / "static" / "css" / "themes").glob("*.css"):
+        text = p.read_text()
+        os_block = re.search(r"prefers-color-scheme: dark\)\s*\{\s*:root[^{]*\{(.*?)\}", text, re.S)
+        toggle_block = re.search(r':root\[data-theme="dark"\]\s*\{(.*?)\}', text, re.S)
+        if not (os_block and toggle_block):
+            continue
+
+        def values(block):
+            return dict(re.findall(r"(--?[\w-]+|color-scheme)\s*:\s*([^;]+);", block.group(1)))
+        normalize = lambda d: {k: " ".join(v.split()) for k, v in d.items()}   # noqa: E731
+        assert normalize(values(os_block)) == normalize(values(toggle_block)), f"{p.name}: dark blocks differ"
+
+
+def test_routes_raise_service_errors_not_http_exceptions():
+    """Feature routes raise core/errors.py errors (one JSON/HTML shape for every error)."""
+    offenders = [p.relative_to(WEB) for p in (BACKEND / "features").glob("*/*.py")
+                 if p.name in ("api.py", "pages.py") and "HTTPException" in p.read_text()]
+    assert not offenders, f"HTTPException in routes (raise a core.errors error): {offenders}"
+
+
+def test_scripts_set_only_css_variables():
+    """JS may pass numbers to CSS (style.setProperty("--x", ...)) but never sets styles itself."""
+    offenders = []
+    for p in FRONTEND.rglob("*.js"):
+        if "vendor" in p.parts:
+            continue
+        for m in re.finditer(r"\.style(\.(?!setProperty\(\s*\"--)\w+|\s*=|\[)", p.read_text()):
+            offenders.append(f"{p.relative_to(WEB)}: {m.group(0)}")
+    assert not offenders, f"styles set from JS (use a CSS class or variable): {offenders}"
+
+
+def test_no_styling_in_python():
+    banned = re.compile(r"#[0-9a-fA-F]{6}\b|\brgba?\(|style=")
+    offenders = [p.relative_to(WEB) for p in BACKEND.rglob("*.py") if banned.search(p.read_text())]
+    assert not offenders, f"colors or styles in Python: {offenders}"
+
+
+def test_every_feature_keeps_its_settings_in_config_py():
+    missing = [pkg.name for pkg in (BACKEND / "features").iterdir()
+               if (pkg / "__init__.py").exists() and not pkg.name.startswith("_")
+               and not (pkg / "config.py").exists()]
+    assert not missing, f"features without config.py: {missing}"
+
+
+def test_features_register_from_their_config():
+    """A feature's title, tile text and order are settings: Feature(...) reads them from config.py."""
+    literal = re.compile(r'\b(title|description|order|show_tile|accent)=(?!config\.)')
+    offenders = [p.relative_to(WEB) for p in (BACKEND / "features").glob("*/__init__.py")
+                 if literal.search(p.read_text().split("Feature(", 1)[-1])]
+    assert not offenders, f"Feature(...) values not read from config.py: {offenders}"
+
+
+def test_routes_leave_service_errors_to_the_app():
+    """Routes don't map a service's errors to status codes by hand: they raise core/errors.py
+    errors, and main.py's one handler answers (JSON for the API, a page for browsers)."""
+    offenders = [p.relative_to(WEB) for p in (BACKEND / "features").glob("*/api.py")
+                 if re.search(r"except\s+\S*(Unavailable|SourceError|KeyError)", p.read_text())]
+    assert not offenders, f"routes catching service errors: {offenders}"
+
+
+def test_feature_pages_render_through_page_renderer():
+    """Feature pages use templating.page_renderer (one line of setup), not hand-rolled feature lookups."""
+    offenders = [p.relative_to(WEB) for p in (BACKEND / "features").glob("*/pages.py")
+                 if "page_renderer(" not in p.read_text() or "def _feature" in p.read_text()]
+    assert not offenders, f"pages.py without page_renderer: {offenders}"
+
+
+def test_algorithms_folder_is_pure_logic():
+    """features/algorithms/algorithms/ holds only the math: no data fetching, no web code."""
+    folder = BACKEND / "features" / "algorithms" / "algorithms"
+    banned = re.compile(r"^\s*(import|from)\s+(data_stream|fastapi|starlette|requests|\.\.)", re.M)
+    offenders = [p.relative_to(WEB) for p in folder.glob("*.py") if banned.search(p.read_text())]
+    assert not offenders, f"algorithm files importing data/web code: {offenders}"

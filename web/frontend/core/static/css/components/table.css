@@ -1,0 +1,10 @@
+/* Data table: shared component. Uses only theme.css variables. */
+
+/* ---- Data table ----------------------------------------------------------- */
+.data-table-wrap { margin-top: var(--space-6); }
+.data-table-wrap summary { cursor: pointer; font-size: var(--text-sm); color: var(--color-text-muted); }
+.data-table { width: 100%; border-collapse: collapse; margin-top: var(--space-3); font-size: var(--text-sm); }
+.data-table th, .data-table td { padding: var(--space-2) var(--space-3); border-bottom: var(--border-width) solid var(--color-border); text-align: right; }
+.data-table th:first-child, .data-table td:first-child { text-align: left; }
+.data-table td { font-variant-numeric: tabular-nums; }
+.data-table th { font-weight: var(--weight-medium); color: var(--color-text-muted); }

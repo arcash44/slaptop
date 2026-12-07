@@ -1,0 +1,26 @@
+{# Page header shared by feature pages: title on the left, a search bar on the right.
+   Styles: components/page-header.css
+
+   Variables (set with {% with %} before including):
+     title, subtitle          heading text (subtitle optional)
+     back_url, back_label     optional "← back" link above the title
+     links                    optional list of (href, label) shown under the subtitle
+     search_id, search_action, search_api, result_base, placeholder, query
+                              the search bar (see partials/search.html); omit search_id for none #}
+<header class="page-header">
+  <div class="page-header__heading">
+    {% if back_url %}<a class="page-header__back" href="{{ back_url }}">← {{ back_label }}</a>{% endif %}
+    <h1 class="page-header__title">{{ title }}</h1>
+    {% if subtitle %}<p class="page-header__subtitle muted">{{ subtitle }}</p>{% endif %}
+    {% if links %}
+    <p class="page-header__links">
+      {% for href, label in links %}<a href="{{ href }}">{{ label }} →</a>{% endfor %}
+    </p>
+    {% endif %}
+  </div>
+  {% if search_id %}
+  <div class="page-header__search">
+    {% with compact=True %}{% include "partials/search.html" %}{% endwith %}
+  </div>
+  {% endif %}
+</header>

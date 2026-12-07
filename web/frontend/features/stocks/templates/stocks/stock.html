@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+
+{% block title %}{{ company.symbol }} · {{ company.display_name }} · {{ app_name }}{% endblock %}
+{% block description %}{{ company.display_name }} ({{ company.symbol }}): latest price, daily change and price chart.{% endblock %}
+{% block head %}
+{# The chart library is big: start downloading it with the page #}
+<link rel="preload" href="{{ asset('vendor/lightweight-charts.standalone.production.js') }}" as="script">
+{% endblock %}
+
+{% block content %}
+{# ---- Header: name, price, change ------------------------------------- #}
+<section class="stock-header" aria-labelledby="stock-title">
+  <h1 class="stock-header__title" id="stock-title">{{ company.display_name }}</h1>
+  <div class="stock-header__meta">{{ company.symbol }}{% if company.exchange %} · {{ company.exchange }}{% endif %}</div>
+  {% set fund_links = company.is_fund and has_feature("funds") %}
+  {% if fund_links or (not company.is_fund and has_feature("algorithms")) %}
+  <p class="stock-header__links">
+    {% if fund_links %}<a href="{{ path_for('fund_page', symbol=company.symbol) }}">See what's in {{ company.symbol }} →</a>{% endif %}
+    {% if has_feature("algorithms") %}<a href="{{ algorithms_url(fund=company.symbol) if company.is_fund else algorithms_url(stock=company.symbol) }}">Run algorithms on {{ company.symbol }} →</a>{% endif %}
+  </p>
+  {% endif %}
+
+  {% if quote and quote.price is not none %}
+    <div class="stock-header__price">{{ quote.price | money }}</div>
+    {% if quote.change is not none %}
+      {% set up = quote.change >= 0 %}
+      <div class="stock-header__change {{ 'delta--up' if up else 'delta--down' }}">
+        <span aria-hidden="true">{{ '▲' if up else '▼' }}</span>
+        {{ quote.change | signed }} ({{ quote.change_pct | signed('%') }})
+        <span class="stock-header__suffix">today</span>
+      </div>
+    {% endif %}
+    <div class="stock-header__status">{{ quote.status }}</div>
+  {% elif error %}
+    <div class="notice" role="alert">{{ error }}</div>
+  {% endif %}
+</section>
+
+{# ---- Chart ----------------------------------------------------------- #}
+<section class="card chart-card" aria-labelledby="chart-title">
+  <div class="chart-card__head">
+    <h2 class="chart-card__title" id="chart-title">
+      Price<span class="chart-card__range-change" data-range-change></span>
+    </h2>
+    <div class="range-buttons" role="group" aria-label="Chart range">
+      {% for r in ranges %}
+      <button class="btn" type="button" data-range="{{ r.key }}"
+              aria-pressed="{{ 'true' if r.key == selected_range else 'false' }}">{{ r.label }}</button>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="chart" data-stock-chart data-symbol="{{ company.symbol }}"
+       data-chart-api="{{ api('/stocks/{symbol}/chart') }}"
+       data-range="{{ selected_range }}" data-default-range="{{ default_range }}">
+    <div class="chart__canvas" data-chart-canvas></div>
+    <div class="chart__state" data-chart-state>Loading chart…</div>
+    <div class="chart-tooltip" data-chart-tooltip hidden>
+      <div class="chart-tooltip__value" data-tooltip-value></div>
+      <div class="chart-tooltip__time" data-tooltip-time></div>
+    </div>
+  </div>
+
+  {% if quote %}
+  <dl class="stats">
+    <div><dt>Open</dt><dd>{{ quote.open | money }}</dd></div>
+    <div><dt>Day high</dt><dd>{{ quote.high | money }}</dd></div>
+    <div><dt>Day low</dt><dd>{{ quote.low | money }}</dd></div>
+    <div><dt>Prev close</dt><dd>{{ quote.prev_close | money }}</dd></div>
+    <div><dt>Volume</dt><dd>{{ quote.volume | compact }}</dd></div>
+  </dl>
+  {% endif %}
+
+  {# Table view of the chart data (accessibility + exact numbers) #}
+  <details class="data-table-wrap">
+    <summary>View data by day</summary>
+    <table class="data-table">
+      <thead><tr><th>Date</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th></tr></thead>
+      <tbody data-chart-table></tbody>
+    </table>
+  </details>
+</section>
+{% endblock %}
+
+{% block scripts %}
+{# Shared chart library (loaded before this feature's stock-chart.js) #}
+<script src="{{ asset('vendor/lightweight-charts.standalone.production.js') }}" defer></script>
+{% endblock %}

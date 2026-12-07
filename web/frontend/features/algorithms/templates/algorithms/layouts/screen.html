@@ -1,0 +1,23 @@
+{# Rule-based screen result tables (backend: screen.reporter): stocks that "passed" every rule,
+   then the "closest" to passing. The number columns come from methods/<key>.html columns();
+   static/screen.js fills the cells from each header's data-metric / data-format. #}
+{% import "algorithms/methods/" ~ algo.key ~ ".html" as method with context %}
+{% for group, title, empty in [
+     ("passed", "Pass every rule", "No companies pass every rule right now."),
+     ("closest", "Closest to passing", "No other companies to show.")] %}
+<section class="card algos__group" data-group="{{ group }}">
+  <h2 class="algos__group-title">{{ title }}</h2>
+  <p class="algos__group-empty muted" data-empty hidden>{{ empty }}</p>
+  <table class="data-table algos__table" data-table hidden>
+    <thead>
+      <tr>
+        <th scope="col">Company</th>
+        {{ method.columns() }}
+        <th scope="col">Rules</th>
+        <th scope="col">Signal</th>
+      </tr>
+    </thead>
+    <tbody data-rows></tbody>
+  </table>
+</section>
+{% endfor %}

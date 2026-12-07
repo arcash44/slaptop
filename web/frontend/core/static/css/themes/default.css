@@ -1,0 +1,208 @@
+/* ==========================================================================
+   slaptop theme "default": EDIT THIS FILE TO RESTYLE THE WHOLE APP.
+   To make another theme: copy this file to themes/<name>.css and set THEME=<name>.
+
+   Every color, font, size, and spacing value used anywhere (including the
+   chart) comes from these variables. Other CSS files and the JavaScript only
+   reference var(--...) names, never raw colors.
+
+   Light values are in :root. Dark values are repeated in two blocks below:
+   one follows the visitor's OS setting, one follows the theme toggle button.
+   Keep the two dark blocks identical (a test checks they match).
+
+   Breakpoints. CSS variables can't be used inside @media, so every stylesheet writes
+   the width itself; use only these:
+     640px   --bp-narrow: phones. Layouts stack, sizes shrink   @media (max-width: 640px)
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* ---- Brand ------------------------------------------------------------ */
+  --color-accent:          #257de0;   /* links, focus rings, buttons, chart line */
+  --color-accent-hover:    #1b64be;
+  --color-accent-contrast: #ffffff;   /* text on top of the accent color */
+
+  /* ---- Surfaces --------------------------------------------------------- */
+  --color-bg:        #f6f6f4;   /* page background */
+  --color-surface:   #ffffff;   /* cards, search box, chart */
+  --color-surface-2: #efefed;   /* hover rows, subtle fills */
+  --color-border:    #e2e2df;
+
+  /* ---- Text ------------------------------------------------------------- */
+  --color-text:       #191919;
+  --color-text-muted: #666666;
+
+  /* ---- Price movement (always paired with ▲/▼ and a +/- sign) ----------- */
+  --color-up:   #006c10;
+  --color-down: #c4302f;
+
+  /* ---- Chart ------------------------------------------------------------ */
+  --chart-line:      var(--color-accent);
+  --chart-line-width: 2;                    /* px, read by the chart script */
+  --chart-grid:      #ececea;
+  --chart-axis-text: var(--color-text-muted);
+  --chart-crosshair: #9a9a96;
+  --chart-height:    420px;
+  --chart-crosshair-width: 1;               /* px, read by the chart script */
+  --chart-marker-radius:   4;               /* px: the dot that follows the crosshair */
+  --chart-tooltip-offset:  12;              /* px: tooltip distance from the crosshair */
+
+  /* ---- Home tiles (the bubbles linking to features) --------------------- */
+  --tile-size:        136px;
+  --tile-bg:          var(--color-surface);
+  --tile-border:      var(--color-border);
+  --tile-icon-color:  var(--color-accent);   /* a feature can override with its own accent */
+  --tile-icon-size:   40px;
+  --tile-title-size:  var(--text-sm);
+  --tile-shadow:      var(--shadow-card);
+  --tile-shadow-hover: 0 6px 24px rgb(0 0 0 / 0.10);
+  --tile-ring-hover:  var(--color-accent);
+  --tile-gap:         var(--space-8);
+  --tile-speed:       160ms;                 /* hover animation */
+  --tile-lift:        3px;                   /* how far a bubble rises on hover */
+  --tile-accent-funds: #257de0;              /* Funds tile icon color */
+  --tile-accent-algorithms: #b7791f;         /* Algorithms tile icon color */
+  --chip-symbol-opacity: 0.7;                /* ticker shown beside a fund button label */
+
+  /* ---- Toggle switch (segmented control, e.g. fund picker) ------------- */
+  --toggle-track-bg:     var(--color-surface-2);
+  --toggle-thumb-bg:     var(--color-surface);
+  --toggle-thumb-shadow: 0 1px 3px rgb(0 0 0 / 0.12), 0 1px 1px rgb(0 0 0 / 0.04);
+  --toggle-text:         var(--color-text-muted);
+  --toggle-text-active:  var(--color-text);
+  --toggle-radius:       999px;
+  --toggle-padding:      4px;
+  --toggle-speed:        200ms;
+  --toggle-accent-thumb-bg: var(--color-accent);          /* .toggle--accent: the lit option */
+  --toggle-accent-text:     var(--color-accent-contrast);
+
+  /* ---- Bars (inline weight bars in tables) ----------------------------- */
+  --bar-fill:   var(--color-accent);
+  --bar-track:  var(--color-surface-2);
+  --bar-height: 6px;
+  --bar-min-width: 2px;                      /* the smallest weight still shows a sliver */
+
+  /* ---- Algorithms (results tables) -------------------------------------- */
+  --logo-size:           32px;               /* company logo / initials */
+  --company-name-width:  26ch;               /* longer names are cut with … */
+  --run-on-search-width: 32ch;               /* algorithms: the stock search box under the Stocks tab */
+  --badge-min-width:     3em;                /* YES / NO badge */
+  --spinner-size:        40px;
+  --spinner-width:       3px;
+  --spinner-speed:       0.8s;
+  --spinner-speed-reduced: 2.4s;             /* for visitors who prefer reduced motion */
+
+  /* ---- Typography ------------------------------------------------------- */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --text-xs:   0.75rem;
+  --text-sm:   0.875rem;
+  --text-base: 1rem;
+  --icon-size: 1.125rem;            /* icons in buttons (theme toggle) */
+  --text-lg:   1.25rem;
+  --text-xl:   1.75rem;
+  --text-hero: 3.5rem;      /* the big price */
+  --text-logo: 3rem;        /* "slaptop" on the home page */
+  --weight-normal: 400;
+  --weight-medium: 500;
+  --weight-bold:   650;
+  --tracking-tight:   -0.02em;   /* letter-spacing: logo in the top bar */
+  --tracking-tighter: -0.03em;   /* big headings and the price */
+  --leading-tight:    1.05;      /* line-height of the big price */
+
+  /* ---- Shape & spacing -------------------------------------------------- */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --space-half: 0.125rem;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-12: 3rem;
+  --content-width: 1040px;
+  --measure:       72ch;       /* comfortable line length for paragraphs */
+  --border-width:  1px;        /* hairlines: cards, tables, inputs */
+  --focus-ring-width: 2px;     /* keyboard focus outline */
+  --focus-glow-width: 3px;     /* glow around a focused search box */
+
+  /* ---- Layout widths ----------------------------------------------------- */
+  --topbar-height:            64px;
+  --topbar-search-width:      420px;
+  --search-width:             560px;   /* the big search on the home page */
+  --notice-width:             560px;
+  --info-size:                22px;       /* the circular "i" button */
+  --info-width:               640px;      /* its panel */
+  --page-header-heading-width: 320px;  /* below this the search wraps under the title */
+  --page-header-search-width: 360px;
+  --filter-width:             320px;   /* "filter holdings" box */
+  --search-symbol-width:      4.5em;   /* ticker column in search suggestions */
+  --number-col-width:         4.5em;   /* right-aligned numbers (weights) */
+  --col-rank-width:           3.5rem;
+  --col-symbol-width:         6rem;
+  --stat-min-width:           140px;   /* stock page stat boxes */
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 16px rgb(0 0 0 / 0.04);
+  --shadow-popover: 0 8px 28px rgb(0 0 0 / 0.12);
+}
+
+/* ---- Small screens: sizes only (colors stay the same) -------------------- */
+@media (max-width: 640px) {
+  :root {
+    --text-hero:    2.5rem;
+    --text-logo:    2.25rem;
+    --chart-height: 300px;
+  }
+}
+
+/* ---- Dark theme (OS setting, unless the toggle chose light) --------------- */
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --color-accent:       #338ced;
+    --color-accent-hover: #519ced;
+    --color-bg:        #111111;
+    --color-surface:   #191919;
+    --color-surface-2: #242424;
+    --color-border:    #2e2e2e;
+    --color-text:       #efefef;
+    --color-text-muted: #9c9c9c;
+    --color-up:   #3cc157;
+    --color-down: #eb6263;
+    --chart-grid:      #242424;
+    --chart-crosshair: #6b6b6b;
+    --shadow-card: none;
+    --shadow-popover: 0 8px 28px rgb(0 0 0 / 0.5);
+    --tile-shadow-hover: 0 6px 24px rgb(0 0 0 / 0.5);
+    --tile-accent-funds: #338ced;
+    --tile-accent-algorithms: #e0a43a;
+    --toggle-thumb-bg:     #2c2c2c;
+    --toggle-thumb-shadow: 0 1px 3px rgb(0 0 0 / 0.6);
+  }
+}
+
+/* ---- Dark theme (toggle button) ------------------------------------------ */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-accent:       #338ced;
+  --color-accent-hover: #519ced;
+  --color-bg:        #111111;
+  --color-surface:   #191919;
+  --color-surface-2: #242424;
+  --color-border:    #2e2e2e;
+  --color-text:       #efefef;
+  --color-text-muted: #9c9c9c;
+  --color-up:   #3cc157;
+  --color-down: #eb6263;
+  --chart-grid:      #242424;
+  --chart-crosshair: #6b6b6b;
+  --shadow-card: none;
+  --shadow-popover: 0 8px 28px rgb(0 0 0 / 0.5);
+  --tile-shadow-hover: 0 6px 24px rgb(0 0 0 / 0.5);
+  --tile-accent-funds: #338ced;
+  --tile-accent-algorithms: #e0a43a;
+  --toggle-thumb-bg:   #2c2c2c;
+  --toggle-thumb-shadow: 0 1px 3px rgb(0 0 0 / 0.6);
+}

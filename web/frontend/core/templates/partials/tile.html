@@ -1,0 +1,9 @@
+{# One home-page bubble for a feature. Styles: static/css/components/tiles.css #}
+<li>
+  <a class="tile" href="{{ f.link }}">
+    <span class="tile__bubble" aria-hidden="true"
+          {% if f.accent %}data-accent="{{ f.accent }}"{% endif %}>{{ f.icon_svg | safe }}</span>
+    <span class="tile__title">{{ f.title }}</span>
+    {% if f.description %}<span class="tile__description">{{ f.description }}</span>{% endif %}
+  </a>
+</li>

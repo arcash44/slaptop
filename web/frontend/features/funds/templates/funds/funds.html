@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+
+{% block title %}{{ cfg.PAGE_TITLE }} · {{ app_name }}{% endblock %}
+
+{% block content %}
+<section class="funds" data-funds data-selected="{{ selected }}"
+         data-holdings-api="{{ api('/funds/{symbol}/holdings') }}" data-stock-base="{{ path_prefix('stock_page') }}">
+  {% with title=cfg.PAGE_TITLE, subtitle=cfg.PAGE_SUBTITLE, back=False %}
+    {% include "funds/_header.html" %}
+  {% endwith %}
+
+  {# Toggle bar: one option per fund. Styles: components/toggle.css #}
+  <div class="toggle funds__toggle" role="tablist" aria-label="Choose a fund" data-funds-toggle
+       data-toggle-count="{{ funds | length }}" data-toggle-index="{{ selected_index }}">
+    <span class="toggle__thumb" aria-hidden="true"></span>
+    {% for f in funds %}
+    <button class="toggle__option" role="tab" type="button" id="fund-tab-{{ f.symbol }}"
+            aria-selected="{{ 'true' if f.symbol == selected else 'false' }}"
+            aria-controls="fund-panel" tabindex="{{ '0' if f.symbol == selected else '-1' }}"
+            data-fund="{{ f.symbol }}" data-index="{{ loop.index0 }}">
+      <span class="toggle__label">{{ f.label }}</span>
+      <span class="toggle__sublabel">{{ f.sublabel }}</span>
+    </button>
+    {% endfor %}
+  </div>
+
+  {% with symbol=selected, tabbed=True %}{% include "funds/_holdings_panel.html" %}{% endwith %}
+</section>
+{% endblock %}

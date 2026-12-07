@@ -1,0 +1,18 @@
+/* The core stylesheets, in order: one file for every page.
+   Locally the server inlines these @imports (backend/core/assets.py bundle_css), and
+   cloud/scripts/collect_static.py writes the same bundle for CloudFront, so browsers make one
+   request. The theme (css/themes/<THEME>.css) is loaded before this, on its own.
+   Keep each line exactly in this form: @import url("<file>"); */
+@import url("base.css");
+@import url("components/buttons.css");
+@import url("components/search.css");
+@import url("components/card.css");
+@import url("components/notice.css");
+@import url("components/table.css");
+@import url("components/toggle.css");
+@import url("components/info.css");
+@import url("components/tiles.css");
+@import url("components/home.css");
+@import url("components/page-header.css");
+@import url("components/nav.css");
+@import url("components/responsive.css");

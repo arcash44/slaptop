@@ -1,0 +1,5 @@
+# AWS adapters. Installed in the production image (cloud/docker/Dockerfile);
+# not needed for ./run.sh, which uses the local memory cache and disk storage.
+redis>=5.0                # CACHE_URL=redis://...     (ElastiCache)   -> aws/redis_cache.py
+boto3>=1.34               # STORAGE_URL=s3://...      (S3)            -> aws/s3_storage.py
+psycopg[binary]>=3.1      # DATABASE_URL=postgresql+psycopg://...  (RDS / Aurora)

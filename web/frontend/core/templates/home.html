@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="hero">
+  <h1 class="hero__title">{{ app_name }}</h1>
+  <p class="hero__subtitle">{{ site.TAGLINE }}</p>
+
+  {% with query=search.query if search else "" %}{% include "partials/search.html" %}{% endwith %}
+
+  {% if search and search.message %}
+  <div class="notice" role="status">
+    <strong>{{ search.message }}</strong>
+    {% if search.suggestions %}
+    <p class="notice__hint muted">Did you mean:</p>
+    <ul>
+      {% for s in search.suggestions[:5] %}
+      <li><a href="{{ path_for('stock_page', symbol=s.symbol) }}">{{ s.symbol }}</a> <span class="muted">{{ s.display_name }}</span></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+  {% else %}
+  <p class="hero__examples">
+    Try
+    {# core/config.py HOME_EXAMPLES: a ticker (all caps) opens its page; anything else is searched #}
+    {% for example in site.HOME_EXAMPLES %}
+    <a href="{{ path_for('stock_page', symbol=example) if example.isupper() else path_for('search_page') ~ '?' ~ ({'q': example} | urlencode) }}">{{ example }}</a>
+    {% endfor %}
+  </p>
+  {% endif %}
+</section>
+
+{# Feature tiles: one bubble per feature package with show_tile=True #}
+{% set tile_features = features | selectattr("show_tile") | list %}
+{% if tile_features %}
+<section class="home-tiles" aria-label="Explore">
+  <ul class="tiles">
+    {% for f in tile_features %}{% include "partials/tile.html" %}{% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

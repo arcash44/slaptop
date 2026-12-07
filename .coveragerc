@@ -1,0 +1,19 @@
+# Coverage for every package: pytest --cov  (the build fails below 100%).
+[run]
+source =
+    alpaca/data_stream
+    alpaca/data_stream_testing
+    web/backend
+    web/scripts
+    server
+    cloud
+omit =
+    */tests/*
+
+[report]
+fail_under = 100
+show_missing = true
+skip_covered = true
+exclude_lines =
+    pragma: no cover
+    if __name__ == .__main__.:

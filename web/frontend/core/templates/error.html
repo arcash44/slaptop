@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+
+{% block title %}{{ status }} · {{ app_name }}{% endblock %}
+
+{% block content %}
+<section class="hero hero--error">
+  <h1 class="hero__title">{{ status }}</h1>
+  <p class="hero__subtitle">{{ "Page not found." if status == 404 else detail }}</p>
+  <a class="btn" href="{{ path_for('home') }}">Back to search</a>
+</section>
+{% endblock %}

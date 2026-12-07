@@ -1,0 +1,15 @@
+/* Page header: shared by feature pages (partials/page_header.html). Uses only theme variables. */
+
+.page-header {
+  display: flex; justify-content: space-between; align-items: flex-end;
+  gap: var(--space-6); flex-wrap: wrap;
+}
+.page-header__heading { flex: 1 1 var(--page-header-heading-width); min-width: 0; }   /* long titles wrap; search stays right */
+.page-header__back { display: inline-block; font-size: var(--text-sm); margin-bottom: var(--space-2); }
+.page-header__title { font-size: var(--text-xl); }
+.page-header__subtitle { margin: var(--space-1) 0 0; }
+.page-header__links {
+  display: flex; flex-wrap: wrap; gap: var(--space-4);
+  margin: var(--space-2) 0 0; font-size: var(--text-sm);
+}
+.page-header__search { flex: 0 1 var(--page-header-search-width); }

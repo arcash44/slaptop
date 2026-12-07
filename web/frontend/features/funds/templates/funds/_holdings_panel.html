@@ -1,0 +1,30 @@
+{# Holdings panel, filled by funds.js from /api/v1/funds/<FUND>/holdings.
+   Table options come from config.py (cfg). Used by the main funds page (inside the toggle) and the single-fund page. #}
+<div class="card funds__panel" id="fund-panel"
+     data-weight-bars="{{ 'true' if cfg.SHOW_WEIGHT_BARS else 'false' }}" data-max-rows="{{ cfg.MAX_ROWS }}"
+     {% if tabbed %}role="tabpanel" aria-labelledby="fund-tab-{{ symbol }}"{% endif %}>
+  <div class="funds__summary">
+    <div>
+      <h2 class="funds__fund-name" data-fund-name>{{ symbol }}</h2>
+      <div class="funds__meta muted" data-fund-meta></div>
+    </div>
+    <label class="funds__filter">
+      <span class="visually-hidden">Filter holdings</span>
+      <input class="search__input" type="search" placeholder="Filter by company or ticker" data-fund-filter>
+    </label>
+  </div>
+
+  <div class="funds__state" data-fund-state>Loading holdings…</div>
+
+  <table class="data-table funds__table" data-fund-table hidden>
+    <thead>
+      <tr>
+        <th scope="col" class="funds__col-rank">#</th>
+        <th scope="col">Company</th>
+        <th scope="col" class="funds__col-symbol">Ticker</th>
+        <th scope="col" class="funds__col-weight">Weight</th>
+      </tr>
+    </thead>
+    <tbody data-fund-rows></tbody>
+  </table>
+</div>

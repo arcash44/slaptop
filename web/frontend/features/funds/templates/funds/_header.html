@@ -1,0 +1,7 @@
+{# Funds header: the shared page header (partials/page_header.html) with the fund search.
+   Variables: title, subtitle, back (show "← All funds"), links (optional), cfg (config.py) #}
+{% with search_id="funds", search_action=path_for("fund_search"), search_api=api("/funds/search"),
+        result_base=path_prefix("fund_page"), placeholder=cfg.SEARCH_PLACEHOLDER,
+        back_url=(path_for("funds_page") if back else None), back_label="All " ~ (cfg.PAGE_TITLE | lower) %}
+  {% include "partials/page_header.html" %}
+{% endwith %}

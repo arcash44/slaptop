@@ -1,0 +1,12 @@
+{# Fibonacci golden ratio (backend: algorithms/fibonacci.py, settings: FIB_* in config.py).
+   explain(): the method in a few sentences, with the settings it runs with. #}
+{% macro explain() -%}
+  For each stock, find its biggest rally of the last
+  {{ (cfg.FIB_LOOKBACK_DAYS / 365) | round | int }} years: from its lowest low up to its highest high,
+  with the low first. Only stocks whose rally was at least {{ cfg.FIB_MIN_GAIN_PCT | round | int }}%,
+  came in one clean move,{% if cfg.FIB_MIN_RETRACE %} has since given back at least
+  {{ (cfg.FIB_MIN_RETRACE * 100) | round(1) }}% of it,{% endif %} and hasn't closed through the next deeper
+  level are kept; the rest are left out. For those, measure how far today's price is from the
+  {{ "%.1f" | format(params.ratio * 100) }}% retracement of the whole rally. <strong>YES</strong> = above the
+  level, within {{ cfg.FIB_TOLERANCE_PCT }}%, and falling toward it over the last {{ cfg.FIB_TREND_DAYS }} days.
+{%- endmacro %}

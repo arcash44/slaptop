@@ -1,0 +1,15 @@
+# Run the production container locally (optional; ./run.sh is simpler for development).
+#   docker compose -f cloud/docker/docker-compose.yml up --build    then open http://localhost:8000
+services:
+  web:
+    build:
+      context: ../..
+      dockerfile: cloud/docker/Dockerfile
+    ports:
+      - "8000:8000"
+    env_file:
+      - ../../alpaca/.env        # APCA_API_KEY_ID / APCA_API_SECRET_KEY
+      - path: ../../.env         # slaptop/.env: SEC_USER_AGENT and any other local settings
+        required: false
+    environment:
+      ENVIRONMENT: local-docker

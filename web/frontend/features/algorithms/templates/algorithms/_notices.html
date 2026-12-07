@@ -1,0 +1,18 @@
+{# Shown instead of results: a search with no match, or a fund we have no holdings for.
+   Variables: message, available, fund, supported, stand_in, link #}
+  {% if message %}
+  <div class="notice" role="status">
+    <strong>{{ message }}</strong>
+    <p class="notice__hint muted">Pick a fund above, or search any fund or stock by ticker or name (e.g. XLK, "SPDR technology", Apple).</p>
+  </div>
+  {% elif not available %}
+  <div class="notice" role="status">
+    <strong>{{ fund.symbol }} can't be run yet.</strong>
+    <p class="notice__hint muted">There's no holdings data source for {{ fund.name }}, so its companies
+      aren't known. {{ supported }} work today.</p>
+    {% if stand_in %}
+    <p class="notice__hint">The closest fund that can be run:
+      <a href="{{ link({"fund": stand_in.symbol}) }}">{{ stand_in.label }} ({{ stand_in.symbol }})</a>.</p>
+    {% endif %}
+  </div>
+  {% endif %}

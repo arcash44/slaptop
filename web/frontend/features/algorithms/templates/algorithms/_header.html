@@ -1,0 +1,17 @@
+{# Algorithms header: the shared page header (partials/page_header.html), then the algorithm
+   picker. Each pill keeps the current fund or stock (here = "?fund=X" / "?stock=X"); the
+   info button at the end explains the selected one (_about.html).
+   Variables: cfg, algorithms, algo, fund, stock, here, message, available, method #}
+{% set links = [(path_for("fund_page", symbol=fund.symbol), "See what's in " ~ fund.symbol)] if fund and has_feature("funds")
+          else [(path_for("stock_page", symbol=stock.symbol), "See " ~ stock.symbol ~ "'s chart")] if stock else [] %}
+{% with title=cfg.PAGE_TITLE, subtitle=cfg.PAGE_SUBTITLE, links=links %}
+  {% include "partials/page_header.html" %}
+{% endwith %}
+
+<nav class="algos__picker" aria-label="Algorithms">
+  {% for a in algorithms %}
+  <a class="algos__pill" href="{{ path_for('algorithm_page', algo_key=a.key) }}{{ here }}"
+     {% if a.key == algo.key %}aria-current="page"{% endif %}>{{ a.title }}</a>
+  {% endfor %}
+  {% if not message and available %}{% include "algorithms/_about.html" %}{% endif %}
+</nav>

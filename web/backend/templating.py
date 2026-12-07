@@ -1,0 +1,131 @@
+"""
+The bridge from backend to frontend: finds templates in web/frontend and renders them.
+
+- Core templates: web/frontend/core/templates (base layout, home, partials).
+- Feature templates: web/frontend/features/<name>/templates, added at startup.
+- render() draws a template. Feature pages use page_renderer(), which fills in
+  the feature (so the base layout loads its CSS/JS) and shared context.
+- configure() (called by main.create_app) reads the settings, late, like the rest of the
+  backend, so tests and reconfiguration see the current environment.
+
+In every template:
+    filters      money, signed, compact, percent
+    asset(path)  versioned static URL (core/assets.py), e.g. asset("js/search.js")
+    path_for(route_name, **params)
+                 a page's path from its route function's name, e.g.
+                 path_for("stock_page", symbol="AAPL") -> /stock/AAPL, so URLs live in one place
+    path_prefix(route_name)
+                 the start of a route ending in a parameter: path_prefix("stock_page") -> /stock/
+    api(path)    an API URL: api("/search") -> /api/v1/search
+    has_feature(key), site (core/config.py), app_name, theme, features
+"""
+from __future__ import annotations
+
+import importlib
+from typing import Callable, Optional
+
+from fastapi import Request
+from fastapi.templating import Jinja2Templates
+from jinja2 import pass_context
+
+from .core import config as site
+from .core.assets import asset
+from .core.features import API_PREFIX
+from .settings import FRONTEND_DIR, get_settings
+
+# The core templates folder is a fixed path in the repo, not a setting: like every other module,
+# templating reads settings late (configure(), called by main.create_app), never at import.
+templates = Jinja2Templates(directory=[str(FRONTEND_DIR / "core" / "templates")])
+_PARAM_MARK = "__slaptop_param__"       # stands in for a path parameter in path_prefix()
+
+
+def add_template_dir(path) -> None:
+    """Make a feature's frontend templates available to render()."""
+    if path.exists() and str(path) not in templates.env.loader.searchpath:
+        templates.env.loader.searchpath.append(str(path))
+
+
+def add_global(name: str, value: Callable) -> None:
+    """Offer a helper to every template, e.g. a feature's canonical-link builder."""
+    templates.env.globals[name] = value
+
+
+def render(request: Request, template: str, context: Optional[dict] = None,
+           feature=None, status_code: int = 200):
+    ctx = {"feature": feature, **(context or {})}
+    return templates.TemplateResponse(request, template, ctx, status_code=status_code)
+
+
+def page_renderer(package: str, page: str, **shared):
+    """
+    render() for one feature's pages. In a feature's pages.py:
+
+        render_page = page_renderer(__package__, "funds", cfg=config)
+        return render_page(request, "funds/funds.html", {...})
+
+    Every page then gets its Feature (CSS/JS), body data-page="<page>", and `shared`.
+    """
+    def render_page(request: Request, template: str, context: Optional[dict] = None,
+                    status_code: int = 200):
+        feature = importlib.import_module(package).feature   # looked up late: no circular import
+        return render(request, template, {"page": page, **shared, **(context or {})},
+                      feature=feature, status_code=status_code)
+    return render_page
+
+
+# ---------------------------------------------------------------- formatting filters
+def money(x: Optional[float]) -> str:
+    return "—" if x is None else f"${x:,.2f}"
+
+
+def signed(x: Optional[float], suffix: str = "") -> str:
+    return "—" if x is None else f"{x:+,.2f}{suffix}"
+
+
+def compact(x: Optional[float]) -> str:
+    """1234567 -> 1.23M"""
+    if x is None:
+        return "—"
+    for unit, size in (("T", 1e12), ("B", 1e9), ("M", 1e6), ("K", 1e3)):
+        if abs(x) >= size:
+            return f"{x / size:.2f}{unit}"
+    return f"{x:,.0f}"
+
+
+def percent(x: Optional[float], digits: int = 2) -> str:
+    return "—" if x is None else f"{x:.{digits}f}%"
+
+
+# ---------------------------------------------------------------- template helpers
+def has_feature(key: str) -> bool:
+    """In templates: link to another feature only if it's turned on, e.g. {% if has_feature("funds") %}."""
+    return any(f.key == key for f in templates.env.globals["features"])
+
+
+@pass_context
+def path_for(context, name: str, **params) -> str:
+    """The path of the route function `name` (raises if that feature is turned off)."""
+    return str(context["request"].app.url_path_for(name, **params))
+
+
+@pass_context
+def path_prefix(context, name: str, param: str = "symbol") -> str:
+    """The fixed start of a route whose path ends in a parameter, for scripts that add it:
+    path_prefix("stock_page") -> /stock/   (asks the router, so it works however routes nest)"""
+    return str(context["request"].app.url_path_for(name, **{param: _PARAM_MARK})).split(_PARAM_MARK, 1)[0]
+
+
+def api(path: str) -> str:
+    return API_PREFIX + path
+
+
+def configure(features) -> None:
+    """Read the settings and the feature list into the template globals (main.create_app)."""
+    settings = get_settings()
+    templates.env.globals.update(app_name=settings.app_name, theme=settings.theme, features=features)
+
+
+templates.env.filters.update(money=money, signed=signed, compact=compact, percent=percent)
+templates.env.globals.update(asset=asset, path_for=path_for, path_prefix=path_prefix, api=api,
+                             has_feature=has_feature,
+                             site=site, app_name="", theme="default", features=[])

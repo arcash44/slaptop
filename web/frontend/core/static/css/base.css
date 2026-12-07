@@ -1,0 +1,65 @@
+/* Page-wide basics and layout. Uses only theme.css variables. */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body { margin: 0; }
+
+body {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: 1.5;
+  color: var(--color-text);
+  background: var(--color-bg);
+  -webkit-font-smoothing: antialiased;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+a { color: var(--color-accent); text-decoration: none; }
+a:hover { color: var(--color-accent-hover); text-decoration: underline; }
+
+:focus-visible { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: var(--focus-ring-width); }
+
+h1, h2, h3 { margin: 0; line-height: 1.2; font-weight: var(--weight-bold); }
+
+.container {
+  width: 100%;
+  max-width: var(--content-width);
+  margin: 0 auto;
+  padding: 0 var(--space-6);
+}
+
+main { flex: 1; padding: var(--space-8) 0 var(--space-12); }
+
+.muted { color: var(--color-text-muted); }
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+/* ---- Top bar ------------------------------------------------------------- */
+.topbar {
+  border-bottom: var(--border-width) solid var(--color-border);
+  background: var(--color-surface);
+}
+.topbar .container {
+  display: flex; align-items: center; gap: var(--space-6);
+  height: var(--topbar-height);
+}
+.topbar__logo {
+  font-weight: var(--weight-bold); font-size: var(--text-lg);
+  color: var(--color-text); letter-spacing: var(--tracking-tight);
+}
+.topbar__logo:hover { color: var(--color-text); text-decoration: none; }
+.topbar__search { flex: 1; max-width: var(--topbar-search-width); }
+.topbar__spacer { flex: 1; }
+
+/* ---- Footer -------------------------------------------------------------- */
+.footer {
+  border-top: var(--border-width) solid var(--color-border);
+  padding: var(--space-4) 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+.footer__link { color: var(--color-text-muted); text-decoration: underline; margin-left: var(--space-2); }

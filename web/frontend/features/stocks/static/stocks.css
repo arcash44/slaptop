@@ -1,0 +1,56 @@
+/* Stocks feature styles: stock header, chart card, stats.
+   Loaded only on stock pages. Uses only theme.css variables. */
+
+/* ---- Stock header --------------------------------------------------------- */
+.stock-header { display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--space-6); }
+.stock-header__title { font-size: var(--text-xl); }
+.stock-header__links { display: flex; flex-wrap: wrap; gap: var(--space-4); margin: var(--space-2) 0 0; font-size: var(--text-sm); }
+.stock-header__meta { font-size: var(--text-sm); color: var(--color-text-muted); }
+.stock-header__price {
+  font-size: var(--text-hero); font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-tighter); line-height: var(--leading-tight); margin-top: var(--space-2);
+}
+.stock-header__change { font-size: var(--text-lg); font-weight: var(--weight-medium); }
+.stock-header__status { font-size: var(--text-sm); color: var(--color-text-muted); }
+
+.delta--up   { color: var(--color-up); }
+.delta--down { color: var(--color-down); }
+
+/* ---- Chart ---------------------------------------------------------------- */
+.chart-card__head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--space-4); margin-bottom: var(--space-4); flex-wrap: wrap;
+}
+.chart-card__title { font-size: var(--text-base); }
+.chart-card__range-change { font-size: var(--text-sm); margin-left: var(--space-2); font-weight: var(--weight-medium); }
+.range-buttons { display: flex; gap: var(--space-1); }
+
+.chart { position: relative; height: var(--chart-height); }
+.chart__canvas { position: absolute; inset: 0; }
+.chart__state {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  color: var(--color-text-muted); font-size: var(--text-sm);
+}
+.chart__state[hidden] { display: none; }
+
+.chart-tooltip {
+  position: absolute; z-index: 5; pointer-events: none;
+  left: 0; top: 0; transform: translate(var(--tip-x, 0), var(--tip-y, 0));
+  background: var(--color-surface); border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm); box-shadow: var(--shadow-popover);
+  padding: var(--space-2) var(--space-3); font-size: var(--text-sm); white-space: nowrap;
+}
+.chart-tooltip[hidden] { display: none; }
+.chart-tooltip__value { font-weight: var(--weight-bold); }
+.chart-tooltip__time { color: var(--color-text-muted); font-size: var(--text-xs); }
+
+/* ---- Stats grid ----------------------------------------------------------- */
+.stats {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--stat-min-width), 1fr));
+  gap: var(--space-4); margin: var(--space-6) 0 0; padding: 0;
+}
+.stats div { display: flex; flex-direction: column; }
+.stats dt { font-size: var(--text-xs); color: var(--color-text-muted); }
+.stats dd { margin: 0; font-weight: var(--weight-medium); }
+
+.stock-header__suffix { color: var(--color-text-muted); font-weight: var(--weight-normal); }

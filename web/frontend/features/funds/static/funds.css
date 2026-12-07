@@ -1,0 +1,49 @@
+/* Funds feature styles. Loaded only on /funds. Uses only theme.css variables.
+   The toggle bar itself is the shared component in components/toggle.css. */
+
+.funds { display: flex; flex-direction: column; gap: var(--space-6); }
+
+.funds__toggle .toggle__option { padding: var(--space-3) var(--space-2); }
+.funds__toggle .toggle__label { font-size: var(--text-lg); }
+
+/* ---- Panel ------------------------------------------------------------- */
+.funds__summary {
+  display: flex; justify-content: space-between; align-items: flex-end;
+  gap: var(--space-4); flex-wrap: wrap; margin-bottom: var(--space-4);
+}
+.funds__fund-name { font-size: var(--text-lg); }
+.funds__meta { font-size: var(--text-sm); margin-top: var(--space-1); }
+.funds__filter { width: min(var(--filter-width), 100%); }
+.funds__filter .search__input { width: 100%; padding: var(--space-2) var(--space-3); font-size: var(--text-sm); }
+
+.funds__state { padding: var(--space-12) 0; text-align: center; color: var(--color-text-muted); }
+.funds__state[hidden] { display: none; }
+
+/* ---- Holdings table ----------------------------------------------------- */
+.funds__table td, .funds__table th { vertical-align: middle; }
+.funds__col-rank { width: var(--col-rank-width); }
+.funds__col-symbol { width: var(--col-symbol-width); }
+.funds__col-weight { width: 40%; }
+.funds__table td.funds__rank { color: var(--color-text-muted); text-align: left; }
+.funds__table th.funds__col-rank { text-align: left; }
+.funds__table td.funds__company { text-align: left; }
+.funds__table th:nth-child(2) { text-align: left; }
+.funds__table td.funds__symbol, .funds__table th.funds__col-symbol { text-align: left; font-weight: var(--weight-medium); }
+
+/* Weight cell: thin bar (length = weight, relative to the largest holding) + exact % */
+.weight { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); }
+.weight__bar {
+  flex: 1; height: var(--bar-height); border-radius: calc(var(--bar-height) / 2);
+  background: var(--bar-track); overflow: hidden;
+}
+.weight__fill {
+  display: block; height: 100%; border-radius: inherit; width: var(--fill, 0);
+  background: var(--bar-fill);
+  min-width: var(--bar-min-width);
+}
+.weight__value { min-width: var(--number-col-width); text-align: right; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 640px) {
+  .funds__col-weight { width: 45%; }
+  .weight__bar { display: none; }
+}

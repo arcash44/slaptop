@@ -1,0 +1,24 @@
+{# P/E ratio (backend: algorithms/pe_ratio.py, settings: PE_* and EARNINGS_* in config.py).
+   explain(): the method in a few sentences, with the settings it runs with.
+   ranked_title(): heading of the ranked list (layouts/ranking.html).
+   columns(): one <th> per number shown. data-metric = a key in the result's metrics,
+   data-format = money | pct | num | rank | text. static/ranking.js fills the cells from these. #}
+{% macro explain() -%}
+  Price to earnings: today's price divided by the last twelve months' earnings per share
+  (diluted), taken from each company's own 10-K and 10-Q filings at the SEC. Lowest first: a
+  lower P/E means paying less for each dollar the company earned. Companies losing money,
+  without usable SEC figures, or whose latest filing is more than {{ cfg.EARNINGS_MAX_AGE_DAYS }}
+  days old are listed separately, with the reason.
+{%- endmacro %}
+
+{% macro ranked_title() -%}
+  Lowest P/E first
+{%- endmacro %}
+
+{% macro columns() -%}
+  <th scope="col" data-metric="pe" data-format="num">P/E</th>
+  <th scope="col" data-metric="price" data-format="money">Price</th>
+  <th scope="col" data-metric="eps" data-format="money">EPS (12 mo)</th>
+  <th scope="col" class="algos__col-wide" data-metric="earnings_yield_pct" data-format="pct">Earnings yield</th>
+  <th scope="col" class="algos__col-wide" data-metric="period_end" data-format="text">Earnings through</th>
+{%- endmacro %}

@@ -1,0 +1,7 @@
+{# Top-bar links to every feature that has a home-page tile. Styles: components/nav.css #}
+<nav class="nav" aria-label="Sections">
+  {% for f in features | selectattr("show_tile") %}
+  <a class="nav__link" href="{{ f.link }}"
+     {% if feature and feature.key == f.key %}aria-current="page"{% endif %}>{{ f.title }}</a>
+  {% endfor %}
+</nav>
