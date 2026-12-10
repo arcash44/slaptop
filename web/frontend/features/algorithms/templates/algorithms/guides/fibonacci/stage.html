@@ -1,0 +1,45 @@
+{% extends "algorithms/guides/_layout.html" %}
+{# The Stage column: the five stages (backend algorithms/fibonacci.py, step 7; their labels:
+   texts.stage_labels). Settings: FIB_TOUCH_DAYS, FIB_TREND_DAYS, FIB_TOLERANCE_ATR. #}
+{% import "algorithms/guides/_sketches.html" as sketch %}
+
+{% set stages = [
+  ("bouncing", "Touched the level and turned back up.",
+   "A daily low reached the zone in the last " ~ cfg.FIB_TOUCH_DAYS ~ " trading days, and closes over the last " ~ cfg.FIB_TREND_DAYS ~ " days are rising. This is the only stage that can be a YES.",
+   "The setup the method is looking for."),
+  ("testing", "Sitting in the zone, not turning up yet.",
+   "Today's close is inside the zone, but closes haven't started rising.",
+   "It could hold and bounce, or keep sliding: wait and see."),
+  ("approaching", "Coming down toward the level.",
+   "Above the zone, and the gap to the level has been shrinking over the last " ~ cfg.FIB_TREND_DAYS ~ " days.",
+   "Not there yet. Worth watching if it keeps coming."),
+  ("above", "Above the level and not heading toward it.",
+   "Above the zone, and the gap isn't shrinking: it's drifting or rising away.",
+   "Nothing to act on at the level right now."),
+  ("breached", "Closed below the zone.",
+   "Today's close is below the bottom of the zone. The level didn't hold, for now.",
+   "If it closes below the next deeper Fibonacci level, the stock leaves the scan."),
+] %}
+
+{% block guide %}
+<p class="guide__intro">Each stage is where today's price sits against the zone around the level (the
+  shaded band below: the level ± {{ "%g" | format(cfg.FIB_TOLERANCE_ATR) }} average daily range). The stage decides
+  the <a href="{{ guide_url('signal') }}">Signal</a> and most of the
+  <a href="{{ guide_url('rating') }}">Rating</a>.</p>
+
+<section class="guide__cards" aria-label="The stages">
+  {% for key, meaning, how, plain in stages %}
+  <section class="card guide__card" id="stage-{{ key }}">
+    <div class="guide__sample">
+      <span class="guide__name algo-stage--{{ key }}">{{ texts.stage_labels[key] }}</span>
+      {{ sketch.stage(key, meaning) }}
+    </div>
+    <div class="guide__body">
+      <p class="guide__meaning">{{ meaning }}</p>
+      <p class="guide__text">{{ how }}</p>
+      <p class="guide__plain">{{ plain }}</p>
+    </div>
+  </section>
+  {% endfor %}
+</section>
+{% endblock %}

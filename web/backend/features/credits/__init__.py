@@ -1,8 +1,8 @@
 """
-Credits feature: the open-source software, data sources and methods the site uses,
-with their licenses. Linked from every page's footer; no home-page tile.
+Credits feature: the open-source software and data sources the site uses, with their
+licenses (each algorithm cites its methods on its own page). Linked from every page's footer; no home-page tile.
 
-    backend/features/credits/    config.py  <- SETTINGS: everything the page lists
+    backend/features/credits/    config.py  <- SETTINGS: everything the page lists, in SECTIONS
                                  pages.py
     frontend/features/credits/   templates/credits/credits.html, static/credits.css
 

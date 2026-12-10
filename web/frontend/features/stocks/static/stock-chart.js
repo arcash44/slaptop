@@ -2,22 +2,21 @@
 // Lightweight Charts. All colors come from theme.css variables, so the chart
 // follows the theme (and re-colors on the "themechange" event).
 (function () {
-  const el = document.querySelector("[data-stock-chart]");
-  if (!el || !window.LightweightCharts) return;
+  const root = document.querySelector("[data-stock-chart]");
+  if (!root || !window.LightweightCharts) return;
+  const { el, format } = window.slaptop;
 
-  const symbol = el.dataset.symbol;
-  const CHART_API = el.dataset.chartApi.replace("{symbol}", encodeURIComponent(symbol));
-  const canvas = el.querySelector("[data-chart-canvas]");
-  const state = el.querySelector("[data-chart-state]");
-  const tooltip = el.querySelector("[data-chart-tooltip]");
-  const tipValue = el.querySelector("[data-tooltip-value]");
-  const tipTime = el.querySelector("[data-tooltip-time]");
+  const symbol = root.dataset.symbol;
+  const CHART_API = root.dataset.chartApi.replace("{symbol}", encodeURIComponent(symbol));
+  const canvas = root.querySelector("[data-chart-canvas]");
+  const stateEl = root.querySelector("[data-chart-state]");
+  const tooltip = root.querySelector("[data-chart-tooltip]");
+  const tipValue = root.querySelector("[data-tooltip-value]");
+  const tipTime = root.querySelector("[data-tooltip-time]");
   const rangeChange = document.querySelector("[data-range-change]");
   const table = document.querySelector("[data-chart-table]");
   const rangeButtons = document.querySelectorAll("[data-range]:not([data-stock-chart])");
 
-  const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
-  const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 2 });
   // Times arrive as New York wall-clock encoded as UTC, so format them in UTC.
   const timeFmt = new Intl.DateTimeFormat("en-US", {
     timeZone: "UTC", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
@@ -93,43 +92,37 @@
   chart.subscribeCrosshairMove((param) => {
     const point = param.seriesData && param.seriesData.get(series);
     if (!param.point || !param.time || !point) { tooltip.hidden = true; return; }
-    tipValue.textContent = money.format(point.value);
+    tipValue.textContent = format.money(point.value);
     const when = new Date(param.time * 1000);
     tipTime.textContent = intraday ? timeFmt.format(when) + " ET" : dateFmt.format(when);
     tooltip.hidden = false;
     const pad = px("--chart-tooltip-offset", 12);
     const w = tooltip.offsetWidth, h = tooltip.offsetHeight;
     let x = param.point.x + pad;
-    if (x + w > el.clientWidth) x = param.point.x - w - pad;
-    const y = Math.max(0, Math.min(param.point.y - h - pad, el.clientHeight - h));
+    if (x + w > root.clientWidth) x = param.point.x - w - pad;
+    const y = Math.max(0, Math.min(param.point.y - h - pad, root.clientHeight - h));
     tooltip.style.setProperty("--tip-x", `${x}px`);    // position only; looks live in stocks.css
     tooltip.style.setProperty("--tip-y", `${y}px`);
   });
 
   // ---- data ------------------------------------------------------------------
-  function showState(msg) { state.textContent = msg; state.hidden = !msg; }
+  function showState(msg) { stateEl.textContent = msg; stateEl.hidden = !msg; }
 
   function renderRangeChange(summary, label) {
     rangeChange.replaceChildren();
     if (!summary) return;
     const up = summary.change >= 0;
     rangeChange.className = "chart-card__range-change " + (up ? "delta--up" : "delta--down");
-    const sign = up ? "+" : "";
-    rangeChange.textContent = `${up ? "▲" : "▼"} ${sign}${summary.change_pct.toFixed(2)}% (${label})`;
+    rangeChange.textContent = `${up ? "▲" : "▼"} ${format.signed(summary.change_pct, 2)}% (${label})`;
   }
 
   function renderTable(days) {
-    table.replaceChildren();
-    days.slice().reverse().forEach((d) => {
-      const tr = document.createElement("tr");
-      [d.date, money.format(d.open), money.format(d.high), money.format(d.low),
-       money.format(d.close), compact.format(d.volume)].forEach((v) => {
-        const td = document.createElement("td");
-        td.textContent = v;
-        tr.appendChild(td);
-      });
-      table.appendChild(tr);
-    });
+    table.replaceChildren(...days.slice().reverse().map((d) => {
+      const tr = el("tr");
+      tr.append(...[d.date, format.money(d.open), format.money(d.high), format.money(d.low),
+                    format.money(d.close), format.compact(d.volume)].map((v) => el("td", "", v)));
+      return tr;
+    }));
   }
 
   async function load(range) {
@@ -154,29 +147,22 @@
   // ---- range buttons ---------------------------------------------------------
   // Each range is a history entry (/stock/AAPL?range=1m): Back/Forward step through
   // the ranges you viewed, and a reload or shared link opens the same range.
-  const DEFAULT_RANGE = el.dataset.defaultRange;
-  let current = el.dataset.range;
+  let current = root.dataset.range;
 
-  function select(range, { push = true } = {}) {
+  function show(range) {
     current = range;
     rangeButtons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.range === range)));
-    if (push) {
-      const url = new URL(window.location);
-      if (range === DEFAULT_RANGE) url.searchParams.delete("range");
-      else url.searchParams.set("range", range);
-      history.pushState({ range }, "", url);
-    }
     load(range);
   }
 
-  rangeButtons.forEach((btn) => btn.addEventListener("click", () => {
-    if (btn.dataset.range !== current) select(btn.dataset.range);
-  }));
-  history.replaceState({ range: current }, "");
-  window.addEventListener("popstate", (e) => {
-    const range = (e.state && e.state.range) || new URL(window.location).searchParams.get("range") || DEFAULT_RANGE;
-    select(range, { push: false });
+  const rangeState = window.slaptop.urlState("range", {
+    value: current, fallback: root.dataset.defaultRange, onChange: show,
   });
+  rangeButtons.forEach((btn) => btn.addEventListener("click", () => {
+    if (btn.dataset.range === current) return;
+    rangeState.set(btn.dataset.range, "push");
+    show(btn.dataset.range);
+  }));
 
   load(current);
 })();

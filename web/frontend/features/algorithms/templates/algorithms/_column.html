@@ -1,0 +1,11 @@
+{# One results-table header cell, built the same way for every table. Links to the column's
+   guide when config.COLUMN_GUIDES has one (guide_columns, guide_url from view_service).
+   metric / format: which number of each result fills the column, and how (static/<layout>.js:
+   format = money | pct | num | rank | text). #}
+{% macro column(key, label, metric=None, format=None, wide=False) -%}
+<th scope="col"{% if wide %} class="algos__col-wide"{% endif %}
+    {%- if metric %} data-metric="{{ metric }}" data-format="{{ format or 'num' }}"{% endif %}>
+  {%- if key in guide_columns %}<a href="{{ guide_url(key) }}" title="What the {{ label }} column means">{{ label }}</a>
+  {%- else %}{{ label }}{% endif -%}
+</th>
+{%- endmacro %}

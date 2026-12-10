@@ -1,0 +1,53 @@
+{% extends "algorithms/guides/_layout.html" %}
+{# The Support column: the kinds of support (confluence) found at the level (backend
+   algorithms/fibonacci.py, step 8). Texts: texts.confluence and texts.confluence_labels
+   (fibonacci.CONFLUENCE, CONFLUENCE_LABELS). Settings: FIB_CONFLUENCE_ATR, FIB_SMA_DAYS, ... #}
+{% import "algorithms/guides/_sketches.html" as sketch %}
+
+{% set kinds = [
+  ("sma", "4,86 30,62 60,30 90,18 120,36 154,58", "4,80 50,72 100,64 154,58",
+   "The " ~ cfg.FIB_SMA_DAYS ~ "-day moving average (the green line) has climbed up to the level. Big investors watch it, so it often acts as a floor.", []),
+  ("prior_high", "4,86 28,58 44,74 82,14 120,38 154,58", "",
+   "Partway up the rally, the stock stalled at a high (the dot) at the same price as the level. Old highs often turn into support once the price is back above them.", [(28, 58)]),
+  ("fib_cluster", "4,86 40,68 60,74 100,12 130,40 154,58", "60,56 160,56",
+   "A smaller swing inside the rally (from the second low, the dot) has one of its own Fibonacci levels (the green line) at the same price. Levels from two swings agreeing is called a cluster.", [(60, 74)]),
+  ("rsi_washout", "4,30 40,36 70,58 94,80 116,74 140,52 154,46", "",
+   "This one isn't a price: it's momentum (RSI, 0 to 100). The line is the RSI and the band is " ~ cfg.FIB_RSI_MAX | round | int ~ ". RSI at or below " ~ cfg.FIB_RSI_MAX | round | int ~ " while the price is at the level means the selling has been heavy and may be wearing out.", []),
+] %}
+
+{% block guide %}
+<section class="card">
+  <h2 class="guide__heading">What the cell shows</h2>
+  <div class="guide__card">
+    <div class="guide__sample guide__cell"><span>{{ texts.confluence_labels.sma }} · {{ texts.confluence_labels.rsi_washout }}</span></div>
+    <div class="guide__body">
+      <p class="guide__text">Short labels for each kind of support found near the level, or "—" for none.
+        Hover the cell for the full sentences. Each counts when it sits within
+        {{ "%g" | format(cfg.FIB_CONFLUENCE_ATR) }}
+        average daily ranges of the level.</p>
+      <p class="guide__text">A Fibonacci level alone is a weak signal; another reason for buyers to step in at
+        the same price makes it stronger. A YES needs at least {{ cfg.FIB_MIN_CONFLUENCE }} kind{{ "s" if cfg.FIB_MIN_CONFLUENCE != 1 }},
+        and a 5-star rating at least {{ cfg.FIB_RATING_MIN_SUPPORT }}.</p>
+    </div>
+  </div>
+</section>
+
+<section class="guide__cards" aria-label="The kinds of support">
+  {% for key, price, extra, how, dots in kinds %}
+  <section class="card guide__card" id="support-{{ key }}">
+    <div class="guide__sample">
+      <span class="guide__name">{{ texts.confluence_labels[key] }}</span>
+      {% if key == "rsi_washout" %}
+        {{ sketch.mini(price, texts.confluence[key], (116, 74), "good", labels=[(4, 47, cfg.FIB_RSI_MAX | round | int)]) }}
+      {% else %}
+        {{ sketch.mini(price, texts.confluence[key], (154, 58), "good", extra=extra, dots=dots) }}
+      {% endif %}
+    </div>
+    <div class="guide__body">
+      <p class="guide__meaning">{{ texts.confluence[key] }}</p>
+      <p class="guide__text">{{ how }}</p>
+    </div>
+  </section>
+  {% endfor %}
+</section>
+{% endblock %}

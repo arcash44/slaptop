@@ -7,8 +7,21 @@ from datetime import date, timedelta
 import pytest
 
 from backend.features.algorithms.algorithms import Bar
-from backend.features.algorithms.algorithms.trend_template import (
-    RULES, Settings, check, check_watchlist, rs_score)
+from backend.features.algorithms.algorithms import trend_template as tt
+from backend.features.algorithms.algorithms.trend_template import RULES, rs_score
+from fakes import site_settings
+
+
+def Settings(**changes):
+    return site_settings("trend_template", tt.Settings, **changes)
+
+
+def check(symbol, bars, rs_rating, settings=None):
+    return tt.check(symbol, bars, rs_rating, settings or Settings())
+
+
+def check_watchlist(bars_by_symbol):
+    return tt.check_watchlist(bars_by_symbol, Settings())
 
 START = date(2024, 1, 1)
 

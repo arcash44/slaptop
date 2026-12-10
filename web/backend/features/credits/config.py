@@ -16,7 +16,7 @@ from ...core import config as site          # the site-wide notices (also in the
 class Credit:
     name: str
     use: str            # what the site uses it for
-    license: str = ""   # SPDX id, e.g. "MIT"; "" for data sources and methods
+    license: str = ""   # SPDX id, e.g. "MIT"; "" for data sources
     url: str = ""       # project / source home page
     notice: str = ""    # extra attribution the license or terms ask for, shown with it
     package: str = ""   # its name in a requirements file (tests check every one is listed)
@@ -97,18 +97,13 @@ DATA = [
     Credit("Financial Modeling Prep", "Company logos", url="https://financialmodelingprep.com"),
 ]
 
-# ---------------------------------------------------------------- methods
-# Each algorithm also cites its own sources on its page (algorithms feature, METHOD_SOURCES).
-METHODS = [
-    Credit("Fibonacci retracements", "Algorithms: Fibonacci golden ratio",
-           url="https://chartschool.stockcharts.com/table-of-contents/chart-analysis/"
-               "chart-annotation-tools/fibonacci-retracements"),
-    Credit("Mark Minervini, Trade Like a Stock Market Wizard (2013)", "Algorithms: Trend Template"),
-    Credit("Larry Connors & Cesar Alvarez, Short Term Trading Strategies That Work (2008)",
-           "Algorithms: RSI(2) pullback",
-           url="https://chartschool.stockcharts.com/table-of-contents/trading-strategies-and-models/"
-               "trading-strategies/rsi-2"),
-    Credit("Price/earnings ratio on trailing-twelve-month earnings", "Algorithms: P/E ratio"),
-]
+# ---------------------------------------------------------------- the page
+# Its sections, in order: (heading, credits).
+SECTIONS = [("In your browser", BROWSER), ("On the server", SERVER), ("On AWS", CLOUD),
+            ("Data", DATA)]
+# The methods behind each algorithm are cited on that algorithm's own page (one list, in the
+# algorithms feature's METHOD_SOURCES); this page points there.
+METHODS_NOTE = "Each algorithm cites the books and articles its method comes from on its own page:"
+METHODS_LINK = "see the algorithms"
 
 DISCLAIMER = (f"{site.ADVICE_NOTICE} Algorithms flag patterns; they don't predict prices.")

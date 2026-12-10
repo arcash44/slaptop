@@ -12,11 +12,10 @@
 <section class="stock-header" aria-labelledby="stock-title">
   <h1 class="stock-header__title" id="stock-title">{{ company.display_name }}</h1>
   <div class="stock-header__meta">{{ company.symbol }}{% if company.exchange %} · {{ company.exchange }}{% endif %}</div>
-  {% set fund_links = company.is_fund and has_feature("funds") %}
-  {% if fund_links or (not company.is_fund and has_feature("algorithms")) %}
+  {% set links = links_for(company.symbol) %}
+  {% if links %}
   <p class="stock-header__links">
-    {% if fund_links %}<a href="{{ path_for('fund_page', symbol=company.symbol) }}">See what's in {{ company.symbol }} →</a>{% endif %}
-    {% if has_feature("algorithms") %}<a href="{{ algorithms_url(fund=company.symbol) if company.is_fund else algorithms_url(stock=company.symbol) }}">Run algorithms on {{ company.symbol }} →</a>{% endif %}
+    {% for url, text in links %}<a href="{{ url }}">{{ text }} →</a>{% endfor %}
   </p>
   {% endif %}
 

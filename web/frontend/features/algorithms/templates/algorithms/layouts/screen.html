@@ -2,6 +2,7 @@
    then the "closest" to passing. The number columns come from methods/<key>.html columns();
    static/screen.js fills the cells from each header's data-metric / data-format. #}
 {% import "algorithms/methods/" ~ algo.key ~ ".html" as method with context %}
+{% from "algorithms/_column.html" import column with context %}
 {% for group, title, empty in [
      ("passed", "Pass every rule", "No companies pass every rule right now."),
      ("closest", "Closest to passing", "No other companies to show.")] %}
@@ -11,10 +12,10 @@
   <table class="data-table algos__table" data-table hidden>
     <thead>
       <tr>
-        <th scope="col">Company</th>
+        {{ column("company", "Company") }}
         {{ method.columns() }}
-        <th scope="col">Rules</th>
-        <th scope="col">Signal</th>
+        {{ column("rules", "Rules") }}
+        {{ column("signal", "Signal") }}
       </tr>
     </thead>
     <tbody data-rows></tbody>

@@ -11,15 +11,17 @@ U.S. government data. https://www.sec.gov/os/accessing-edgar-data
 
 Everything downloaded is kept in storage (local disk now, S3 on AWS) for max_age seconds,
 in a compact form, through core/storage.cached_download: if the SEC can't be reached, the last
-copy is used. The SEC allows 10 requests a second and asks every client to identify itself
-(SEC_USER_AGENT); both are respected here, over one pooled connection (sources/http.py).
+copy is used. Unlike fund holdings, that copy isn't marked stale on the page: filings change
+once a quarter, so a copy from an earlier day almost always holds the same figures (and a
+late filing shows up as "stale_earnings" in the P/E results anyway). The SEC allows 10 requests
+a second and asks every client to identify itself (SEC_USER_AGENT); both are respected here,
+over one pooled connection (sources/http.py).
 
 Returns Facts (a figure for a period) only: what they mean, e.g. twelve-month EPS, is up to
 the feature that asked (algorithms/earnings.py).
 """
 from __future__ import annotations
 
-import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
@@ -38,9 +40,9 @@ TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 FRAME_URL = "https://data.sec.gov/api/xbrl/frames/us-gaap/{concept}/USD-per-shares/{period}.json"
 CONCEPT_URL = "https://data.sec.gov/api/xbrl/companyconcept/CIK{cik:010d}/us-gaap/{concept}.json"
 UNIT = "USD/shares"
-MIN_INTERVAL = 0.11              # seconds between requests: the SEC allows 10 a second
-SHARED_PER_SECOND = 9            # the same limit shared by every server copy (core/budget.py)
-WORKERS = 4                      # requests in flight at once (still paced by MIN_INTERVAL)
+PER_SECOND = 9                   # requests a second, for the whole site (core/budget.py): the SEC
+                                 # allows 10, counted per user, not per machine
+WORKERS = 4                      # requests in flight at once (still paced to PER_SECOND)
 
 
 class Fact(NamedTuple):
@@ -79,8 +81,6 @@ class SecEdgar:
 
     def __init__(self, user_agent: Callable[[], str] = lambda: get_settings().sec_user_agent):
         self._user_agent = user_agent
-        self._lock = threading.Lock()
-        self._next_slot = 0.0
         self.session = http.session(pool_size=WORKERS)
 
     # ---------------------------------------------------------------- public
@@ -114,7 +114,7 @@ class SecEdgar:
         def download():
             data = self._get(TICKERS_URL)
             return {row["ticker"].upper(): int(row["cik_str"]) for row in (data or {}).values()}
-        return self._cached("sec/company_tickers.json", max_age, download)
+        return cached_download("sec/company_tickers.json", max_age, download).value
 
     def _frame(self, concept: str, period: str, max_age: float) -> Dict[str, list]:
         """{cik: [[start, end, value]]} for one concept and period ({} if the SEC has none yet)."""
@@ -125,7 +125,7 @@ class SecEdgar:
                 if "start" in row:
                     out.setdefault(str(row["cik"]), []).append([row["start"], row["end"], row["val"]])
             return out
-        return self._cached(f"sec/frames/{concept}/{period}.json", max_age, download)
+        return cached_download(f"sec/frames/{concept}/{period}.json", max_age, download).value
 
     def _company(self, cik: int, concepts: Sequence[str], max_age: float) -> list:
         """[[start, end, value, filed]] for one company: concepts in priority order, and for each
@@ -141,10 +141,7 @@ class SecEdgar:
                                                               row.get("filed")]
                 out += latest.values()
             return out
-        return self._cached(f"sec/companies/v2/{cik}.json", max_age, download)
-
-    def _cached(self, key: str, max_age: float, download: Callable[[], object]):
-        return cached_download(key, max_age, download).value
+        return cached_download(f"sec/companies/v2/{cik}.json", max_age, download).value
 
     # ---------------------------------------------------------------- HTTP
     def _get(self, url: str) -> Optional[dict]:
@@ -155,7 +152,7 @@ class SecEdgar:
                 "Earnings data comes from the SEC, which asks every app to identify itself. "
                 'Set SEC_USER_AGENT="<app name> <your email>" in slaptop/.env (or the server\'s '
                 "environment) and restart.")
-        self._pace()
+        time.sleep(budget.reserve("sec", [("all", PER_SECOND)], 1.0))
         try:
             resp = self.session.get(url, headers={"User-Agent": agent})
         except requests.RequestException as e:
@@ -168,23 +165,6 @@ class SecEdgar:
             return resp.json()
         except ValueError as e:
             raise SourceError("The SEC sent data that wasn't JSON.") from e
-
-    def _pace(self) -> None:
-        """Stay under the SEC's 10 requests a second. With a shared cache the limit is counted
-        across every server copy (the SEC counts per user, not per machine); otherwise keep at
-        least MIN_INTERVAL between this process's requests: each request takes the next free
-        slot, then waits for it without holding the lock."""
-        wait = budget.reserve("sec", [("all", SHARED_PER_SECOND)], 1.0)
-        if wait is not None:
-            if wait > 0:
-                time.sleep(wait)
-            return
-        with self._lock:
-            now = time.monotonic()
-            slot = max(now, self._next_slot)
-            self._next_slot = slot + MIN_INTERVAL
-        if slot > now:
-            time.sleep(slot - now)
 
 
 def _fact(row: Sequence) -> Fact:

@@ -37,11 +37,19 @@ def sma(values: Sequence[float], window: int, ago: int = 0) -> Optional[float]:
     return _last(talib.SMA(_array(values), timeperiod=window), ago)
 
 
-def rsi(values: Sequence[float], period: int = 14) -> Optional[float]:
-    """Wilder's Relative Strength Index (0-100) of the latest value (TA-Lib RSI)."""
+def rsi(values: Sequence[float], period: int = 14, ago: int = 0) -> Optional[float]:
+    """Wilder's Relative Strength Index (0-100), `ago` values back from the latest (TA-Lib RSI)."""
     if period < 2 or len(values) <= period:
         return None
-    return _last(talib.RSI(_array(values), timeperiod=period))
+    return _last(talib.RSI(_array(values), timeperiod=period), ago)
+
+
+def atr(highs: Sequence[float], lows: Sequence[float], closes: Sequence[float],
+        period: int = 14) -> Optional[float]:
+    """Wilder's Average True Range of the latest bar, in price units (TA-Lib ATR)."""
+    if period < 1 or len(closes) <= period:
+        return None
+    return _last(talib.ATR(_array(highs), _array(lows), _array(closes), timeperiod=period))
 
 
 def pct_change(values: Sequence[float], periods: int) -> Optional[float]:

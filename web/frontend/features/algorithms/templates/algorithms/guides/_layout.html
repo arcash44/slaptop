@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{# The frame every column guide shares (route: pages.column_guide_page). A guide page:
+
+     {% extends "algorithms/guides/_layout.html" %}
+     {% block guide %} ...its explanation... {% endblock %}
+
+   This adds the breadcrumb, the title, the tab bar of every column's guide, and previous /
+   next at the bottom. The pages and their order: config.py COLUMN_GUIDES.
+   Variables (view_service.guide_page): algo, guides [{column, title, summary}], guide (this
+   one), previous, next, params, texts (the algorithm's TEXTS), guide_url(column), back_url, cfg.
+   Every link keeps the fund or stock and the settings the results ran with. #}
+
+{% block title %}{{ guide.title }} · {{ algo.title }} · {{ app_name }}{% endblock %}
+{% block description %}{{ guide.summary }}{% endblock %}
+
+{% block content %}
+<article class="guide">
+  <nav class="guide__crumbs" aria-label="Breadcrumb">
+    <a href="{{ back_url }}">{{ algo.title }}</a>
+    <span aria-hidden="true">›</span>
+    <a href="{{ guide_url() }}">Column guide</a>
+    <span aria-hidden="true">›</span>
+    <span aria-current="page">{{ guide.title }}</span>
+  </nav>
+
+  <h1 class="guide__title">The {{ guide.title }} column</h1>
+
+  <nav class="guide__tabs" aria-label="Every column">
+    {% for g in guides %}
+    <a class="algos__chip" href="{{ guide_url(g.column) }}"
+       {% if g.column == guide.column %}aria-current="page"{% endif %}>{{ g.title }}</a>
+    {% endfor %}
+  </nav>
+
+  <p class="guide__intro">{{ guide.summary }}</p>
+
+  <div class="guide__content">
+    {% block guide %}{% endblock %}
+  </div>
+
+  <nav class="guide__pager" aria-label="Previous and next column">
+    {% if previous %}<a href="{{ guide_url(previous.column) }}">← {{ previous.title }}</a>
+    {% else %}<span></span>{% endif %}
+    {% if next %}<a href="{{ guide_url(next.column) }}">{{ next.title }} →</a>
+    {% else %}<a href="{{ back_url }}">Back to the results →</a>{% endif %}
+  </nav>
+
+  <p class="guide__disclaimer">
+    These pages describe how closely a chart matches this method, not a prediction. Research on
+    chart patterns like this one is mixed. This isn't investment advice.
+  </p>
+</article>
+{% endblock %}

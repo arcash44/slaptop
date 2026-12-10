@@ -1,9 +1,16 @@
-// Shared by every algorithm page: fetch the results, and the pieces every table uses
-// (company cell with logo, signal badge, number formats). Each result layout has its own
-// renderer, <layout>.js (fibonacci.js, screen.js, ranking.js), which calls
-// SlaptopAlgos.start(layout, render); only the one matching the page's data-algo-layout runs.
-// The results are for a fund (data.kind "fund") or for a single stock ("stock").
-window.SlaptopAlgos = (function () {
+// Shared by every algorithm page. Each result layout has its own script, <layout>.js
+// (fibonacci.js, screen.js, ranking.js), which gives start() what only it knows:
+//   slaptop.algos.start(layout, {
+//     groups: { top: row },                  // each result list and its row builder, row(r, section, data)
+//     summary: (data) => ["...", "..."],     // the summary line's parts, joined with " · "
+//   });
+// Only the one matching the page's data-algo-layout runs. start() does the rest, the same way
+// for every layout: asks the API again while a big scan runs, writes the summary (hover: why
+// companies were left out, from data.texts.reasons), fills each list's table, hides an empty
+// list marked data-hide-empty, says why when every list is empty, and shows the stale notice
+// or the error. The results are for a fund (data.kind "fund") or for one stock ("stock").
+window.slaptop.algos = (function () {
+  const { el, format } = window.slaptop;
   const root = document.querySelector("[data-algo-results]");
   const LOGO_URL = root ? root.dataset.logoUrl || "" : "";
   const CHART_RANGE = root ? root.dataset.chartRange || "" : "";   // company links open this range
@@ -11,23 +18,7 @@ window.SlaptopAlgos = (function () {
   const POLL_MS = 2000;               // a long run answers 202 "still running": ask again this often
   const GIVE_UP_MS = 6 * 60 * 1000;   // ... until this long has passed
 
-  const pct = (x, d = 2) => `${x.toFixed(d)}%`;
-  const money = (x) => (x == null ? "—" : `$${x.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
-  const FORMATS = {                                   // data-format on a column header
-    money,
-    pct: (x) => (x == null ? "—" : pct(x, 1)),
-    num: (x) => (x == null ? "—" : x.toFixed(1)),
-    rank: (x) => (x == null ? "—" : String(Math.round(x))),
-    text: (x) => (x == null || x === "" ? "—" : String(x)),
-  };
-
-  function el(tag, className, text) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text != null) node.textContent = text;   // textContent only: data comes from outside APIs
-    return node;
-  }
-
+  // ---------------------------------------------------------------- cells every layout uses
   // Logo with an initials fallback (no logo URL configured, or the image is missing).
   function logo(symbol) {
     const initials = el("span", "algo-logo algo-logo--initials", symbol.replace(/[^A-Z]/g, "").slice(0, 2));
@@ -57,42 +48,67 @@ window.SlaptopAlgos = (function () {
   function signalCell(r) {
     const td = el("td");
     const badge = el("span", `algo-badge algo-badge--${r.signal.toLowerCase()}`, r.signal);
-    if (r.reason_text && r.reason_text.length) badge.title = r.reason_text.join("\n");
+    if (r.reason_text.length) badge.title = r.reason_text.join("\n");
     td.appendChild(badge);
     if (r.signal === "NO" && r.reason_text.length) td.appendChild(el("div", "algo-sub muted", r.reason_text[0]));
     return td;
   }
 
-  // Fill one results section's table (or show its "empty" message).
-  function fill(group, rows, makeRow) {
-    const section = root.querySelector(`[data-group="${group}"]`);
-    const table = section.querySelector("[data-table]");
-    const empty = section.querySelector("[data-empty]");
-    section.querySelector("[data-rows]").replaceChildren(...rows.map((r) => makeRow(r, section)));
-    table.hidden = rows.length === 0;
-    if (empty) empty.hidden = rows.length > 0;
-    return section;
+  // One cell per number column: <th data-metric="pe" data-format="num"> (templates/algorithms/_column.html).
+  function metricCells(r, section) {
+    return [...section.querySelectorAll("th[data-metric]")].map((th) =>
+      el("td", th.className, (format[th.dataset.format] || format.num)(r.metrics[th.dataset.metric])));
   }
 
   // "1 company", "500 companies"
-  const companies = (n) => `${n} ${n === 1 ? "company" : "companies"}`;
+  const companies = (n) => `${n.toLocaleString()} ${n === 1 ? "company" : "companies"}`;
 
-  // A run on one stock (?stock=) that the algorithm left out of every list: hide the empty
-  // tables and say why (reasons: the texts for why it was left out). True if so.
-  function leftOut(data, groups, reasons) {
-    if (data.kind !== "stock" || groups.some((g) => data[g].length)) return false;
+  // ---------------------------------------------------------------- the results
+  // Why companies were left out or not ranked, with how many: [{text, count}], in the
+  // algorithm's own order (TEXTS.reasons).
+  function reasonCounts(data) {
+    return Object.entries(data.texts.reasons)
+      .filter(([key]) => data.counts[key])
+      .map(([key, text]) => ({ text, count: data.counts[key] }));
+  }
+
+  // Fill one list's table (or show its "empty" message).
+  function fill(group, rows, makeRow, data) {
+    const section = root.querySelector(`[data-group="${group}"]`);
+    section.querySelector("[data-rows]").replaceChildren(...rows.map((r) => makeRow(r, section, data)));
+    section.querySelector("[data-table]").hidden = !rows.length;
+    section.querySelector("[data-empty]").hidden = rows.length > 0;
+    if ("hideEmpty" in section.dataset) section.hidden = !rows.length;
+  }
+
+  // Every list is empty (one stock, or a whole fund, that the algorithm left out): hide the
+  // lists and say why, so the page reads as an answer, not as broken.
+  function leftOut(data, reasons) {
     root.querySelectorAll("[data-group]").forEach((section) => { section.hidden = true; });
     const note = root.querySelector("[data-algo-left-out]");
-    note.textContent = `${data.stock.symbol} doesn't fit this algorithm` +
-      (reasons.length ? `: ${reasons.join("; ")}.` : ".");
+    const who = data.kind === "stock"
+      ? `${data.stock.symbol} doesn't fit this algorithm`
+      : `None of the ${companies(data.counts.checked)} in ${data.fund.symbol} fit this algorithm right now`;
+    const why = reasons.map(({ text, count }) => (data.kind === "stock" ? text : `${text} (${count})`));
+    note.textContent = who + (why.length ? `: ${why.join("; ")}.` : ".");
     note.hidden = false;
-    return true;
+  }
+
+  function show(data, { groups, summary }) {
+    const reasons = reasonCounts(data);
+    const line = root.querySelector("[data-algo-summary]");
+    line.textContent = summary(data).filter(Boolean).join(" · ");
+    line.title = reasons.map(({ text, count }) => `${text}: ${count}`).join("\n");
+    if (Object.keys(groups).every((group) => !data[group].length)) leftOut(data, reasons);
+    else Object.entries(groups).forEach(([group, makeRow]) => fill(group, data[group], makeRow, data));
+    root.querySelector("[data-algo-stale]").hidden = !data.stale;
+    root.querySelector("[data-algo-output]").hidden = false;
   }
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  // The results. A big scan runs in the background on the server: it answers 202 with how long
-  // it has been running, and this asks again (showing the time on the spinner) until it's done.
+  // A big scan runs in the background on the server: it answers 202 with how long it has been
+  // running, and this asks again (showing the time on the spinner) until it's done.
   async function results() {
     const elapsedEl = root.querySelector("[data-algo-elapsed]");
     const started = Date.now();
@@ -109,22 +125,18 @@ window.SlaptopAlgos = (function () {
     }
   }
 
-  async function start(layout, render) {
+  async function start(layout, parts) {
     if (!root || root.dataset.algoLayout !== layout) return;
-    const loading = root.querySelector("[data-algo-loading]");
     const errorEl = root.querySelector("[data-algo-error]");
     try {
-      const data = await results();
-      render(data, root.querySelector("[data-algo-summary]"));
-      root.querySelector("[data-algo-stale]").hidden = !data.stale;
-      root.querySelector("[data-algo-output]").hidden = false;
+      show(await results(), parts);
     } catch (e) {
       errorEl.textContent = e.message || "Couldn't run the algorithm.";
       errorEl.hidden = false;
     } finally {
-      loading.hidden = true;
+      root.querySelector("[data-algo-loading]").hidden = true;
     }
   }
 
-  return { root, el, pct, money, FORMATS, logo, companyCell, signalCell, fill, companies, leftOut, start };
+  return { companyCell, signalCell, metricCells, companies, start };
 })();

@@ -6,7 +6,7 @@ THE ALGORITHM LIBRARY. One file per algorithm; pure logic, no data fetching.
     indicators.py       moving averages, RSI, % change, ... (TA-Lib) shared by all of them
     screen.py           what every rule-based screen shares (ScreenResult, report, Report)
     ranking.py          what every ranking shares (RankResult, report, Report)
-    fibonacci.py        golden-ratio retracement of a giant rally
+    fibonacci.py        bounce off the golden-ratio retracement of the latest big rally
     trend_template.py   Minervini Trend Template: strong, established uptrends
     rsi2_pullback.py    Connors RSI(2): a short dip inside a long-term uptrend
     pe_ratio.py         P/E ratio (trailing twelve months) of every company, ranked
@@ -21,27 +21,37 @@ of them the same way (one route, one run function, one page):
     GROUPS          names of the result lists report() returns, in page order
     NEEDS           data it takes besides daily prices, e.g. ("earnings",); () for none.
                     The service loads each one and passes it by name to check_watchlist()
-                    (inputs it can load: service.INPUTS)
+                    (inputs it can load: ../input_service.py)
+    TEXTS           every text the page, the results and the column guides show for this
+                    algorithm, JSON-ready (string keys, lists). Must include "reasons"
+                    ({key: text} for each reason a company is left out or not ranked);
+                    anything else is the module's own
+    RATED           True if results carry a 1-5 `rating` (None when left out), `rating_label`,
+                    `signal` and `price`, which the service saves (../rating_service.py).
+                    Screens and rankings import RATED = False from screen.py / ranking.py
     Settings        dataclass: the knobs check_watchlist() runs with
     Report          dataclass: how results are grouped into those lists
+                    (neither has defaults: every value is set in ../config.py)
     check_watchlist(bars_by_symbol, settings, **needs) -> results
     report(results, options: Report) -> {"counts": {...}, <group>: [row, ...], ...}
 
-A rule-based screen gets LAYOUT, GROUPS, Report and report() from screen.py; a ranking
+A rule-based screen gets LAYOUT, GROUPS, RATED, Report and report() from screen.py; a ranking
 gets them from ranking.py.
 
 Adding an algorithm:
-    1. Write algorithms/<name>.py with the pieces above (a screen: RULES, Settings,
+    1. Write algorithms/<name>.py with the pieces above (a screen: RULES, TEXTS, Settings,
        check_watchlist, `report = screen.reporter(RULES)`, see rsi2_pullback.py; a ranking:
-       REASONS, Settings, check_watchlist, `report = ranking.reporter(REASONS)`, see pe_ratio.py).
-       Needs new outside data? Add a loader to service.INPUTS (and a source in backend/sources/).
+       REASONS, TEXTS, Settings, check_watchlist, `report = ranking.reporter(REASONS)`, see
+       pe_ratio.py). Needs new outside data? Add a loader to ../input_service.py (and a source
+       in backend/sources/).
     2. Register it in ALGORITHMS below (adds it to the picker, its page and its API).
     3. Add its settings to ../config.py as <PREFIX>_<FIELD> for each Settings/Report field,
        plus <PREFIX>_LOOKBACK_DAYS and <PREFIX>_CHART_RANGE (and <PREFIX>_<NAME>_CHOICES for
-       each Param). Unknown <PREFIX>_ names stop the app at startup (service.check_config).
+       each Param). A missing or unknown <PREFIX>_ name stops the app at startup
+       (catalog_service.check).
     4. Explain it (and, for a screen or ranking, pick its table columns) in
        frontend/features/algorithms/templates/algorithms/methods/<name>.html.
-    5. Cite its sources in METHOD_SOURCES (../config.py) and features/credits/config.py.
+    5. Cite its sources in METHOD_SOURCES (../config.py): its page lists them.
     6. Tests with made-up Bars in web/tests/test_<name>.py.
 """
 from __future__ import annotations
@@ -104,7 +114,7 @@ ALGORITHMS: Dict[str, Algorithm] = {a.key: a for a in (      # the picker, in th
               "Price to trailing-twelve-month earnings for every company, from SEC filings.",
               prefix="PE", module=pe_ratio),
     Algorithm("fibonacci", "Fibonacci golden ratio",
-              "Stocks pulling back toward the 61.8% retracement of a giant multi-year rally.",
+              "Stocks bouncing off the 61.8% retracement of their latest big rally, with support lined up.",
               prefix="FIB", module=fibonacci,
               params=(Param("ratio", "Ratio", unit="percent"),)),
     Algorithm("trend_template", "Trend Template",

@@ -1,16 +1,18 @@
 """
 The core shell: app assembly, landing page, search, feature discovery, templating,
-settings, and the infrastructure seams (cache, storage, database).
+settings, navigation, market time, and the infrastructure seams (cache, storage, database).
 """
 import logging
 import time
 import types
+from datetime import date
 
+import pandas as pd
 import pytest
 
 from backend import settings as settings_mod
 from backend import templating
-from backend.core import cache, db, features, search, storage
+from backend.core import cache, clock, db, features, navigation, search, storage
 
 
 # ---------------------------------------------------------------- app + landing page
@@ -63,8 +65,9 @@ def test_search_api_and_page(client):
 
 def test_search_with_no_match_shows_suggestions(client):
     page = client.get("/search?q=qqqqzzzzxxxx")
-    assert page.status_code == 200 and "No stock matched" in page.text
-    assert "Type a ticker" in client.get("/search?q=").text
+    assert page.status_code == 404 and "No stock matched" in page.text      # typed, nothing found
+    empty = client.get("/search?q=")
+    assert empty.status_code == 200 and "Type a ticker" in empty.text
 
 
 def test_search_helpers():
@@ -85,6 +88,35 @@ def test_feature_paths_and_links():
     assert f.static_mount == "/static/features/demo"
     assert f.asset("demo.js").startswith("/static/features/demo/demo.js?v=")
     assert f.icon_svg == ""                                   # no frontend folder: no icon
+
+
+def test_feature_startup_runs_once_the_app_is_built(monkeypatch, app):
+    """Importing a feature does nothing; create_app runs its startup(), so a bad setting stops
+    the app there."""
+    from backend import main
+    ran = []
+    ok = features.Feature(key="ok", title="OK", startup=lambda: ran.append("ok"))
+    monkeypatch.setattr(main, "discover_features", lambda disabled: [ok])
+    main.create_app()
+    templating.configure(app.state.features)                  # the real site's features again
+    assert ran == ["ok"]
+
+    def typo():
+        raise ValueError("algorithms config: FIB_TOLERENCE_PCT isn't a setting")
+    monkeypatch.setattr(main, "discover_features", lambda disabled: [features.Feature(key="bad", title="B", startup=typo)])
+    with pytest.raises(ValueError, match="FIB_TOLERENCE_PCT"):
+        main.create_app()
+
+
+def test_links_for_lists_every_other_features_page_for_a_ticker(client):
+    """Templates call links_for(symbol): each feature with a link_for offers its page, a page
+    never links to its own feature, and a feature with nothing for the ticker is left out."""
+    stock = client.get("/stock/SPY").text                     # a fund: holdings and algorithms
+    assert 'href="/funds/SPY"' in stock and 'href="/algorithms/pe_ratio?fund=SPY"' in stock
+    assert 'href="/stock/SPY"' not in stock.split("<main>")[1]   # not its own page
+    fund = client.get("/funds/XLK").text
+    assert 'href="/stock/XLK"' in fund and 'href="/funds/XLK"' not in fund.split("<main>")[1]
+    assert 'href="/funds/AAPL"' not in client.get("/stock/AAPL").text   # not a fund: no holdings link
 
 
 def test_discover_skips_disabled_and_bad_packages(monkeypatch, tmp_path, caplog):
@@ -128,7 +160,7 @@ def test_has_feature_follows_the_registry(client):
 def test_add_template_dir_ignores_missing_and_duplicates(tmp_path):
     before = list(templating.templates.env.loader.searchpath)
     templating.add_template_dir(tmp_path / "missing")
-    templating.add_template_dir(templating.get_settings().core_templates_dir)
+    templating.add_template_dir(templating.FRONTEND_DIR / "core" / "templates")
     assert templating.templates.env.loader.searchpath == before
 
 
@@ -142,6 +174,38 @@ def test_settings_read_the_environment_when_created(monkeypatch):
     assert s.disabled_features == ("funds", "algorithms")
     assert s.search_suggestion_limit == 5
     assert settings_mod.get_settings() is settings_mod.get_settings()
+
+
+# ---------------------------------------------------------------- navigation
+def test_paths_come_from_route_names_with_parameters_encoded(app):
+    request = types.SimpleNamespace(app=app)
+    assert navigation.path(request, "stock_page", symbol="BRK.B") == "/stock/BRK.B"
+    assert navigation.path(request, "stock_page", symbol="A B?#/") == "/stock/A%20B%3F%23%2F"
+    assert navigation.path(request, "funds_page", query={"fund": "DIA"}) == "/funds?fund=DIA"
+    assert navigation.path(request, "algorithm_page", query=[("fund", ""), ("ratio", "0.5"), ("x", None)],
+                           algo_key="fibonacci") == "/algorithms/fibonacci?ratio=0.5"   # empty values left out
+
+
+def test_redirects_and_the_canonical_check():
+    assert [navigation.to_canonical("/a").status_code, navigation.to_result("/a").status_code,
+            navigation.to_default("/a").status_code] == [301, 303, 307]
+    asked = types.SimpleNamespace(url=types.SimpleNamespace(path="/stock/AAPL", query="range=1m"))
+    assert navigation.current(asked) == "/stock/AAPL?range=1m"
+    assert navigation.canonical_redirect(asked, "/stock/AAPL?range=1m") is None
+    redirect = navigation.canonical_redirect(asked, "/stock/AAPL")
+    assert redirect.status_code == 301 and redirect.headers["location"] == "/stock/AAPL"
+    bare = types.SimpleNamespace(url=types.SimpleNamespace(path="/funds", query=""))
+    assert navigation.current(bare) == "/funds"
+
+
+# ---------------------------------------------------------------- market time
+def test_market_time_is_new_york_time():
+    now = clock.market_now()
+    assert str(now.tz) == clock.MARKET_TZ == "America/New_York"
+    assert clock.market_wall_clock().tz is None
+    assert abs(clock.market_wall_clock() - now.tz_localize(None)) < pd.Timedelta(seconds=5)
+    assert isinstance(clock.market_today(), date) and clock.market_today() == clock.market_now().date()
+    assert clock.utc_now().tzinfo is None
 
 
 # ---------------------------------------------------------------- cache
@@ -220,28 +284,71 @@ def test_database_urls_from_aws_are_normalized():
         assert db.normalize_url(url) == url
 
 
-def test_db_sessions_commit_and_roll_back(monkeypatch, tmp_path):
+def test_db_sessions_commit_and_roll_back(temp_db):
     from sqlalchemy import text
-    monkeypatch.setattr(db, "get_settings", lambda: types.SimpleNamespace(database_url=f"sqlite:///{tmp_path}/x/t.db"))
-    monkeypatch.setattr(db, "_engine", None)
-    gen = db.get_session()
-    session = next(gen)
-    session.execute(text("create table t (v int)"))
-    session.execute(text("insert into t values (1)"))
-    with pytest.raises(StopIteration):
-        next(gen)                                                  # commits and closes
-    gen = db.get_session()
-    session = next(gen)
-    session.execute(text("insert into t values (2)"))
+    with db.session() as s:                                        # commits at the end
+        s.execute(text("create table t (v int)"))
+        s.execute(text("insert into t values (1)"))
     with pytest.raises(RuntimeError):
-        gen.throw(RuntimeError("request failed"))                  # rolls back
-    with db.engine().connect() as conn:
-        assert conn.execute(text("select count(*) from t")).scalar() == 1
+        with db.session() as s:                                    # rolls back on an error
+            s.execute(text("insert into t values (2)"))
+            raise RuntimeError("the work failed")
+    with db.session() as s:
+        assert s.execute(text("select count(*) from t")).scalar() == 1
 
 
-def test_init_db_creates_tables_for_features_with_models(monkeypatch, tmp_path):
-    monkeypatch.setattr(db, "get_settings", lambda: types.SimpleNamespace(database_url=f"sqlite:///{tmp_path}/m.db"))
-    monkeypatch.setattr(db, "_engine", None)
+def test_reset_forgets_the_engine(temp_db):
+    first = db.engine()
+    db.reset()
+    db.reset()                                                     # nothing to dispose: fine
+    assert db.engine() is not first
+
+
+def _prices_table():
+    from sqlalchemy import Column, Integer, MetaData, String, Table
+    return Table("prices", MetaData(), Column("id", Integer, primary_key=True),
+                 Column("symbol", String, unique=True), Column("price", Integer))
+
+
+def test_upsert_inserts_then_replaces_matching_rows(temp_db):
+    from sqlalchemy import select
+    table = _prices_table()
+    table.metadata.create_all(db.engine())
+    with db.session() as s:
+        db.upsert(s, table, [{"symbol": "A", "price": 1}, {"symbol": "B", "price": 2}], key=["symbol"])
+        db.upsert(s, table, [], key=["symbol"])                    # nothing to write
+    with db.session() as s:
+        db.upsert(s, table, [{"symbol": "A", "price": 5}], key=["symbol"])
+    with db.session() as s:
+        assert s.execute(select(table.c.symbol, table.c.price).order_by(table.c.symbol)).all() == [("A", 5), ("B", 2)]
+
+
+def test_upsert_speaks_postgres_too():
+    """On RDS the same call builds Postgres's INSERT ... ON CONFLICT ... DO UPDATE."""
+    from sqlalchemy.dialects import postgresql
+    sent = []
+    on_rds = types.SimpleNamespace(get_bind=lambda: types.SimpleNamespace(dialect=postgresql.dialect()),
+                                   execute=lambda stmt: sent.append(str(stmt.compile(dialect=postgresql.dialect()))))
+    db.upsert(on_rds, _prices_table(), [{"symbol": "A", "price": 1}], key=["symbol"])
+    assert "ON CONFLICT (symbol) DO UPDATE SET price = excluded.price" in sent[0]
+
+
+def test_upsert_writes_big_batches_in_chunks(temp_db, monkeypatch):
+    """A statement's parameters are capped (SQLite 32,766): rows go UPSERT_ROWS at a time."""
+    from sqlalchemy import func, select
+    monkeypatch.setattr(db, "UPSERT_ROWS", 2)
+    table = _prices_table()
+    table.metadata.create_all(db.engine())
+    statements = []
+    with db.session() as s:
+        execute = s.execute
+        monkeypatch.setattr(s, "execute", lambda stmt: statements.append(stmt) or execute(stmt))
+        db.upsert(s, table, [{"symbol": f"S{i}", "price": i} for i in range(5)], key=["symbol"])
+    with db.session() as s:
+        assert s.scalar(select(func.count()).select_from(table)) == 5 and len(statements) == 3
+
+
+def test_init_db_creates_tables_for_features_with_models(temp_db, monkeypatch, tmp_path):
     pkg = tmp_path / "demo_feature"
     pkg.mkdir()
     (pkg / "__init__.py").write_text("")

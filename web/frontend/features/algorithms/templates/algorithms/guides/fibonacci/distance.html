@@ -1,0 +1,50 @@
+{% extends "algorithms/guides/_layout.html" %}
+{# The Distance column: distance_pct and distance_atr (backend algorithms/fibonacci.py, step 6),
+   which breaks ties in the ranking (fibonacci.rank). #}
+{% import "algorithms/guides/_sketches.html" as sketch %}
+
+{% block guide %}
+<section class="card">
+  <h2 class="guide__heading">What the cell shows</h2>
+  <div class="guide__card">
+    <div class="guide__sample guide__cell">
+      <span class="algo-distance">1.36%</span>
+      <span class="algo-sub muted">+0.2 ATR</span>
+    </div>
+    <div class="guide__body">
+      <p class="guide__text"><strong>Top: the distance in percent.</strong> How far today's closing price is
+        from the level, as a share of the level: |price − level| ÷ level. Above or below doesn't matter
+        here, only how close.</p>
+      <p class="guide__text"><strong>Bottom: the distance in average daily ranges (ATR).</strong> The same gap
+        measured in the stock's typical daily move, with a sign: <strong>+</strong> above the level,
+        <strong>−</strong> below it. This is what the method itself uses, because 2% is a big move for a
+        calm stock and a small one for a jumpy stock.</p>
+    </div>
+  </div>
+  {{ sketch.ruler(0.2, "A price 0.2 average daily ranges above the level, inside the zone") }}
+  <p class="guide__plain">The shaded band is the zone: within {{ "%g" | format(cfg.FIB_TOLERANCE_ATR) }} average
+    daily range of the level counts as "at the level".</p>
+</section>
+
+<section class="card">
+  <h2 class="guide__heading">How to read it</h2>
+  <dl class="guide__list">
+    <dt>0 to ±{{ "%g" | format(cfg.FIB_TOLERANCE_ATR) }} ATR</dt>
+    <dd>Inside the zone: the stock is at the level right now (stage: at the level or bouncing).</dd>
+    <dt>More than +{{ "%g" | format(cfg.FIB_TOLERANCE_ATR) }} ATR</dt>
+    <dd>Above the zone: still on its way down to the level, or moving away from it.</dd>
+    <dt>Less than −{{ "%g" | format(cfg.FIB_TOLERANCE_ATR) }} ATR</dt>
+    <dd>Below the zone: it fell through the level.</dd>
+  </dl>
+</section>
+
+<section class="card">
+  <h2 class="guide__heading">How it orders the results</h2>
+  <p class="guide__text">The results are ranked by
+    <a href="{{ guide_url('rating') }}#ranking">rating</a>, not by
+    distance. Distance only breaks ties: of two stocks with the same rating, the one closer to its level
+    (in average daily ranges) comes first.</p>
+  <p class="guide__plain">Being close isn't the same as being a good setup: a stock 1% away that's still
+    falling can rate lower than one 4% away that's bouncing.</p>
+</section>
+{% endblock %}

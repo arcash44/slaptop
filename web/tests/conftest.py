@@ -18,21 +18,24 @@ def fake_market(fake_alpaca, request):
         return
     fakes = {"ssga": FakeHoldingsSource(), "sec_edgar": FakeSecEdgar()}
     saved = {name: sources.SOURCES[name] for name in fakes}
-    sources.SOURCES.update(fakes)
+    sources.SOURCES.update({name: (lambda fake=fake: fake) for name, fake in fakes.items()})
+    sources.source.cache_clear()
     yield fake_alpaca
     sources.SOURCES.update(saved)
+    sources.source.cache_clear()
 
 
 @pytest.fixture(autouse=True)
-def fresh_cache():
-    """Each test starts with an empty cache, empty storage and no kept prices, so results
-    never leak between tests."""
+def fresh_cache(monkeypatch):
+    """Each test starts with an empty cache, empty storage, fresh call budgets (so per-visitor
+    limits too) and no kept prices, so results never leak between tests."""
     import shutil
     from pathlib import Path
     from urllib.parse import urlparse
 
     from backend.core import budget, cache, storage
-    from backend.features.algorithms import api as algorithms_api, service as algorithms
+    from backend.features.algorithms.price_service import PriceService
+    from backend.features.algorithms.service import runs
     from backend.settings import get_settings
 
     def reset():
@@ -40,11 +43,22 @@ def fresh_cache():
         budget.reset()
         storage.reset_storage()
         shutil.rmtree(Path(urlparse(get_settings().storage_url).path), ignore_errors=True)
-        algorithms.bar_store.clear()
-        algorithms_api.new_runs._hits.clear()          # the per-visitor limit starts fresh
     reset()
+    monkeypatch.setattr(runs, "prices", PriceService())
     yield
     reset()
+
+
+@pytest.fixture
+def temp_db(monkeypatch, tmp_path):
+    """The database in a throwaway file for one test (no tables yet); its engine is disposed
+    afterwards."""
+    import types
+    from backend.core import db
+    db.reset()
+    monkeypatch.setattr(db, "get_settings", lambda: types.SimpleNamespace(database_url=f"sqlite:///{tmp_path}/x/t.db"))
+    yield
+    db.reset()
 
 
 @pytest.fixture(scope="session")

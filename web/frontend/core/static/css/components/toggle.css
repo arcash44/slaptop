@@ -8,7 +8,7 @@
        ...
      </div>
    --count = number of options, --index = which is on (0-based). Update
-   --index from JS to slide the thumb (js/tabs.js does it for [data-tabs]).
+   --index from JS to slide the thumb (js/toggle.js does it).
    .toggle--accent lights the chosen option in the accent color (algorithms "Run on"). */
 
 .toggle {

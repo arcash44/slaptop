@@ -3,7 +3,7 @@ checked against their textbook definitions."""
 import pytest
 
 from backend.features.algorithms.algorithms.indicators import (
-    pct_change, percentile_ranks, rsi, slope, sma)
+    atr, pct_change, percentile_ranks, rsi, slope, sma)
 
 PRICES = [44.3, 44.1, 44.2, 43.6, 44.3, 44.8, 45.1, 45.4, 45.8, 46.1, 45.9, 46.0, 45.6, 46.3, 46.3,
           46.0, 46.4, 46.2, 45.6, 46.2]
@@ -35,6 +35,25 @@ def test_rsi_edges():
     assert rsi([1, 2, 3], 3) is None and rsi([1, 2], 0) is None       # not enough data / bad period
     assert rsi([1, 2, 3, 4], 2) == 100.0                              # only gains
     assert rsi([4, 3, 2, 1], 2) == 0.0                                # only losses
+    assert rsi(PRICES, 14, ago=1) == pytest.approx(wilder_rsi(PRICES[:-1], 14))   # a day earlier
+    assert rsi(PRICES, 14, ago=99) is None
+
+
+def wilder_atr(highs, lows, closes, n):
+    """Average True Range by hand: the first n true ranges averaged, then Wilder-smoothed."""
+    tr = [max(h - l, abs(h - pc), abs(l - pc)) for h, l, pc in zip(highs[1:], lows[1:], closes)]
+    avg = sum(tr[:n]) / n
+    for x in tr[n:]:
+        avg = (avg * (n - 1) + x) / n
+    return avg
+
+
+def test_atr_is_wilders_definition():
+    highs = [p + 0.5 for p in PRICES]
+    lows = [p - 0.4 for p in PRICES]
+    assert atr(highs, lows, PRICES, 5) == pytest.approx(wilder_atr(highs, lows, PRICES, 5))
+    assert atr(highs, lows, PRICES, 14) == pytest.approx(wilder_atr(highs, lows, PRICES, 14))
+    assert atr([2, 2], [1, 1], [1.5, 1.5], 2) is None and atr(highs, lows, PRICES, 0) is None
 
 
 def test_pct_change_and_slope():

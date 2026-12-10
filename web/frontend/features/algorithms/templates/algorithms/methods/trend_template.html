@@ -1,7 +1,7 @@
 {# Minervini Trend Template (backend: algorithms/trend_template.py, settings: TT_* in config.py).
    explain(): the method in a few sentences, with the settings it runs with.
-   columns(): one <th> per number shown (layouts/screen.html). data-metric = a key in the result's metrics,
-   data-format = money | pct | num | rank. static/screen.js fills the cells from these. #}
+   columns(): one header per number shown (layouts/screen.html, _column.html): a key in the
+   result's metrics and its format. static/screen.js fills the cells from these. #}
 {% macro explain() -%}
   Mark Minervini's Trend Template: price above its rising 200-day average, with the
   50-day above the 150-day above the 200-day; at least {{ cfg.TT_MIN_ABOVE_LOW_PCT | round | int }}%
@@ -11,10 +11,11 @@
   <strong>YES</strong> = passes every rule.
 {%- endmacro %}
 
+{% from "algorithms/_column.html" import column with context %}
 {% macro columns() -%}
-  <th scope="col" data-metric="price" data-format="money">Price</th>
-  <th scope="col" class="algos__col-wide" data-metric="ma200" data-format="money">200-day avg</th>
-  <th scope="col" data-metric="below_high_pct" data-format="pct">Below high</th>
-  <th scope="col" class="algos__col-wide" data-metric="above_low_pct" data-format="pct">Above low</th>
-  <th scope="col" data-metric="rs_rating" data-format="rank">RS</th>
+  {{ column("price", "Price", metric="price", format="money") }}
+  {{ column("ma200", "200-day avg", metric="ma200", format="money", wide=True) }}
+  {{ column("below_high_pct", "Below high", metric="below_high_pct", format="pct") }}
+  {{ column("above_low_pct", "Above low", metric="above_low_pct", format="pct", wide=True) }}
+  {{ column("rs_rating", "RS", metric="rs_rating", format="rank") }}
 {%- endmacro %}

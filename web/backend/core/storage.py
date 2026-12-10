@@ -6,6 +6,9 @@ File storage for things the app downloads and keeps (fund holdings, SEC filings,
     got = cached_download("funds/SPY.json", max_age=12 * 3600, download=fetch_spy)
     got.value, got.stale        # stale=True: the download failed, this is the last copy kept
 
+    write_json("x/y.json", value)                   # keep a value yourself
+    read_json("x/y.json", max_age=60)               # None if missing, older, or storage is down
+
     storage().write_text("x/y.json", text)          # the raw interface underneath
     storage().read_text("x/y.json", max_age=60)     # None if missing or older
 
@@ -93,7 +96,7 @@ class Cached:
     stale: bool = False        # True: the latest download failed; this is the last copy kept
 
 
-def _read(key: str, max_age: Optional[float]) -> Optional[Any]:
+def read_json(key: str, max_age: Optional[float] = None) -> Optional[Any]:
     """The stored value (None if missing, too old, or storage failed: all mean "no copy")."""
     try:
         text = storage().read_text(key, max_age=max_age)
@@ -103,7 +106,8 @@ def _read(key: str, max_age: Optional[float]) -> Optional[Any]:
         return None
 
 
-def _write(key: str, value: Any) -> None:
+def write_json(key: str, value: Any) -> None:
+    """Keep a JSON-ready value; a storage failure is logged, never raised."""
     try:
         storage().write_text(key, json.dumps(value))
     except Exception as e:  # noqa: BLE001
@@ -117,21 +121,21 @@ def cached_download(key: str, max_age: float, download: Callable[[], Any]) -> Ca
     share one download. If the download fails and an older copy exists, that copy is returned
     with stale=True (and logged); with no copy at all, the download's error is raised.
     """
-    fresh = _read(key, max_age)
+    fresh = read_json(key, max_age)
     if fresh is not None:
         return Cached(fresh)
     with single_flight("storage:" + key):
-        fresh = _read(key, max_age)                    # someone else may just have downloaded it
+        fresh = read_json(key, max_age)                    # someone else may just have downloaded it
         if fresh is not None:
             return Cached(fresh)
         try:
             value = download()
         except Exception as e:
-            old = _read(key, None)
+            old = read_json(key)
             if old is None:
                 raise
             log.warning("Download for %s failed (%s: %s); serving the last copy kept",
                         key, type(e).__name__, e)
             return Cached(old, stale=True)
-        _write(key, value)
+        write_json(key, value)
         return Cached(value)

@@ -1,0 +1,67 @@
+{% extends "algorithms/guides/_layout.html" %}
+{# The Signal column: YES / NO and the reason under a NO (backend algorithms/fibonacci.py,
+   step 9). Texts (fibonacci.TEXTS): texts.reasons; texts.stages maps each stage to its NO reason;
+   texts.excluded are the reasons a stock is left out of the lists. #}
+{% import "algorithms/guides/_sketches.html" as sketch %}
+
+{% set left_out_help = {
+  "not_enough_data": "Fewer than " ~ cfg.FIB_MIN_DAYS ~ " days of prices, e.g. a new listing.",
+  "small_rise": "No rally of " ~ cfg.FIB_MIN_GAIN_PCT | round | int ~ "% or more in the last " ~ (cfg.FIB_LOOKBACK_DAYS / 365) | round | int ~ " years.",
+  "choppy_rally": "Partway up, the rally gave back more than " ~ (cfg.FIB_MAX_RALLY_DIP * 100) | round | int ~ "% of itself, so it wasn't one move.",
+  "broke_down": "Since the peak it closed below the next deeper Fibonacci level, which breaks the pattern.",
+  "shallow_pullback": "It has retraced less than " ~ (cfg.FIB_MIN_RETRACE * 100) | round(1) ~ "% of the rally: still near its high.",
+  "stale_pullback": "The pullback has gone on longer than the rally itself did.",
+} %}
+
+{% block guide %}
+<section class="guide__cards" aria-label="YES and NO">
+  <section class="card guide__card" id="yes">
+    <div class="guide__sample"><span><span class="algo-badge algo-badge--yes">YES</span></span></div>
+    <div class="guide__body">
+      <p class="guide__meaning">Bounced off the level, with support.</p>
+      <ul class="guide__points">
+        <li>Stage is <span class="algo-stage--bouncing">{{ texts.stage_labels.bouncing }}</span>: it touched the zone and closes are rising.</li>
+        <li>At least {{ cfg.FIB_MIN_CONFLUENCE }} kind{{ "s" if cfg.FIB_MIN_CONFLUENCE != 1 }} of
+          <a href="{{ guide_url('support') }}">support</a> at the level.</li>
+      </ul>
+      <p class="guide__plain">A YES is always rated 4 or 5 stars.</p>
+    </div>
+  </section>
+  <section class="card guide__card" id="no">
+    <div class="guide__sample">
+      <span><span class="algo-badge">NO</span></span>
+      <span class="algo-sub muted">{{ texts.reasons.no_bounce_yet }}</span>
+    </div>
+    <div class="guide__body">
+      <p class="guide__meaning">Fits the pattern, but isn't a YES yet. The reason shows under the badge;
+        hover it to see every reason.</p>
+    </div>
+  </section>
+</section>
+
+<section class="card">
+  <h2 class="guide__heading">Every reason for a NO</h2>
+  <dl class="guide__list">
+    {% for stage, code in texts.stages.items() if code %}
+    <dt>{{ texts.reasons[code] }}</dt>
+    <dd>The stage is “<span class="algo-stage--{{ stage }}">{{ texts.stage_labels[stage] }}</span>”.
+      <a href="{{ guide_url('stage') }}#stage-{{ stage }}">What that means</a>.</dd>
+    {% endfor %}
+    <dt>{{ texts.reasons.no_confluence }}</dt>
+    <dd>It's bouncing, but fewer than {{ cfg.FIB_MIN_CONFLUENCE }} kind{{ "s" if cfg.FIB_MIN_CONFLUENCE != 1 }} of
+      support line up with the level.</dd>
+  </dl>
+</section>
+
+<section class="card" id="left-out">
+  <h2 class="guide__heading">Stocks that aren't listed at all</h2>
+  <p class="guide__text">These don't fit the pattern, so they never get a row, a signal or a rating. The
+    summary line above the results counts them (hover it for the numbers).</p>
+  <dl class="guide__list">
+    {% for code in texts.excluded %}
+    <dt>{{ texts.reasons[code] }}</dt>
+    <dd>{{ left_out_help[code] }}</dd>
+    {% endfor %}
+  </dl>
+</section>
+{% endblock %}

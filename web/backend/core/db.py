@@ -1,12 +1,12 @@
 """
-Database access (SQLAlchemy). Ready for features to use; nothing uses it yet.
+Database access (SQLAlchemy): the one entry point every feature's tables go through.
 
 Where data lives is chosen by DATABASE_URL:
     sqlite:///web/.data/slaptop.db            (default) a local file, zero setup
     postgresql+psycopg://user:pw@host/db      AWS RDS / Aurora Postgres (psycopg is in
                                               cloud/requirements.txt; postgres://... works too)
 
-How a feature uses it:
+How a feature uses it (only its services do: routes never touch the database):
 
     # backend/features/watchlist/models.py
     from backend.core.db import Base
@@ -17,26 +17,29 @@ How a feature uses it:
         id: Mapped[int] = mapped_column(primary_key=True)
         symbol: Mapped[str]
 
-    # backend/features/watchlist/api.py
-    from fastapi import Depends
-    from backend.core.db import get_session
+    # backend/features/watchlist/service.py
+    from backend.core import db
 
-    @router.get("/watchlist")
-    def items(session = Depends(get_session)):
-        return session.query(WatchlistItem).all()
+    class WatchlistService:
+        def items(self) -> List[str]:
+            with db.session() as s:
+                return list(s.scalars(select(WatchlistItem.symbol)))
 
-Any feature with a models.py is imported at startup, and its tables are created
-if missing (init_db). create_all() only adds missing tables; once a deployed table's
-columns need to change, add Alembic migrations (one migrations folder, run on deploy).
+Any feature with a models.py is imported at startup (and before scheduled jobs run,
+server/warm.py), and its tables are created if missing (init_db). create_all() only adds missing
+tables; once a deployed table's columns need to change, add Alembic migrations (one migrations
+folder, run on deploy).
 """
 from __future__ import annotations
 
 import importlib
 import logging
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
+from typing import Iterator, List, Sequence
 
 from sqlalchemy import create_engine
+from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from ..settings import get_settings
@@ -75,18 +78,39 @@ def engine():
     return _engine
 
 
-def get_session() -> Iterator[Session]:
-    """FastAPI dependency: one session per request, closed afterwards."""
+def reset() -> None:
+    """Dispose of the engine (the next use re-reads DATABASE_URL). For tests and reconfiguration."""
+    global _engine, _SessionLocal
+    if _engine is not None:
+        _engine.dispose()
+    _engine = _SessionLocal = None
+
+
+@contextmanager
+def session() -> Iterator[Session]:
+    """A session that commits at the end of the block (rolls back on error) and always closes."""
     engine()
-    session = _SessionLocal()
-    try:
-        yield session
-        session.commit()
-    except Exception:
-        session.rollback()
-        raise
-    finally:
-        session.close()
+    with _SessionLocal() as s, s.begin():
+        yield s
+
+
+# Each database's INSERT ... ON CONFLICT DO UPDATE.
+_INSERTS = {"sqlite": sqlite.insert, "postgresql": postgresql.insert}
+UPSERT_ROWS = 1000      # rows per statement: databases cap the values in one statement
+                        # (SQLite 32,766, Postgres 65,535), so 1,000 rows leave room for 30 columns
+
+
+def upsert(s: Session, model, rows: List[dict], key: Sequence[str]) -> None:
+    """
+    Insert rows; a row whose `key` columns match an existing row (a unique constraint) replaces
+    its other columns instead. Each statement does this atomically, so concurrent writers never
+    race; rows go UPSERT_ROWS at a time, in the caller's one transaction.
+    """
+    insert = _INSERTS[s.get_bind().dialect.name]
+    for start in range(0, len(rows), UPSERT_ROWS):
+        stmt = insert(model).values(rows[start:start + UPSERT_ROWS])
+        s.execute(stmt.on_conflict_do_update(index_elements=list(key),
+                                             set_={c: stmt.excluded[c] for c in rows[0] if c not in key}))
 
 
 def init_db(features) -> None:

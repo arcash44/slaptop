@@ -7,7 +7,7 @@
   <h1 class="credits__title">{{ cfg.PAGE_TITLE }}</h1>
   <p class="muted">{{ cfg.PAGE_INTRO }}</p>
 
-  {% for heading, items in sections %}
+  {% for heading, items in cfg.SECTIONS %}
   <section class="card credits__group">
     <h2 class="credits__group-title">{{ heading }}</h2>
     <ul class="credits__list">
@@ -29,6 +29,10 @@
     </ul>
   </section>
   {% endfor %}
+
+  {% if has_feature("algorithms") %}
+  <p class="muted">{{ cfg.METHODS_NOTE }} <a href="{{ path_for('algorithms_home') }}">{{ cfg.METHODS_LINK }}</a>.</p>
+  {% endif %}
 
   <p class="credits__disclaimer muted">{{ cfg.DISCLAIMER }}</p>
 </section>

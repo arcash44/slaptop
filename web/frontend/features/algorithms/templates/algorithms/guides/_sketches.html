@@ -1,0 +1,88 @@
+{# Sketches: little made-up charts that show what a column's signals look like.
+   Inline SVG. Only shapes and positions live here; every color, line width and text size is a
+   CSS class (algorithms.css section 6) drawing on the theme's --algo-sketch-* variables.
+
+   Import:  {% import "algorithms/guides/_sketches.html" as sketch %}
+
+   The big rally sketch (480 x 230): a rally from a low (y 200) to a peak (y 30), then a
+   pullback. A retracement r sits at y = 30 + 170 r: 38.2% y 95, 50% y 115, 61.8% y 135,
+   78.6% y 164. The zone around 61.8% is y 124-146.
+
+   The mini sketches (160 x 90): the level at y 58, its zone y 50-66. #}
+
+{% macro rally(caption="A rally, then a pullback to the 61.8% level") -%}
+<svg class="sketch" viewBox="0 0 480 230" role="img" aria-label="{{ caption }}">
+  <rect class="sketch__zone" x="262" y="124" width="140" height="22"/>
+  {% for y, label in [(95, "38.2%"), (115, "50%"), (164, "78.6%")] %}
+  <line class="sketch__level" x1="262" y1="{{ y }}" x2="402" y2="{{ y }}"/>
+  <text class="sketch__label" x="408" y="{{ y + 4 }}">{{ label }}</text>
+  {% endfor %}
+  <line class="sketch__level sketch__level--main" x1="262" y1="135" x2="402" y2="135"/>
+  <text class="sketch__label sketch__label--strong" x="408" y="139">61.8% level</text>
+  <polyline class="sketch__price" points="30,200 62,178 84,188 118,140 140,152 182,92 204,104 262,30 288,64 306,54 340,112 360,131 378,138 394,128"/>
+  <circle class="sketch__dot" cx="30" cy="200"/>
+  <circle class="sketch__dot" cx="262" cy="30"/>
+  <circle class="sketch__dot sketch__dot--good" cx="394" cy="128"/>
+  <text class="sketch__label" x="38" y="216">low</text>
+  <text class="sketch__label" x="200" y="24">peak</text>
+  <text class="sketch__label sketch__label--strong" x="366" y="116">today</text>
+  <line class="sketch__axis" x1="30" y1="224" x2="262" y2="224"/>
+  <text class="sketch__label" x="96" y="220">how long the rally took</text>
+</svg>
+{%- endmacro %}
+
+{# The level, its zone, and today's price, close up (480 x 150). #}
+{% macro zone(price_y=72, caption="Today's price inside the zone around the level") -%}
+<svg class="sketch" viewBox="0 0 480 150" role="img" aria-label="{{ caption }}">
+  <rect class="sketch__zone" x="20" y="45" width="330" height="60"/>
+  <line class="sketch__level sketch__level--main" x1="20" y1="75" x2="350" y2="75"/>
+  <polyline class="sketch__price" points="20,8 90,22 150,30 210,46 260,58 300,{{ price_y + 6 }} 330,{{ price_y }}"/>
+  <circle class="sketch__dot sketch__dot--good" cx="330" cy="{{ price_y }}"/>
+  <text class="sketch__label" x="358" y="49">zone high</text>
+  <text class="sketch__label sketch__label--strong" x="358" y="79">the level</text>
+  <text class="sketch__label" x="358" y="109">zone low</text>
+  <text class="sketch__label sketch__label--strong" x="292" y="{{ price_y - 10 }}">price</text>
+  <text class="sketch__label" x="24" y="140">the zone = the level ± one average daily range (ATR)</text>
+</svg>
+{%- endmacro %}
+
+{# Distance as a number line in ATRs (480 x 80); `at` = the price's distance in ATRs (-2..2). #}
+{% macro ruler(at=0.2, caption="Distance from the level, in average daily ranges") -%}
+<svg class="sketch" viewBox="0 0 480 80" role="img" aria-label="{{ caption }}">
+  <rect class="sketch__zone" x="170" y="28" width="140" height="22"/>
+  <line class="sketch__axis" x1="30" y1="39" x2="450" y2="39"/>
+  {% for x, label in [(100, "−2"), (170, "−1"), (240, "level"), (310, "+1"), (380, "+2 ATR")] %}
+  <line class="sketch__axis" x1="{{ x }}" y1="33" x2="{{ x }}" y2="45"/>
+  <text class="sketch__label" x="{{ x - 10 }}" y="66">{{ label }}</text>
+  {% endfor %}
+  <circle class="sketch__dot sketch__dot--good" cx="{{ 240 + at * 70 }}" cy="39"/>
+  <text class="sketch__label sketch__label--strong" x="{{ 240 + at * 70 - 14 }}" y="20">price</text>
+</svg>
+{%- endmacro %}
+
+{# A mini sketch: the zone, the level, and one price path (`points`), ending at a dot.
+   `extra` = an optional second line (an average, an RSI line), `dots` = more marked points. #}
+{% macro mini(points, caption, end=None, tone="", extra="", dots=[], labels=[]) -%}
+<svg class="sketch sketch--mini" viewBox="0 0 160 90" role="img" aria-label="{{ caption }}">
+  <rect class="sketch__zone" x="0" y="50" width="160" height="16"/>
+  <line class="sketch__level sketch__level--main" x1="0" y1="58" x2="160" y2="58"/>
+  {% if extra %}<polyline class="sketch__extra" points="{{ extra }}"/>{% endif %}
+  <polyline class="sketch__price" points="{{ points }}"/>
+  {% for x, y in dots %}<circle class="sketch__dot" cx="{{ x }}" cy="{{ y }}"/>{% endfor %}
+  {% if end %}<circle class="sketch__dot{{ ' sketch__dot--' ~ tone if tone }}" cx="{{ end[0] }}" cy="{{ end[1] }}"/>{% endif %}
+  {% for x, y, text in labels %}<text class="sketch__label" x="{{ x }}" y="{{ y }}">{{ text }}</text>{% endfor %}
+</svg>
+{%- endmacro %}
+
+{# The five stages, as mini sketches: {stage: (points, end)}. #}
+{% set STAGE_PATHS = {
+  "bouncing":    ("4,8 40,24 70,40 95,55 110,62 125,55 140,48 154,42", (154, 42), "good"),
+  "testing":     ("4,8 40,24 70,40 95,52 120,56 140,59 154,61", (154, 61), ""),
+  "approaching": ("4,4 40,14 70,22 100,30 130,37 154,42", (154, 42), ""),
+  "above":       ("4,36 40,30 70,33 100,24 130,20 154,13", (154, 13), ""),
+  "breached":    ("4,8 50,30 90,52 115,70 135,78 154,84", (154, 84), "bad"),
+} %}
+{% macro stage(name, caption) -%}
+  {% set path, end, tone = STAGE_PATHS[name] %}
+  {{ mini(path, caption, end, tone) }}
+{%- endmacro %}

@@ -1,0 +1,78 @@
+{% extends "algorithms/guides/_layout.html" %}
+{# The Rating column: Fibonacci's 1-5 stars (rules: backend algorithms/fibonacci.py, step 10).
+   Names and one-line meanings: texts.ratings (fibonacci.RATINGS); numbers: cfg.FIB_RATING_*. #}
+
+{% macro stars(n) -%}
+  <span class="algo-rating algo-rating--{{ n }}">
+    <span class="algo-rating__stars guide__stars" aria-label="{{ n }} of 5 stars">{{ "★" * n }}{{ "☆" * (5 - n) }}</span>
+  </span>
+{%- endmacro %}
+
+{% set level = "%.1f%%" | format(params.ratio * 100) %}
+{% set details = {
+  5: {"points": [
+        "The price came down to the " ~ level ~ " level, touched it, and has turned back up.",
+        "At least " ~ cfg.FIB_RATING_MIN_SUPPORT ~ " other kinds of support sit at the same price.",
+        "The rally before it was one clean move: no dip deeper than " ~ (cfg.FIB_RATING_MAX_DIP * 100) | round | int ~ "% of it.",
+        "The price is still close to the level (within " ~ "%g" | format(cfg.FIB_RATING_MAX_ATR) ~ " average daily ranges), so the bounce hasn't run away yet."],
+      "plain": "The textbook setup. Everything the method looks for has lined up."},
+  4: {"points": [
+        "The price reached the level and has turned back up: a YES.",
+        "At least one other kind of support is at the same price."],
+      "plain": "A confirmed bounce. It misses a 5 because it has only one kind of support, its rally had a deeper dip, or the price has already moved well away from the level."},
+  3: {"points": [
+        "Either it has turned up off the level, but nothing else backs the level up;",
+        "or it's sitting at the level with support behind it, but hasn't turned up yet."],
+      "plain": "Half of the picture. One more piece, a second kind of support or a few up days, would make it a 4."},
+  2: {"points": [
+        "Either it's at the level with nothing else behind it;",
+        "or it's still coming down toward the level and hasn't reached it."],
+      "plain": "Worth keeping an eye on. Nothing has confirmed yet."},
+  1: {"points": [
+        "Either it's above the level and drifting away from it;",
+        "or it fell through: it closed below the bottom of the zone."],
+      "plain": "The setup isn't working right now. A close below the next deeper level takes it out of the scan entirely."},
+} %}
+
+{% block guide %}
+<p class="guide__intro">
+  The method looks for a stock that pulled back to the {{ level }} level of its latest big rally,
+  <strong>held it, and turned back up</strong>, with something else supporting the same price. A level
+  that just gets touched means little on its own; one that holds is the signal. The stars sum that up.
+</p>
+<p class="guide__intro">
+  Each stock is judged on its own chart, never against the other stocks in a scan: any number of
+  stocks can get any rating, and a 4 means the same thing on every fund and every day. The rating is
+  built from the <a href="{{ guide_url('stage') }}">Stage</a>,
+  the <a href="{{ guide_url('support') }}">Support</a> and the
+  <a href="{{ guide_url('signal') }}">Signal</a> columns.
+</p>
+
+<section class="guide__cards" aria-label="The ratings">
+  {% for n in range(5, 0, -1) %}{% set rating = texts.ratings[n | string] %}
+  <section class="card guide__card" id="rating-{{ n }}">
+    <div class="guide__sample">
+      {{ stars(n) }}
+      <span class="guide__name algo-rating--{{ n }}">{{ n }} · {{ rating.label }}</span>
+    </div>
+    <div class="guide__body">
+      <p class="guide__meaning">{{ rating.text }}</p>
+      <ul class="guide__points">{% for line in details[n].points %}<li>{{ line }}</li>{% endfor %}</ul>
+      <p class="guide__plain">{{ details[n].plain }}</p>
+    </div>
+  </section>
+  {% endfor %}
+</section>
+
+<section class="card" id="ranking">
+  <h2 class="guide__heading">How the results list is ranked</h2>
+  <p class="guide__text">The results show one list, best setup first: highest rating at the top, and for the
+    same rating, the stock closest to its level first.</p>
+  <dl class="guide__list">
+    <dt>{{ cfg.FIB_ALWAYS_SHOW_RATING }} stars and up</dt>
+    <dd>Always shown, every one of them, however many there are.</dd>
+    <dt>Below {{ cfg.FIB_ALWAYS_SHOW_RATING }} stars</dt>
+    <dd>Fill in after those, best first, until the list has {{ cfg.FIB_MAX_SHOWN }} stocks.</dd>
+  </dl>
+</section>
+{% endblock %}

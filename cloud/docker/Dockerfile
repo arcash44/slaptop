@@ -44,7 +44,10 @@ HEALTHCHECK --interval=30s --timeout=3s CMD python -c "import urllib.request,os;
 # each process has one memory cache and one symbol list. ALPACA_RATE_BUDGET is the whole
 # account's budget once CACHE_URL=redis:// (every container shares it, counted in Redis); without
 # Redis it's per process, so lower it to 200 / (WEB_WORKERS x containers) on the free plan.
-# --forwarded-allow-ips='*' trusts X-Forwarded-For from anyone who can reach the container: fine
-# behind App Runner / an ALB, where only the load balancer can. Narrow it if the port is public.
+# --proxy-headers is for X-Forwarded-Proto, so pages behind App Runner / an ALB know they're
+# https (canonical links). With --forwarded-allow-ips='*' uvicorn's guess of the client
+# address is the LEFTMOST X-Forwarded-For entry, which the visitor chooses, so nothing relies on
+# it: per-visitor limits use core/throttle.client_ip, which counts TRUSTED_PROXIES entries from
+# the right. Set TRUSTED_PROXIES=1 on the service (2 with CloudFront in front); see AGENTS.md.
 # `exec` makes uvicorn PID 1, so it gets SIGTERM on deploys and shuts down gracefully.
 CMD ["sh", "-c", "exec uvicorn server.app:app --host $HOST --port $PORT --workers $WEB_WORKERS --proxy-headers --forwarded-allow-ips='*'"]

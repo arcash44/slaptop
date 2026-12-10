@@ -27,7 +27,7 @@ from typing import List, Mapping, Optional, Sequence
 
 from .bars import Bar, clean_bars
 from .earnings import EpsFact, is_current, ttm_eps
-from .ranking import GROUPS, LAYOUT, RankResult, Report, reporter
+from .ranking import GROUPS, LAYOUT, RATED, RankResult, Report, reporter
 
 NEEDS = ("earnings",)             # besides prices: EPS facts by symbol (see __init__.py)
 
@@ -37,16 +37,17 @@ REASONS = {
     "stale_earnings": "Its latest SEC earnings are out of date",
     "losing_money": "Losing money over the last twelve months (P/E isn't meaningful)",
 }
+TEXTS = {"reasons": REASONS}
 
 
 @dataclass(frozen=True)
 class Settings:
-    earnings_max_age_days: int = 200      # latest filed period must end within this many days of
-                                          # the price (quarters are filed ~40-90 days after they end)
+    earnings_max_age_days: int    # latest filed period must end within this many days of
+                                  # the price (quarters are filed ~40-90 days after they end)
 
 
 def check(symbol: str, bars: Sequence[Bar], facts: Optional[Sequence[EpsFact]],
-          settings: Settings = Settings()) -> RankResult:
+          settings: Settings) -> RankResult:
     res = RankResult(symbol)
     bars = clean_bars(bars)
     if not bars:
@@ -70,7 +71,7 @@ def check(symbol: str, bars: Sequence[Bar], facts: Optional[Sequence[EpsFact]],
     return res
 
 
-def check_watchlist(bars_by_symbol: Mapping[str, Sequence[Bar]], settings: Settings = Settings(),
+def check_watchlist(bars_by_symbol: Mapping[str, Sequence[Bar]], settings: Settings,
                     earnings: Optional[Mapping[str, Sequence[EpsFact]]] = None) -> List[RankResult]:
     """P/E for every stock given (in no particular order: report() ranks them)."""
     earnings = earnings or {}
@@ -79,4 +80,4 @@ def check_watchlist(bars_by_symbol: Mapping[str, Sequence[Bar]], settings: Setti
 
 report = reporter(REASONS, ascending=True)
 
-__all__ = ["LAYOUT", "GROUPS", "NEEDS", "REASONS", "Settings", "Report", "report", "check", "check_watchlist"]
+__all__ = ["LAYOUT", "GROUPS", "NEEDS", "RATED", "REASONS", "TEXTS", "Settings", "Report", "report", "check", "check_watchlist"]

@@ -6,12 +6,13 @@ session sources share, and the site basics (favicon, robots.txt, error pages).
 import logging
 import threading
 import time
+import types
 
 import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
-from backend.core import assets, budget, cache, jobs, search, security, storage, throttle
+from backend.core import assets, budget, cache, jobs, replies, search, security, storage, throttle
 from backend.core.errors import TooManyRequests
 from backend.sources import http
 
@@ -67,7 +68,7 @@ def test_backends_without_claims_still_cache(monkeypatch):
     def compute():
         return "v"
 
-    assert compute() == "v" and list(backend.data) == ["slaptop:test.minimal:():[]"]
+    assert compute() == "v" and list(backend.data) == ["slaptop:test.minimal::():[]"]
 
 
 def test_a_value_another_server_is_computing_is_waited_for(monkeypatch):
@@ -80,7 +81,7 @@ def test_a_value_another_server_is_computing_is_waited_for(monkeypatch):
         calls.append(1)
         return "mine"
 
-    key = "slaptop:test.shared:():[]"
+    key = "slaptop:test.shared::():[]"
     cache.get_backend().add(key + cache.CLAIM_SUFFIX, 1, 60)    # another server's claim
     threading.Timer(0.05, lambda: cache.get_backend().set(key, "theirs", 60)).start()
     assert compute() == "theirs" and calls == []
@@ -93,7 +94,7 @@ def test_a_claim_that_never_finishes_is_given_up_on(monkeypatch):
     def compute():
         return "computed here"
 
-    cache.get_backend().add("slaptop:test.stuck:():[]" + cache.CLAIM_SUFFIX, 1, 60)
+    cache.get_backend().add("slaptop:test.stuck::():[]" + cache.CLAIM_SUFFIX, 1, 60)
     assert compute() == "computed here"
 
 
@@ -148,7 +149,7 @@ def test_cached_download_keeps_fresh_copies_and_falls_back_to_old_ones():
 def test_cached_download_rechecks_after_waiting_its_turn(monkeypatch):
     """A second caller that waited on the first one's download uses it instead of downloading."""
     reads = iter([None, {"done": True}])
-    monkeypatch.setattr(storage, "_read", lambda key, max_age: next(reads))
+    monkeypatch.setattr(storage, "read_json", lambda key, max_age: next(reads))
     assert storage.cached_download("t/b.json", 60, lambda: 1 / 0).value == {"done": True}
 
 
@@ -157,6 +158,57 @@ def test_broken_storage_never_breaks_the_page(monkeypatch, caplog):
     with caplog.at_level(logging.WARNING):
         assert storage.cached_download("t/c.json", 60, lambda: {"ok": 1}).value == {"ok": 1}
     assert "Storage read of t/c.json failed" in caplog.text and "not kept" in caplog.text
+
+
+# ---------------------------------------------------------------- caching service methods
+def test_a_cached_method_shares_one_entry_across_instances():
+    """The key leaves out self: every instance (and every server copy) finds the same entry."""
+    calls = []
+
+    class PriceService:
+        @cache.ttl_cache(seconds=60)
+        def quote(self, symbol):
+            calls.append(symbol)
+            return {"symbol": symbol}
+
+    first, second = PriceService(), PriceService()
+    assert first.quote("AAPL") == second.quote("AAPL") == {"symbol": "AAPL"} and calls == ["AAPL"]
+    assert first.quote.peek("AAPL") == (True, {"symbol": "AAPL"}) and second.quote.peek("MSFT") == (False, None)
+    [key] = [k for k in cache.get_backend()._data if "PriceService.quote" in k]
+    assert key.endswith(".PriceService.quote::('AAPL',):[]") and "0x" not in key  # no memory address
+
+
+def test_an_instance_with_other_dependencies_keeps_its_own_entries():
+    """cache_scope: a service built with a fake (or another account's) source caches apart."""
+    class QuoteService:
+        def __init__(self, price, scope=""):
+            self.price, self.cache_scope = price, scope
+
+        @cache.ttl_cache(seconds=60, prefix="test.scoped")
+        def quote(self, symbol):
+            return self.price
+
+    real, fake = QuoteService(10), QuoteService(99, scope="fake")
+    assert real.quote("AAPL") == 10 and fake.quote("AAPL") == 99 and QuoteService(5).quote("AAPL") == 10
+    assert fake.quote.peek("AAPL") == (True, 99)
+    fake.quote.cache_clear()                                           # every instance's entries
+    assert real.quote.peek("AAPL") == (False, None)
+
+
+def test_a_cached_method_reads_its_settings_from_the_instance_when_called():
+    """seconds= and wait= as functions of the instance: a service built with other settings (or
+    settings changed later) caches for that long; nothing is read at import."""
+    class Clocked:
+        def __init__(self, ttl):
+            self.ttl, self.cache_scope = ttl, str(ttl)
+
+        @cache.ttl_cache(seconds=lambda self: self.ttl, prefix="test.clocked", wait=lambda self: 1)
+        def now(self):
+            return time.monotonic()
+
+    kept, never = Clocked(60), Clocked(-1)
+    assert kept.now() == kept.now()
+    assert never.now() != never.now()                                  # already expired: computed again
 
 
 # ---------------------------------------------------------------- background jobs
@@ -191,8 +243,42 @@ def test_finished_jobs_nobody_collected_are_forgotten(monkeypatch):
     assert "orphan" not in jobs._jobs
 
 
+def test_reply_is_the_result_or_202_running():
+    assert replies.job(jobs.submit("done", lambda: {"ok": 1}, wait=1)) == {"ok": 1}
+    assert replies.job(jobs.finished("kept", {"ok": 2})) == {"ok": 2}       # kept results: no work
+    release = threading.Event()
+    running = replies.job(jobs.submit("busy", lambda: release.wait(2), wait=0))
+    release.set()
+    assert running.status_code == 202 and running.headers["retry-after"] == str(replies.RETRY_AFTER_SECONDS)
+    assert b'"status":"running"' in running.body
+    with pytest.raises(ZeroDivisionError):                                   # the work's own error
+        replies.job(jobs.submit("broken", lambda: 1 / 0, wait=1))
+
+
+def test_a_job_running_on_another_copy_is_joined_not_started_again():
+    """Another copy's marker in the shared cache: this copy answers "running" and starts nothing."""
+    cache.claim(jobs.MARKER + "elsewhere", 60, value=time.time() - 5)
+    started = []
+    job = jobs.submit("elsewhere", lambda: started.append(1), wait=0.05, before_start=lambda: started.append(2))
+    assert job.future is None and not job.done and job.elapsed >= 5 and started == []
+    assert replies.job(job).status_code == 202
+    assert "elsewhere" not in jobs.running()                                 # not ours to track
+
+
+def test_the_marker_lasts_as_long_as_the_work():
+    release = threading.Event()
+    job = jobs.submit("marked", lambda: release.wait(2), wait=0)
+    assert cache.get(jobs.MARKER + "marked")[0]                              # other copies see it
+    release.set()
+    job.future.result()
+    assert cache.get(jobs.MARKER + "marked") == (False, None)                # and then they don't
+    with pytest.raises(TooManyRequests):                                     # refused: no marker left
+        jobs.submit("refused", lambda: None, before_start=lambda: (_ for _ in ()).throw(TooManyRequests("no")))
+    assert cache.get(jobs.MARKER + "refused") == (False, None)
+
+
 def test_run_scheduled_counts_failures(caplog):
-    ok, bad = [], []
+    ok = []
 
     def warm():
         ok.append(1)
@@ -200,48 +286,64 @@ def test_run_scheduled_counts_failures(caplog):
     def broken():
         raise RuntimeError("nope")
 
-    feature = type("F", (), {"key": "demo", "jobs": [warm, broken]})()
+    feature = types.SimpleNamespace(key="demo", jobs=[warm, broken])
     with caplog.at_level(logging.INFO):
-        assert jobs.run_scheduled([feature, type("Plain", (), {"key": "x"})()]) == 1
+        assert jobs.run_scheduled(iter([feature, types.SimpleNamespace(key="x", jobs=[])])) == 1
     assert ok == [1] and "demo.broken failed" in caplog.text and "demo.warm finished" in caplog.text
 
 
 # ---------------------------------------------------------------- per-visitor limits
-def test_per_client_limit(monkeypatch):
+def test_visitor_limit(monkeypatch):
     clock = [1000.0]
-    monkeypatch.setattr(throttle.time, "monotonic", lambda: clock[0])
-    limit = throttle.PerClientLimit("test", calls=2, seconds=60)
-    limit.check("a"), limit.check("a"), limit.check("b")
+    monkeypatch.setattr(budget.time, "monotonic", lambda: clock[0])
+    throttle.limit("test", "a", 2, 60), throttle.limit("test", "a", 2, 60), throttle.limit("test", "b", 2, 60)
     with pytest.raises(TooManyRequests, match="Try again in 61 seconds") as e:
-        limit.check("a")
+        throttle.limit("test", "a", 2, 60)
     assert e.value.status_code == 429
     clock[0] += 60                                             # the window moved on
-    limit.check("a")
+    throttle.limit("test", "a", 2, 60)
 
 
-def test_per_client_limit_forgets_the_quietest_visitors(monkeypatch):
-    monkeypatch.setattr(throttle, "MAX_TRACKED_CLIENTS", 10)
-    limit = throttle.PerClientLimit("test", calls=5, seconds=60)
+def test_visitor_limit_forgets_the_quietest_visitors(monkeypatch):
+    monkeypatch.setattr(budget, "MAX_LOCAL_KEYS", 10)
     for i in range(11):
-        limit.check(f"visitor-{i}")
-    assert len(limit._hits) == 10 and "visitor-0" not in limit._hits
+        throttle.limit("test", f"visitor-{i}", 5, 60)
+    assert len(budget._local) <= 10 and not any("visitor-0" in k for k in budget._local)
+    assert any("visitor-10" in k for k in budget._local)
 
 
-def test_per_client_limit_counts_across_copies_when_shared(monkeypatch):
-    """With a shared budget the count lives there (every copy sees it), not in this process."""
+def test_visitor_limit_counts_in_the_budget(monkeypatch):
+    """The count is a budget lane per visitor: shared by every copy when the cache is."""
     asked, answers = [], [0.0, 12.3]
     monkeypatch.setattr(budget, "reserve", lambda name, lanes, window, max_wait: asked.append(
         (name, lanes, window, max_wait)) or answers.pop(0))
-    limit = throttle.PerClientLimit("runs", calls=2, seconds=60)
-    limit.check("1.2.3.4")
+    throttle.limit("runs", "1.2.3.4", 2, 60)
     with pytest.raises(TooManyRequests, match="Try again in 13 seconds"):
-        limit.check("1.2.3.4")
-    assert asked == [("visitor:runs:1.2.3.4", [("hits", 2)], 60, 0)] * 2 and limit._hits == {}
+        throttle.limit("runs", "1.2.3.4", 2, 60)
+    assert asked == [("visitor:runs:1.2.3.4", [("hits", 2)], 60, 0)] * 2
 
 
-def test_client_ip():
-    assert throttle.client_ip(type("R", (), {"client": None})()) == "unknown"
-    assert throttle.client_ip(type("R", (), {"client": type("C", (), {"host": "1.2.3.4"})()})()) == "1.2.3.4"
+def request_from(host, forwarded=None):
+    headers = {"x-forwarded-for": forwarded} if forwarded is not None else {}
+    return types.SimpleNamespace(client=types.SimpleNamespace(host=host) if host else None, headers=headers)
+
+
+@pytest.mark.parametrize("proxies,forwarded,expected", [
+    (0, None, "10.0.0.1"),                                     # no proxy: the connection
+    (0, "6.6.6.6", "10.0.0.1"),                                # a header nobody vouches for: ignored
+    (1, "1.2.3.4", "1.2.3.4"),                                 # App Runner / ALB appended the visitor
+    (1, "6.6.6.6, 1.2.3.4", "1.2.3.4"),                        # forged entries on the left: ignored
+    (2, "6.6.6.6, 1.2.3.4, 52.1.1.1", "1.2.3.4"),             # CloudFront, then the ALB
+    (2, "1.2.3.4", "10.0.0.1"),                                # fewer entries than proxies: the connection
+])
+def test_client_ip_trusts_only_the_proxies_it_was_told_about(monkeypatch, proxies, forwarded, expected):
+    monkeypatch.setattr(throttle, "get_settings", lambda: types.SimpleNamespace(trusted_proxies=proxies))
+    assert throttle.client_ip(request_from("10.0.0.1", forwarded)) == expected
+
+
+def test_client_ip_without_a_connection(monkeypatch):
+    monkeypatch.setattr(throttle, "get_settings", lambda: types.SimpleNamespace(trusted_proxies=0))
+    assert throttle.client_ip(request_from(None)) == "unknown"
 
 
 # ---------------------------------------------------------------- static files
@@ -350,7 +452,7 @@ def test_unexpected_errors_get_the_friendly_page(app):
 
 
 def test_search_readiness(monkeypatch):
-    monkeypatch.setattr(search.ds.symbols, "is_loaded", lambda: False)
+    monkeypatch.setattr(search.ds, "symbols_loaded", lambda: False)
     assert search.ready() is False
 
 
@@ -389,8 +491,19 @@ def counting(monkeypatch):
     return backend
 
 
-def test_budgets_are_local_without_a_counting_backend():
-    assert budget.reserve("x", [("all", 5)], 60) is None and budget.is_shared() is False
+def test_budgets_are_counted_here_without_a_counting_backend(monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(budget.time, "monotonic", lambda: clock[0])
+    assert budget.reserve("x", [("all", 2)], 60) == 0.0 and budget.is_shared() is False
+    assert budget.reserve("x", [("all", 2)], 60) == 0.0
+    assert budget.reserve("x", [("all", 2)], 60, max_wait=0) == 60.0          # full: not taken
+    assert budget.reserve("x", [("all", 2)], 60) == 60.0                      # taken: the next free moment,
+    assert budget.reserve("x", [("all", 2)], 60) == 60.0                      # two to a window
+    assert budget.reserve("x", [("all", 2)], 60) == 120.0
+    assert budget.reserve("y", [("all", 9), ("bulk", 1)], 60) == 0.0          # every lane counts
+    assert budget.reserve("y", [("all", 9), ("bulk", 1)], 60) == 60.0
+    clock[0] += 200                                                           # all moved on
+    assert budget.reserve("x", [("all", 2)], 60) == 0.0
 
 
 def test_budgets_are_counted_in_the_shared_backend(counting):
@@ -409,14 +522,15 @@ def test_a_broken_budget_store_falls_back_to_local_counts_for_a_while(counting, 
     monkeypatch.setattr(cache, "_last_warning", [float("-inf")])
     counting.answer = ConnectionError("redis down")
     with caplog.at_level(logging.WARNING):
-        assert budget.reserve("alpaca:x", [("all", 190)], 60) is None
+        assert budget.reserve("sec", [("all", 1)], 1.0) == 0.0          # counted here instead
     assert "Cache budget failed" in caplog.text
     counting.answer = 0.0
-    assert budget.reserve("alpaca:x", [("all", 190)], 60) is None      # skipped: no slow retries
+    assert budget.reserve("sec", [("all", 1)], 1.0) == 1.0              # skipped: no slow retries
     assert len(counting.asked) == 1 and budget.is_shared() is False
+    assert budget._alpaca("data.alpaca.markets", False, 190, 142) is None   # data_stream counts itself
     clock[0] += budget.RETRY_AFTER_SECONDS
-    assert budget.reserve("alpaca:x", [("all", 190)], 60) == 0.0       # tried again later
-    assert budget.is_shared()
+    assert budget.reserve("sec", [("all", 1)], 1.0) == 0.0              # tried again later
+    assert budget.is_shared() and len(counting.asked) == 2
 
 
 def test_alpaca_calls_use_the_shared_budget(counting):

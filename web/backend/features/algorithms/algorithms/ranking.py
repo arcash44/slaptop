@@ -4,11 +4,12 @@ in order, and the ones that can't be given a number listed separately with the r
 
 A ranking module (pe_ratio.py, ...) writes:
     REASONS                    {reason_key: "why a company can't be ranked"}, in order
+    TEXTS = {"reasons": REASONS}
     Settings, NEEDS            its knobs and extra inputs (see __init__.py)
     check_watchlist(...) -> List[RankResult]
     report = reporter(REASONS, ascending=True)
 
-and imports LAYOUT, GROUPS and Report from here, which completes the algorithm contract
+and imports LAYOUT, GROUPS, RATED and Report from here, which completes the algorithm contract
 in __init__.py.
 """
 from __future__ import annotations
@@ -19,11 +20,12 @@ from typing import Callable, Dict, List, Mapping, Optional
 
 LAYOUT = "ranking"
 GROUPS = ("ranked", "unranked")
+RATED = False                     # results have no 1-5 rating
 
 
 @dataclass(frozen=True)
 class Report:
-    limit: Optional[int] = None       # ranked list: the first N companies (None = every one)
+    limit: Optional[int]          # ranked list: the first N companies (None = every one)
 
 
 @dataclass
@@ -48,14 +50,13 @@ def reporter(reasons: Mapping[str, str], ascending: bool = True) -> Callable[[Li
         return {"symbol": r.symbol, "rank": rank, "value": r.value, "metrics": r.metrics,
                 "reasons": why, "reason_text": [reasons.get(k, k) for k in why]}
 
-    def report(results: List[RankResult], options: Report = Report()) -> dict:
+    def report(results: List[RankResult], options: Report) -> dict:
         ranked = sorted((r for r in results if r.ranked),
                         key=lambda r: ((r.value if ascending else -r.value), r.symbol))
         unranked = sorted((r for r in results if not r.ranked),
                           key=lambda r: (order.get(r.reason, len(order)), r.symbol))
         shown = ranked[:options.limit] if options.limit else ranked
         return {
-            "reasons": dict(reasons),
             "counts": {
                 "checked": len(results), "ranked": len(ranked), "unranked": len(unranked),
                 "median": round(statistics.median(r.value for r in ranked), 2) if ranked else None,

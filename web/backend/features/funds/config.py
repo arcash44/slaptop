@@ -7,19 +7,7 @@ After editing, the dev server (./run.sh) reloads by itself.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Dict, Optional, Tuple
-
-
-@dataclass(frozen=True)
-class Tab:
-    """One fund in the toggle bar on /funds."""
-    symbol: str                      # the ETF ticker whose holdings are shown
-    label: str                       # big text on the toggle, e.g. "S&P 500"
-    sublabel: Optional[str] = None   # small text under it (default: the ticker)
-    name: Optional[str] = None       # override the full name (default: from the symbol list)
-    issuer: Optional[str] = None     # override the issuer (default: worked out from the name)
-
+from typing import Dict, Tuple
 
 # ---------------------------------------------------------------- displayed funds
 # The toggle bar, left to right. Each index is shown through an ETF that tracks it,
@@ -27,17 +15,33 @@ class Tab:
 #
 # Every fund here needs a holdings source (ISSUER_SOURCES below); funds without one are
 # shown through a stand-in (STAND_INS below).
-FUNDS = [
-    Tab("SPY",  "S&P 500"),            # 500 companies
-    Tab("DIA",  "Dow Jones"),          # 30
-    Tab("SPTM", "Total US"),           # S&P 1500: 1,500 companies
-    Tab("SPYG", "Large-cap growth"),
-    Tab("XLK",  "Technology"),
-    Tab("XSD",  "Semiconductors"),
-    Tab("SPSM", "Small caps"),         # S&P 600
-]
+FUNDS = ["SPY", "DIA", "SPTM", "SPYG", "XLK", "XSD", "SPSM"]
 
 DEFAULT_FUND = "SPY"   # selected when /funds opens (must be one of FUNDS)
+
+# Each fund's short name, everywhere on the site: this toggle bar, the algorithms page's fund
+# buttons, messages. A fund not listed here shows its full name.
+FUND_LABELS: Dict[str, str] = {
+    "SPTM": "Total US (S&P 1500)",        # 1,500 companies
+    "SPY":  "S&P 500",                    # 500
+    "DIA":  "Dow Jones",                  # 30
+    "SPYG": "Large-cap growth",
+    "MDY":  "Mid caps (S&P 400)",         # 400
+    "SPSM": "Small caps (S&P 600)",       # 600
+    "XSD":  "Semiconductors",
+    "XLK":  "Technology",
+    "XLC":  "Communication",
+    "XLY":  "Consumer discretionary",
+    "XLF":  "Financials",
+    "XLV":  "Health care",
+    "XBI":  "Biotech",
+    "XLI":  "Industrials",
+    "XLE":  "Energy",
+    "XLP":  "Consumer staples",
+    "XLU":  "Utilities",
+    "XLB":  "Materials",
+    "XLRE": "Real estate",
+}
 
 
 # ---------------------------------------------------------------- home-page tile
@@ -52,6 +56,9 @@ PAGE_TITLE = "Funds"
 PAGE_SUBTITLE = "The major indexes and every company inside them, by weight."
 SEARCH_PLACEHOLDER = "Search another fund, e.g. XLK or Vanguard"
 SEARCH_HINT = 'Try a ticker like XLK or DIA, or a name like "SPDR technology".'
+SEARCH_EMPTY_MESSAGE = "Type a fund name or ticker."
+SEARCH_NO_MATCH_MESSAGE = 'No fund matched "{query}".'
+LINK_TEXT = "See what's in {symbol}"     # other pages' link to a fund's holdings
 
 
 # ---------------------------------------------------------------- holdings table

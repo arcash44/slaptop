@@ -19,33 +19,35 @@ def test_state_street_holdings_still_parse():
 
 def test_every_scan_fund_has_holdings():
     """Each fund button on the algorithms page resolves and its holdings download."""
-    from backend.features.algorithms import config, service
-    from backend.features.funds import service as funds
+    from backend.features.algorithms import config
+    from backend.features.algorithms.target_service import targets
     missing = []
     for sf in config.SCAN_FUNDS:
-        fund = funds.resolve_fund(sf.symbol)
-        if fund is None or not service.has_holdings(fund) or not funds.get_holdings(sf.symbol)["holdings"]:
+        fund = targets.find(sf.symbol)
+        if fund is None or not fund.available or not targets.members(fund):
             missing.append(sf.symbol)
     assert not missing, missing
 
 
 def test_every_funds_tab_has_holdings():
     """Each tab in the Funds page's toggle bar resolves and its holdings download."""
-    from backend.features.funds import config, service as funds
+    from backend.features.funds import config
+    from backend.features.funds.service import funds
     missing = [t.symbol for t in config.FUNDS
-               if funds.resolve_fund(t.symbol) is None or not funds.get_holdings(t.symbol)["holdings"]]
+               if funds.resolve(t.symbol) is None or not funds.holdings(t.symbol)["holdings"]]
     assert not missing, missing
 
 
 def test_sec_earnings_give_a_twelve_month_eps():
     """The SEC's frames and per-company data still work for a big, regular filer.
     Needs SEC_USER_AGENT="<app> <email>" (skipped without it)."""
-    from backend.features.algorithms import config, service
+    from backend.features.algorithms import config
+    from backend.features.algorithms.input_service import inputs
     from backend.features.algorithms.algorithms.earnings import ttm_eps
     from backend.settings import get_settings
     if not get_settings().sec_user_agent:
         pytest.skip("set SEC_USER_AGENT to check the SEC")
-    facts = service.load_earnings(["AAPL", "MSFT", "JPM"])
+    facts = inputs.earnings(["AAPL", "MSFT", "JPM"], {})
     for symbol in ("AAPL", "MSFT", "JPM"):
         ttm = ttm_eps(facts[symbol])
         assert ttm and ttm.value > 0, symbol

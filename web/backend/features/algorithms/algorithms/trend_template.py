@@ -27,7 +27,7 @@ from typing import Dict, List, Mapping, Optional, Sequence
 
 from .bars import Bar, clean_bars
 from .indicators import pct_change, percentile_ranks, sma
-from .screen import GROUPS, LAYOUT, Report, ScreenResult, judge, rank, reporter
+from .screen import GROUPS, LAYOUT, RATED, Report, ScreenResult, judge, rank, reporter, texts
 
 NEEDS = ()                        # prices only
 
@@ -41,6 +41,7 @@ RULES = {
     "near_52w_high": "Near its 52-week high",
     "relative_strength": "Stronger than most of the fund (RS rating)",
 }
+TEXTS = texts(RULES)
 
 YEAR = 252          # trading days in a year
 QUARTER = 63        # trading days in three months
@@ -48,10 +49,10 @@ QUARTER = 63        # trading days in three months
 
 @dataclass(frozen=True)
 class Settings:
-    min_above_low_pct: float = 30.0      # rule 6: at least this % above the 52-week low
-    max_below_high_pct: float = 25.0     # rule 7: no more than this % below the 52-week high
-    rising_days: int = 21                # rule 3: 200-day average higher than this many days ago
-    min_rs: int = 70                     # rule 8: RS rating (1-99) at least this
+    min_above_low_pct: float      # rule 6: at least this % above the 52-week low
+    max_below_high_pct: float     # rule 7: no more than this % below the 52-week high
+    rising_days: int              # rule 3: 200-day average higher than this many days ago
+    min_rs: int                   # rule 8: RS rating (1-99) at least this
 
 
 def rs_score(closes: Sequence[float]) -> Optional[float]:
@@ -62,10 +63,9 @@ def rs_score(closes: Sequence[float]) -> Optional[float]:
     return 2 * parts[0] + parts[1] + parts[2] + parts[3]
 
 
-def check(symbol: str, bars: Sequence[Bar], rs_rating: Optional[int],
-          settings: Settings = Settings()) -> ScreenResult:
-    """The eight rules for one stock. rs_rating comes from check_watchlist (None = unknown)."""
-    bars = clean_bars(bars)
+def check(symbol: str, bars: Sequence[Bar], rs_rating: Optional[int], settings: Settings) -> ScreenResult:
+    """The eight rules for one stock, on clean bars (bars.clean_bars). rs_rating comes from
+    check_watchlist (None = unknown)."""
     closes = [b.close for b in bars]
     res = ScreenResult(symbol)
     if len(bars) < YEAR + 1:
@@ -97,7 +97,7 @@ def check(symbol: str, bars: Sequence[Bar], rs_rating: Optional[int],
 
 
 def check_watchlist(bars_by_symbol: Mapping[str, Sequence[Bar]],
-                    settings: Settings = Settings()) -> List[ScreenResult]:
+                    settings: Settings) -> List[ScreenResult]:
     """Rank RS across all the stocks given, then check each one. Passing first."""
     cleaned = {s: clean_bars(b) for s, b in bars_by_symbol.items()}
     scores: Dict[str, float] = {}
@@ -111,4 +111,4 @@ def check_watchlist(bars_by_symbol: Mapping[str, Sequence[Bar]],
 
 report = reporter(RULES)
 
-__all__ = ["LAYOUT", "GROUPS", "NEEDS", "RULES", "Settings", "Report", "report", "rs_score", "check", "check_watchlist"]
+__all__ = ["LAYOUT", "GROUPS", "NEEDS", "RATED", "RULES", "TEXTS", "Settings", "Report", "report", "rs_score", "check", "check_watchlist"]

@@ -13,36 +13,21 @@ from typing import Optional
 
 from fastapi import APIRouter, Query
 
-from ...core.errors import BadRequest, NotFound
-from . import config, service
+from .service import stocks
 
 router = APIRouter(prefix="/stocks", tags=["stocks"])
 
 
-def _valid_symbol(symbol: str) -> str:
-    company = service.find_company(symbol)
-    if not company:
-        raise NotFound(f"Unknown symbol {symbol.upper()!r}")
-    return company["symbol"]
-
-
 @router.get("/{symbol}/quote")
 def api_quote(symbol: str):
-    sym = _valid_symbol(symbol)
-    with service.market_data():
-        return service.get_quote_summary(sym)
+    return stocks.quote(symbol)
 
 
 @router.get("/{symbol}/chart")
 def api_chart(symbol: str, range_: Optional[str] = Query(None, alias="range", max_length=12)):
-    sym = _valid_symbol(symbol)
-    key = range_ or config.DEFAULT_RANGE
-    if key not in service.RANGES:
-        raise BadRequest(f"Unknown range {key!r}. Options: {', '.join(service.RANGES)}")
-    with service.market_data():
-        return service.get_chart(sym, key)
+    return stocks.chart(symbol, range_)
 
 
 @router.get("/chart-ranges")
 def api_chart_ranges():
-    return {"ranges": service.available_ranges()}
+    return {"ranges": stocks.range_options()}
