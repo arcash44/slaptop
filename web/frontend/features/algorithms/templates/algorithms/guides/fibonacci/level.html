@@ -1,0 +1,46 @@
+{% extends "algorithms/guides/_layout.html" %}
+{# The Price → Level column: price, level, zone_low / zone_high (backend algorithms/fibonacci.py,
+   steps 6-7). The level: params.ratio (?ratio=, FIB_RATIO by default). Settings: FIB_LOG_SCALE, FIB_TOLERANCE_ATR, FIB_ATR_DAYS. #}
+{% import "algorithms/guides/_sketches.html" as sketch %}
+{% set level = "%.1f%%" | format(params.ratio * 100) %}
+
+{% block guide %}
+<section class="card">
+  <h2 class="guide__heading">What the cell shows</h2>
+  <div class="guide__card">
+    <div class="guide__sample guide__cell">
+      <span>$129.86 <span class="muted">→</span> $128.12</span>
+      <span class="algo-sub muted">zone $117.07–$139.17</span>
+    </div>
+    <div class="guide__body">
+      <p class="guide__text"><strong>Today's price → the level.</strong> The latest closing price, then the
+        Fibonacci level it's being compared with.</p>
+      <p class="guide__text"><strong>The zone underneath.</strong> The range around the level that counts as
+        "at the level": the level ± {{ "%g" | format(cfg.FIB_TOLERANCE_ATR) }} average daily range
+        (ATR, the stock's typical move in a day, over {{ cfg.FIB_ATR_DAYS }} days).</p>
+    </div>
+  </div>
+  {{ sketch.zone(72) }}
+</section>
+
+<section class="card">
+  <h2 class="guide__heading">Where the level comes from</h2>
+  {{ sketch.rally() }}
+  <p class="guide__text">Take the stock's latest big rally, from its low to its peak (the
+    <a href="{{ guide_url('rally') }}">Rally</a> column). The level is
+    the price {{ level }} of the way back down it. {{ level }} is the "golden ratio" retracement; the
+    other standard Fibonacci levels are 38.2%, 50% and 78.6%, and you can switch between them with the
+    Ratio buttons on the results page.</p>
+  <p class="guide__text">It's measured on a {{ "log" if cfg.FIB_LOG_SCALE else "straight-line" }} scale{% if cfg.FIB_LOG_SCALE %},
+    like a long-term chart: equal percentage moves count the same. For a rally from $10 to $100, the 61.8%
+    level is about $24 on a log scale but $44 on a straight-line one{% endif %}.</p>
+</section>
+
+<section class="card">
+  <h2 class="guide__heading">Why a zone, not one price</h2>
+  <p class="guide__text">Prices rarely stop on the exact cent. Measuring the zone in average daily ranges
+    means a calm stock has a narrow zone and a jumpy one a wide zone, so both are held to the same
+    standard. The <a href="{{ guide_url('stage') }}">Stage</a>
+    column says where the price is against this zone.</p>
+</section>
+{% endblock %}

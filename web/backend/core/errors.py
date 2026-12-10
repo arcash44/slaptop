@@ -37,6 +37,18 @@ class NotFound(ServiceError):
     status_code = 404
 
 
+def unknown_symbol_message(symbol: str, kind: str = "stock or fund") -> str:
+    """What a page shows for a ticker we don't know (kind: "stock", "fund", "stock or fund")."""
+    return f"{symbol.strip().upper()} isn't a {kind} we recognize."
+
+
+class UnknownSymbol(NotFound):
+    """A ticker that isn't a stock or fund we know (HTTP 404)."""
+
+    def __init__(self, symbol: str, kind: str = "stock or fund"):
+        super().__init__(unknown_symbol_message(symbol, kind))
+
+
 class TooManyRequests(ServiceError):
     """This visitor started too much expensive work too quickly (HTTP 429)."""
     status_code = 429

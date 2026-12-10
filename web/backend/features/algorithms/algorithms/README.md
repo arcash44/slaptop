@@ -1,35 +1,33 @@
 # Algorithms
 
-The algorithms themselves: pure math, kept apart from the page code.
-
-| File | What it is |
-|---|---|
-| `__init__.py` | `ALGORITHMS`: the registry (picker order, URL key, config prefix, page-adjustable `Param`s) and the contract every algorithm follows |
-| `bars.py` | `Bar`: the daily price data every algorithm takes |
-| `earnings.py` | `EpsFact` (filed earnings per share) and `ttm_eps()`: trailing-twelve-month EPS |
-| `indicators.py` | moving averages, RSI, % change, slope, percentile ranks (TA-Lib) |
-| `screen.py` | what every rule-based screen shares: `ScreenResult`, `judge`, `rank`, `reporter` |
-| `ranking.py` | what every ranking shares: `RankResult`, `reporter` (every company in order) |
-| `fibonacci.py` | Fibonacci golden-ratio retracement of a giant rally |
-| `trend_template.py` | Minervini Trend Template (8 rules) |
-| `rsi2_pullback.py` | Connors RSI(2) pullback (3 rules) |
-| `pe_ratio.py` | P/E on trailing-twelve-month EPS from SEC filings, every company ranked |
+The algorithms themselves: pure math, kept apart from the page code. What each file holds, the
+contract every algorithm follows, and the steps for adding one are in `__init__.py` (next to
+the registry, so they change together).
 
 Rules for files in this folder:
 - **No data fetching and no web code.** An algorithm takes `Bar`s and returns results.
-  The feature's `service.py` loads real prices and runs every algorithm through one `run()`.
-- **One contract for all.** Each module provides `LAYOUT`, `GROUPS`, `NEEDS`, `Settings`, `Report`,
-  `check_watchlist()` and `report()` (details in `__init__.py`), so one page route, one API
-  route and one page template serve every algorithm. A test checks each registered one.
+  The feature's services load real prices and run every algorithm the same way (`../service.py`).
+  A test checks the imports.
+- **One contract for all**, so one page route, one API route and one page template serve every
+  algorithm. A test checks each registered one.
 - **Settings live in `../config.py`**, named `<PREFIX>_<FIELD>` (a shared `<FIELD>` is the
-  fallback). A new field in `Settings` or `Report` is picked up from there automatically.
+  fallback). The `Settings` and `Report` dataclasses have no defaults, so each value is written
+  once, and a missing one stops the app at startup.
 - **Data besides prices** (earnings, ...) is declared in `NEEDS`; the service loads it
-  (`service.INPUTS`, from `backend/sources/`) and passes it in. Algorithms still never fetch.
+  (`../input_service.py`, from `backend/sources/`) and passes it in. Algorithms still never fetch.
 - **Tested with made-up prices** (and filings) in `web/tests/test_<name>.py`.
 
-## Adding an algorithm
-The steps are in `__init__.py`. In short: write the module, add one `Algorithm(...)` line to
-`ALGORITHMS`, add its settings to `../config.py`, write
-`frontend/features/algorithms/templates/algorithms/methods/<name>.html`, and add tests.
-A rule-based screen or a ranking needs nothing else. A new kind of result list needs a new layout:
-`templates/algorithms/layouts/<layout>.html` plus `static/<layout>.js`.
+## Next steps
+Improvements to make as separate changes, in order:
+1. **Prices as arrays.** Cleaning prices (`clean_bars`) and turning them into `Bar`s is most of
+   a warm scan's CPU, and the `Bar` objects of a big scan are its memory peak. Clean once when
+   prices enter `../price_service.py` and hand algorithms a `PriceSeries` (dates +
+   open/high/low/close arrays); `Bar` stays for building test data.
+2. **Fibonacci speed.** One RSI call for the last `touch_days` values in `confluence()`, a
+   vectorized `pivots()`, and the price arrays built once per `check()`.
+3. **One measurement for every ratio** (only if the precompute's CPU still matters): split
+   `fibonacci.check()` into `measure()` and `judge(measurement, ratio)`.
+4. **HTTP caching** of finished API results (`Cache-Control: private`), never of a 202.
+5. **In-page ratio switching**: the ratio chips use `slaptop.urlState` and a results cache.
+6. **Column guides for the other algorithms**: a `COLUMN_GUIDES` entry plus one template each.
+7. **A ratings reader** (`RatingService.latest()`) once a page needs saved ratings.

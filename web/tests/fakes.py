@@ -1,4 +1,6 @@
-"""Stand-ins for the outside sources in backend/sources/ (Alpaca's fake: data_stream_testing)."""
+"""Stand-ins for the outside sources in backend/sources/ (Alpaca's fake: data_stream_testing),
+for a feature's config, and for a request to a page."""
+import types
 from datetime import date, timedelta
 
 from backend.core.storage import cached_download
@@ -97,3 +99,24 @@ class FakeSecEdgar:
         self.company_calls.append(list(symbols))
         facts = {**earnings_facts(), **COMPANY_ONLY}
         return {s: facts[s] for s in symbols if s in facts}
+
+
+def site_settings(algo_key: str, cls, **changes):
+    """An algorithm's Settings or Report as the site runs it (config.py), with some changed."""
+    from backend.features.algorithms.algorithms import ALGORITHMS
+    from backend.features.algorithms.catalog_service import catalog
+    return catalog.settings(ALGORITHMS[algo_key], cls, **changes)
+
+
+def copy_config(module, **changes) -> types.SimpleNamespace:
+    """A feature's settings (its config.py) with some changed, for a service built in a test."""
+    values = {name: getattr(module, name) for name in dir(module) if name.isupper()}
+    return types.SimpleNamespace(**{**values, **changes})
+
+
+def page_request(app, path: str, query: str = ""):
+    """A GET request for `path` in `app`, for calling a service's page method directly."""
+    from starlette.requests import Request
+    return Request({"type": "http", "app": app, "method": "GET", "scheme": "http", "path": path,
+                    "root_path": "", "query_string": query.encode(), "headers": [],
+                    "server": ("testserver", 80)})

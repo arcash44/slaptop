@@ -12,6 +12,7 @@ from Secrets Manager. Process settings (host, port, logging) are in server/setti
     STORAGE_URL        file://web/.cache              s3://<bucket>/cache
     STATIC_URL         /static                        https://<cloudfront-domain>/static
     THEME              default                        default
+    TRUSTED_PROXIES    0                              1 (App Runner, or an ALB)
 
 The infrastructure URLs are generic; the AWS adapters for them live in cloud/.
 """
@@ -59,12 +60,16 @@ class Settings:
     # ---- frontend
     theme: str = _env("THEME", "default")                      # file in frontend/core/static/css/themes/
     static_url: str = field(default_factory=lambda: os.getenv("STATIC_URL", "/static").rstrip("/"))
-    core_templates_dir: Path = FRONTEND_DIR / "core" / "templates"
     core_static_dir: Path = FRONTEND_DIR / "core" / "static"
     features_frontend_dir: Path = FRONTEND_DIR / "features"
 
     # ---- features
     disabled_features: tuple = _list("DISABLED_FEATURES")      # e.g. DISABLED_FEATURES=funds
+
+    # ---- requests
+    # Proxies in front of the app that append to X-Forwarded-For (core/throttle.client_ip):
+    # 0 locally, 1 behind App Runner or an ALB, 2 with CloudFront in front of those.
+    trusted_proxies: int = _int("TRUSTED_PROXIES", 0)
 
     # ---- search (each feature's own settings are in features/<name>/config.py)
     search_suggestion_limit: int = _int("SEARCH_SUGGESTION_LIMIT", 8)

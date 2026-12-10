@@ -2,11 +2,55 @@
 Rules that keep the codebase organized. These fail if a change breaks the structure,
 so they protect it as the app grows. No network needed.
 """
+import ast
 import re
 from pathlib import Path
+from typing import List, Set, Tuple
 
 WEB = Path(__file__).resolve().parent.parent
 BACKEND, FRONTEND = WEB / "backend", WEB / "frontend"
+FEATURES = BACKEND / "features"
+
+
+def imports(path: Path) -> List[Tuple[str, List[str]]]:
+    """Every import in a backend file as (absolute module, names imported from it):
+    `from ..funds import service` in features/algorithms/x.py -> ("backend.features.funds", ["service"])."""
+    package = ["backend", *path.relative_to(BACKEND).parent.parts]
+    found = []
+    for node in ast.walk(ast.parse(path.read_text())):
+        if isinstance(node, ast.Import):
+            found += [(a.name, []) for a in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            base = package[:len(package) - node.level + 1] if node.level else []
+            found.append((".".join(base + ([node.module] if node.module else [])), [a.name for a in node.names]))
+    return found
+
+
+def modules(path: Path) -> Set[str]:
+    """Every module a file may import: `from X import a` counts X and X.a (a may be a module)."""
+    return {m for module, names in imports(path) for m in [module, *(f"{module}.{n}" for n in names)]}
+
+
+def uses(path: Path, *banned: str) -> List[str]:
+    """The banned modules (or their submodules) the file imports."""
+    return sorted({b for m in modules(path) for b in banned if m == b or m.startswith(b + ".")})
+
+
+def feature_files():
+    return [p for p in FEATURES.rglob("*.py") if "__pycache__" not in p.parts]
+
+
+def is_service_file(path: Path) -> bool:
+    return path.name == "service.py" or path.name.endswith("_service.py")
+
+
+def defines_a_service(path: Path) -> bool:
+    """The file defines a <Name>Service class and its one shared instance (`funds = FundsService()`)."""
+    tree = ast.parse(path.read_text())
+    classes = {n.name for n in tree.body if isinstance(n, ast.ClassDef) and n.name.endswith("Service")}
+    instances = {n.value.func.id for n in tree.body if isinstance(n, ast.Assign)
+                 and isinstance(n.value, ast.Call) and isinstance(n.value.func, ast.Name)}
+    return bool(classes & instances)
 
 
 def test_every_backend_feature_has_a_frontend_half():
@@ -43,11 +87,54 @@ def test_sources_stand_alone():
 
 
 def test_only_services_use_a_source():
-    """Routes -> service.py -> sources/: a feature's service is its only door to outside data."""
-    offenders = [p.relative_to(WEB) for p in (BACKEND / "features").rglob("*.py")
-                 if re.search(IMPORT + r"(\S*sources\b|\.+\s+import\s+sources\b)", p.read_text(), re.M)
-                 and p.name != "service.py"]
+    """Routes -> a service (service.py or <topic>_service.py) -> sources/: services are a
+    feature's only door to outside data."""
+    offenders = [p.relative_to(WEB) for p in feature_files()
+                 if uses(p, "backend.sources") and not is_service_file(p)]
     assert not offenders, f"feature files using a source directly: {offenders}"
+
+
+DATA_STREAM_DOORS = {"sources/market.py",       # market data for every feature
+                     "core/search.py",          # the search bar (core can't import sources/)
+                     "core/budget.py"}          # Alpaca's share of the call budgets
+
+
+def test_data_stream_has_one_door():
+    """Alpaca market data comes through sources/market.py. Only the shell's search bar and call
+    budgets also use data_stream (core can't import sources/); features never do."""
+    users = {str(p.relative_to(BACKEND)) for p in BACKEND.rglob("*.py") if uses(p, "data_stream")}
+    assert users == DATA_STREAM_DOORS, f"data_stream imported outside its doors: {users - DATA_STREAM_DOORS}"
+
+
+def test_features_use_each_other_through_service():
+    """A feature uses another only through its service.py: `from ..<other>.service import ...`
+    or `from ..<other> import service`."""
+    offenders = []
+    for p in feature_files():
+        own = p.relative_to(FEATURES).parts[0]
+        for module, names in imports(p):
+            parts = module.split(".")
+            if parts[:2] != ["backend", "features"] or len(parts) < 3 or parts[2] == own:
+                continue
+            door = f"backend.features.{parts[2]}.service"
+            if not (module == door or (module == door.rsplit(".", 1)[0] and names == ["service"])):
+                offenders.append(f"{p.relative_to(WEB)}: {module} {names}")
+    assert not offenders, f"features reaching into another feature's internals: {offenders}"
+
+
+def test_routes_stay_thin():
+    """pages.py and api.py read the request, call a service and answer: no data access of their own."""
+    banned = ("data_stream", "backend.sources", "sqlalchemy", "pandas", "numpy",
+              "backend.core.db", "backend.core.storage", "backend.core.cache", "backend.core.jobs")
+    offenders = [f"{p.relative_to(WEB)}: {uses(p, *banned)}" for p in feature_files()
+                 if p.name in ("pages.py", "api.py") and uses(p, *banned)]
+    assert not offenders, f"routes doing a service's work: {offenders}"
+
+
+def test_service_files_define_a_service():
+    """Each service.py / <topic>_service.py defines a <Name>Service class and its one shared instance."""
+    offenders = [p.relative_to(WEB) for p in feature_files() if is_service_file(p) and not defines_a_service(p)]
+    assert not offenders, f"service files without a Service class and its instance: {offenders}"
 
 
 def test_features_share_one_shape():
@@ -61,15 +148,6 @@ def test_features_share_one_shape():
         assert not stray, f"features/{pkg.name}: move {stray} to backend/sources/ or service.py"
         if (pkg / "api.py").exists():
             assert (pkg / "service.py").exists(), f"features/{pkg.name}: api.py without a service.py"
-
-
-def test_only_services_touch_the_data_layer():
-    """pages.py / api.py must go through a service, never call data_stream directly."""
-    offenders = []
-    for p in BACKEND.rglob("*.py"):
-        if p.name in {"pages.py", "api.py"} and re.search(r"^\s*(import|from)\s+data_stream", p.read_text(), re.M):
-            offenders.append(p.relative_to(WEB))
-    assert not offenders, f"route files importing data_stream: {offenders}"
 
 
 def test_colors_only_in_theme_files():
@@ -191,3 +269,36 @@ def test_algorithms_folder_is_pure_logic():
     banned = re.compile(r"^\s*(import|from)\s+(data_stream|fastapi|starlette|requests|\.\.)", re.M)
     offenders = [p.relative_to(WEB) for p in folder.glob("*.py") if banned.search(p.read_text())]
     assert not offenders, f"algorithm files importing data/web code: {offenders}"
+
+
+def test_cached_methods_read_their_settings_when_called():
+    """A cached method's seconds= / wait= is a number or a function of the instance
+    (lambda self: self.cfg.X), never a config value copied at import: a service built with
+    other settings, or settings changed later, must be honored."""
+    copied = re.compile(r"ttl_cache\([^)]*=\s*(cfg|config|self\.cfg)\.")
+    offenders = [p.relative_to(WEB) for p in BACKEND.rglob("*.py") if copied.search(p.read_text())]
+    assert not offenders, f"ttl_cache settings read at import: {offenders}"
+
+
+def test_importing_a_feature_does_nothing():
+    """A feature's __init__.py only imports and declares `feature = Feature(...)`: its checks and
+    hooks run from Feature(startup=..., link_for=...) once the app is built, never at import."""
+    offenders = []
+    for init in FEATURES.glob("*/__init__.py"):
+        for node in ast.parse(init.read_text()).body:
+            declares = (isinstance(node, ast.Assign) and [getattr(t, "id", "") for t in node.targets] == ["feature"])
+            docstring = isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+            if not (declares or docstring or isinstance(node, (ast.Import, ast.ImportFrom))):
+                offenders.append(f"{init.relative_to(WEB)}:{node.lineno}")
+    assert not offenders, f"feature packages doing work at import: {offenders}"
+
+
+def test_feature_templates_live_in_their_own_folder():
+    """Every feature's templates share one search path, so each keeps them under
+    templates/<feature>/: one feature's file can never shadow another's."""
+    offenders = []
+    for templates in (FRONTEND / "features").glob("*/templates"):
+        own = templates / templates.parent.name
+        offenders += [str(p.relative_to(FRONTEND)) for p in templates.rglob("*")
+                      if p.is_file() and own not in p.parents]
+    assert not offenders, f"templates outside features/<name>/templates/<name>/: {offenders}"

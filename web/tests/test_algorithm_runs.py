@@ -1,0 +1,280 @@
+"""
+Running an algorithm (service.py: Run and RunService) and the JSON API over it.
+"""
+import statistics
+import threading
+
+import pytest
+
+from backend.core.errors import InvalidParam, NotFound, TooManyRequests, UnknownSymbol
+from backend.core.storage import storage
+from backend.features.algorithms import config, feature
+from backend.features.algorithms.algorithms import ALGORITHMS
+from backend.features.algorithms.algorithms import fibonacci as fib
+from backend.features.algorithms.catalog_service import CatalogService, catalog
+from backend.features.algorithms.run import Run
+from backend.features.algorithms.service import RunService, runs
+from backend.features.algorithms.target_service import targets
+from fakes import copy_config
+
+SCREEN_KEYS = [k for k, a in ALGORITHMS.items() if a.layout == "screen"]
+
+
+def loose_fibonacci(**changes) -> RunService:
+    """Runs with Fibonacci's filters relaxed: the fake market's swings are mild."""
+    cfg = copy_config(config, FIB_MIN_GAIN_PCT=20.0, FIB_MIN_RETRACE=None, FIB_MAX_RALLY_DIP=None,
+                      FIB_MAX_TIME_RATIO=None, **changes)
+    return RunService(catalog=CatalogService(cfg=cfg))
+
+
+# ---------------------------------------------------------------- a run
+def test_a_run_is_plain_values_with_one_name():
+    run = Run.of(catalog.get("fibonacci"), targets.find("spy"), {"ratio": 0.5})
+    assert run == Run("fibonacci", targets.find("SPY"), (("ratio", 0.5),))      # equal runs, one cache entry
+    assert run.algo is ALGORITHMS["fibonacci"] and run.param_values == {"ratio": 0.5}
+    assert run.params_text == "ratio=0.5" and run.key == "fibonacci/fund-SPY/ratio=0.5"
+    stock = Run.of(catalog.get("pe_ratio"), targets.find("aapl"), {})
+    assert stock.params_text == "" and stock.key == "pe_ratio/stock-AAPL"
+    assert Run("x", targets.find("SPY"), (("b", 2.0), ("a", 0.25))).params_text == "b=2,a=0.25"
+
+
+def test_make_reads_a_request():
+    assert runs.make("fibonacci", "spy", query={"ratio": "0.5"}) == Run.of(
+        catalog.get("fibonacci"), targets.find("SPY"), {"ratio": 0.5})
+    assert runs.make("fibonacci", stock="aapl").param_values == {"ratio": config.FIB_RATIO}
+    with pytest.raises(NotFound, match="No such algorithm"):
+        runs.make("nope", "SPY")
+    with pytest.raises(UnknownSymbol, match="fund we recognize"):
+        runs.make("fibonacci", "AAPL")
+    with pytest.raises(UnknownSymbol, match="stock we recognize"):
+        runs.make("fibonacci", stock="SPY")                                   # a fund isn't a stock
+    with pytest.raises(InvalidParam):
+        runs.make("fibonacci", "SPY", query={"ratio": "2"})
+
+
+# ---------------------------------------------------------------- every algorithm, through the API
+@pytest.mark.parametrize("key", list(ALGORITHMS))
+def test_results_share_one_shape(client, key):
+    algo = ALGORITHMS[key]
+    data = client.get(f"/api/v1/algorithms/{key}?fund=spy").json()
+    assert data["algorithm"] == key and data["layout"] == algo.layout and data["fund"]["symbol"] == "SPY"
+    assert data["counts"]["checked"] == len(targets.members(targets.find("SPY"))) <= config.MAX_TICKERS
+    assert data["settings"]["lookback_days"] == catalog.setting(algo, "LOOKBACK_DAYS")
+    assert data["texts"] == algo.module.TEXTS and data["stale"] is False and data["generated_at"]
+    for group in algo.module.GROUPS:                                     # rows carry name + weight
+        assert all({"symbol", "name", "weight", "reason_text"} <= set(r) for r in data[group])
+
+
+@pytest.mark.parametrize("key", list(ALGORITHMS))
+def test_run_on_one_stock(client, key):
+    """?stock= runs the same algorithm on just that company; it lands in the same lists."""
+    algo = ALGORITHMS[key]
+    data = client.get(f"/api/v1/algorithms/{key}?stock=aapl").json()
+    assert data["kind"] == "stock" and data["stock"] == {"symbol": "AAPL", "name": "Apple Inc."}
+    assert "fund" not in data and data["counts"]["checked"] == 1
+    rows = [r for g in algo.module.GROUPS for r in data[g]]
+    assert all(r["symbol"] == "AAPL" and r["name"] == "Apple Inc." and r["weight"] is None for r in rows)
+    fund = client.get(f"/api/v1/algorithms/{key}?fund=SPY").json()
+    assert fund["kind"] == "fund" and fund["fund"]["issuer"]
+
+
+def test_one_stock_answers_match_the_fund_run(client):
+    """AAPL alone gets the same P/E as AAPL inside SPY (only the weight differs)."""
+    alone = client.get("/api/v1/algorithms/pe_ratio?stock=AAPL").json()["ranked"][0]
+    in_spy = next(r for r in client.get("/api/v1/algorithms/pe_ratio?fund=SPY").json()["ranked"]
+                  if r["symbol"] == "AAPL")
+    assert alone["value"] == in_spy["value"] and alone["rank"] == 1 and in_spy["weight"]
+
+
+def test_one_stock_that_doesnt_fit_is_left_out_like_in_a_fund(client):
+    data = client.get("/api/v1/algorithms/fibonacci?stock=IPO").json()
+    assert data["top"] == [] and data["counts"]["not_enough_data"] == data["counts"]["left_out"] == 1
+
+
+@pytest.mark.parametrize("key", list(ALGORITHMS))
+def test_api_errors(client, key):
+    assert client.get(f"/api/v1/algorithms/{key}?fund=QQQ").status_code == 503   # no holdings source
+    assert client.get(f"/api/v1/algorithms/{key}?fund=XLE").status_code == 502   # source failed
+    r = client.get(f"/api/v1/algorithms/{key}?fund=ZZZ")
+    assert r.status_code == 404 and "fund we recognize" in r.json()["detail"]
+
+
+def test_api_unknown_stock_algorithm_and_bad_param(client):
+    r = client.get("/api/v1/algorithms/fibonacci?stock=ZZZ")
+    assert r.status_code == 404 and "stock we recognize" in r.json()["detail"]
+    assert client.get("/api/v1/algorithms/nope?fund=SPY").status_code == 404
+    r = client.get("/api/v1/algorithms/fibonacci?fund=SPY&ratio=0.6181")
+    assert r.status_code == 422 and "one of" in r.json()["detail"]
+
+
+# ---------------------------------------------------------------- Fibonacci
+def test_fibonacci_results_are_one_ranked_list(client):
+    data = client.get("/api/v1/algorithms/fibonacci?fund=SPY").json()
+    c, s = data["counts"], data["settings"]
+    assert s["min_gain_pct"] == config.FIB_MIN_GAIN_PCT and s["max_rally_dip"] == config.FIB_MAX_RALLY_DIP
+    assert s["always_show_rating"] == config.FIB_ALWAYS_SHOW_RATING and s["max_shown"] == config.FIB_MAX_SHOWN
+    assert s["ratio"] == config.FIB_RATIO
+    assert c["checked"] == c["measured"] + c["left_out"]
+    assert c["left_out"] == sum(c[reason] for reason in fib.EXCLUDED)    # one reason each
+    assert c["not_enough_data"] == 1                                     # the brand-new listing
+    assert set(fib.EXCLUDED) <= set(data["texts"]["reasons"])            # the page can label them
+    top = data["top"]
+    assert c["shown"] == len(top) <= max(config.FIB_MAX_SHOWN, sum(data["ratings"][str(n)] for n in (3, 4, 5)))
+    assert all(r["eligible"] and r["gain_pct"] >= config.FIB_MIN_GAIN_PCT for r in top)
+    order = [(-r["rating"], abs(r["distance_atr"])) for r in top]
+    assert order == sorted(order)                                         # best rating, then closest
+
+
+def test_fibonacci_ratio_param_reaches_the_algorithm(client):
+    data = client.get("/api/v1/algorithms/fibonacci?fund=SPY&ratio=0.5").json()
+    assert data["settings"]["ratio"] == 0.5
+    assert all(r["ratio"] == 0.5 for r in data["top"])
+
+
+@pytest.mark.parametrize("always_show,shown", [(6, 2), (1, None)])        # None: every measured stock
+def test_fibonacci_list_length_comes_from_config(always_show, shown):
+    service = loose_fibonacci(FIB_ALWAYS_SHOW_RATING=always_show, FIB_MAX_SHOWN=2)
+    data = service.results(runs.make("fibonacci", "SPY"))
+    assert data["counts"]["measured"] > 2 and len(data["top"]) == (shown or data["counts"]["measured"])
+
+
+# ---------------------------------------------------------------- screens and rankings
+@pytest.mark.parametrize("key", SCREEN_KEYS)
+def test_screen_results(client, key):
+    data = client.get(f"/api/v1/algorithms/{key}?fund=SPY").json()
+    c = data["counts"]
+    assert c["checked"] == c["judged"] + c["not_enough_data"] and c["passed"] == len(data["passed"])
+    assert all(r["signal"] == "YES" and not r["failed"] for r in data["passed"])
+    assert all(r["signal"] == "NO" and r["failed"] for r in data["closest"])
+    assert len(data["closest"]) <= config.CLOSEST_COUNT
+    fails = [len(r["failed"]) for r in data["closest"]]
+    assert fails == sorted(fails)                                     # closest to passing first
+    assert all(r["rules_total"] == len(data["texts"]["rules"]) for r in data["passed"] + data["closest"])
+
+
+def test_screen_settings_follow_config():
+    oversold = RunService(catalog=CatalogService(cfg=copy_config(config, RSI2_MAX_RSI=100.0)))
+    data = oversold.results(runs.make("rsi2_pullback", "DIA"))        # everything counts as oversold
+    assert data["settings"]["max_rsi"] == 100.0
+    assert all("oversold" not in r["failed"] for r in data["passed"] + data["closest"])
+
+
+def test_pe_ratio_ranks_every_company(client):
+    data = client.get("/api/v1/algorithms/pe_ratio?fund=SPY").json()
+    c, ranked, unranked = data["counts"], data["ranked"], data["unranked"]
+    assert c["checked"] == c["ranked"] + c["unranked"] == len(ranked) + len(unranked)   # every company
+    pes = [r["value"] for r in ranked]
+    assert pes == sorted(pes) and [r["rank"] for r in ranked] == list(range(1, len(ranked) + 1))
+    by = {r["symbol"]: r for r in ranked + unranked}
+    aapl = by["AAPL"]["metrics"]                                         # price / filed 12-month EPS
+    assert aapl["eps"] == 6.0 and by["AAPL"]["value"] == round(aapl["price"] / 6.0, 2)
+    assert by["MSFT"]["metrics"]["eps"] == 11.0 and by["MSFT"]["metrics"]["method"] == "ytd"
+    assert by["NVDA"]["metrics"]["eps"] == 3.9 and by["NVDA"]["metrics"]["method"] == "quarters"
+    assert by["GS"]["value"] is not None                                 # found by the per-company lookup
+    assert {s: by[s]["reasons"] for s in ("TSLA", "XOM", "BRK.B", "IPO")} == {
+        "TSLA": ["losing_money"], "XOM": ["stale_earnings"], "BRK.B": ["no_earnings"], "IPO": ["no_earnings"]}
+    assert all(r["name"] for r in ranked + unranked)
+    assert c["median"] == round(statistics.median(pes), 2)
+
+
+def test_pe_settings_follow_config():
+    tuned = RunService(catalog=CatalogService(cfg=copy_config(config, EARNINGS_MAX_AGE_DAYS=1000, PE_LIMIT=3)))
+    data = tuned.results(runs.make("pe_ratio", "SPY"))                  # nothing counts as stale
+    assert data["settings"]["earnings_max_age_days"] == 1000 and data["settings"]["limit"] == 3
+    assert len(data["ranked"]) == 3 and data["counts"]["stale_earnings"] == 0
+
+
+def test_pe_without_an_sec_identity_explains_how_to_fix_it(client, monkeypatch):
+    """With the real SEC source and no SEC_USER_AGENT: a 503 that says what to set."""
+    from backend.features.algorithms.input_service import InputService
+    from backend.sources import SecEdgar
+    no_identity = {config.EARNINGS_SOURCE: SecEdgar(user_agent=lambda: "")}
+    monkeypatch.setattr(runs, "inputs", InputService(source=no_identity.get))
+    r = client.get("/api/v1/algorithms/pe_ratio?fund=DIA")
+    assert r.status_code == 503 and "SEC_USER_AGENT" in r.json()["detail"]
+
+
+# ---------------------------------------------------------------- kept, and run in the background
+def test_results_are_kept_in_storage_and_served_stale_when_a_rerun_fails():
+    run = runs.make("trend_template", "DIA")
+    assert runs.results.peek(run) == (False, None)
+    fresh = runs.results(run)
+    assert runs.results.peek(run) == (True, fresh) and fresh["stale"] is False
+    assert storage().read_text("algorithms/results/trend_template/fund-DIA.json")
+    runs.results.cache_clear()
+
+    class Failing(RunService):
+        def _compute(self, run):
+            raise RuntimeError("Alpaca down")
+    failing = Failing(cfg=copy_config(config, RESULTS_CACHE_SECONDS=0))   # the stored copy is too old
+    stale = failing.results(run)
+    assert stale["stale"] is True and stale["counts"] == fresh["counts"]
+    with pytest.raises(RuntimeError, match="Alpaca down"):                    # nothing kept: the error
+        failing.results(runs.make("trend_template", "XLK"))
+
+
+def test_a_long_run_answers_202_and_finishes_in_the_background(client, monkeypatch):
+    release = threading.Event()
+    compute = runs._compute
+    monkeypatch.setattr(config, "RUN_WAIT_SECONDS", 0.01)
+    monkeypatch.setattr(runs, "_compute", lambda run: release.wait(5) and compute(run))
+    first = client.get("/api/v1/algorithms/trend_template?fund=DIA")
+    assert first.status_code == 202 and first.json()["status"] == "running" and first.headers["retry-after"]
+    assert client.get("/api/v1/algorithms/trend_template?fund=DIA").status_code == 202   # joins the same job
+    release.set()
+    monkeypatch.setattr(config, "RUN_WAIT_SECONDS", 5)
+    done = client.get("/api/v1/algorithms/trend_template?fund=DIA")
+    assert done.status_code == 200 and done.json()["fund"]["symbol"] == "DIA"
+
+
+def test_new_runs_per_visitor_are_limited_but_finished_ones_are_free(client, monkeypatch):
+    monkeypatch.setattr(config, "NEW_RUNS_PER_MINUTE", 1)
+    assert client.get("/api/v1/algorithms/rsi2_pullback?fund=DIA").status_code == 200
+    assert client.get("/api/v1/algorithms/rsi2_pullback?fund=DIA").status_code == 200   # finished: free
+    r = client.get("/api/v1/algorithms/rsi2_pullback?fund=XLK")                          # new work
+    assert r.status_code == 429 and "Try again" in r.json()["detail"]
+
+
+# ---------------------------------------------------------------- scheduled precompute
+class Recording(RunService):
+    """Records the runs asked for instead of running them; fails the ones on `failing` funds."""
+
+    def __init__(self, failing=(), **kw):
+        super().__init__(**kw)
+        self.ran, self.failing = [], failing
+
+    def results(self, run):
+        self.ran.append(run)
+        if run.target.symbol in self.failing:
+            raise RuntimeError("boom")
+
+
+def test_precompute_runs_every_algorithm_and_choice():
+    service = Recording(cfg=copy_config(config, PRECOMPUTE_FUNDS=["DIA", "QQQ", "ZZZ"]))   # QQQ: no source,
+    service.precompute()                                                                   # ZZZ: unknown
+    assert len(service.ran) == sum(len(catalog.param_sets(a)) for a in catalog.all())
+    assert {r.target.symbol for r in service.ran} == {"DIA"}
+    assert runs.make("fibonacci", "DIA", query={"ratio": "0.5"}) in service.ran
+
+
+def test_precompute_keeps_going_then_reports_failures():
+    buttons = {"Market": ["DIA"], "Sectors": ["XLK"]}
+    service = Recording(failing={"DIA"}, cfg=copy_config(config, PRECOMPUTE_FUNDS=None, SCAN_FUNDS=buttons))
+    with pytest.raises(RuntimeError, match=r"\d+ of \d+ precomputed runs failed"):
+        service.precompute()
+    assert "XLK" in {r.target.symbol for r in service.ran}                   # didn't stop at DIA
+    assert runs.precompute in feature.jobs and config.LOGO_URL in feature.img_sources
+
+
+def test_results_another_copy_finished_are_free_too(monkeypatch):
+    """Fresh results in storage (another copy or the precompute ran it) are answered at once,
+    without counting as a new run, even when this copy's memory doesn't have them."""
+    run = runs.make("rsi2_pullback", "DIA")
+    computed = runs.results(run)
+    runs.results.cache_clear()                                               # this copy forgot
+    monkeypatch.setattr(config, "NEW_RUNS_PER_MINUTE", 1)
+    runs.answer(runs.make("rsi2_pullback", "XLK"), "1.2.3.4")               # the visitor's one new run
+    job = runs.answer(run, "1.2.3.4")
+    assert job.done and job.result()["counts"] == computed["counts"]        # free
+    with pytest.raises(TooManyRequests):
+        runs.answer(runs.make("trend_template", "XLK"), "1.2.3.4")          # really new: counted

@@ -6,87 +6,67 @@ this file holds the knobs they run with. ./run.sh reloads after you save.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 # ---------------------------------------------------------------- what to run on
 DEFAULT_ALGORITHM = "pe_ratio"    # /algorithms opens this one (a key in algorithms/ALGORITHMS);
                                   # other pages link to it with a fund or stock already chosen
-DEFAULT_FUND = "SPY"              # fund whose companies are checked when the page opens
+DEFAULT_FUND = "SPY"              # fund whose companies are checked when the page opens (its
+                                  # results show; the SEARCH_TAB is the tab shown)
 MAX_TICKERS = 1600                # cap: check at most this many companies per run (the fund's
                                   # largest holdings by weight). 1600 covers every fund below in
                                   # full. Time for a first run (then cached): ~15s for 500
                                   # companies, ~70s for SPTM's 1,500 (Alpaca allows 200 calls/min).
 
-
-@dataclass(frozen=True)
-class ScanFund:
-    """One fund button on the algorithms page, under its tab."""
-    symbol: str                        # the ETF whose holdings are scanned
-    label: str                         # button text
-    group: str = "Funds"               # the tab it's under; tabs appear in order of first use
-
-
-# The fund buttons, one "Run on" tab per group (then the STOCKS_TAB search). Every fund here
-# must have a holdings source (the Funds feature's ISSUER_SOURCES; today State Street, for every
-# SPDR fund). Popular funds without one (VOO, QQQ, SOXX, ...) are covered by the Funds feature's
-# STAND_INS: searching one suggests the button that tracks the same companies, and each
-# button's tooltip lists them.
-SCAN_FUNDS = [
-    # Broad indexes, from the most companies down
-    ScanFund("SPTM", "Total US (S&P 1500)"),          # 1,500 companies
-    ScanFund("SPY",  "S&P 500"),                      # 500
-    ScanFund("DIA",  "Dow Jones"),                    # 30
-    ScanFund("SPYG", "Large-cap growth"),
-    ScanFund("MDY",  "Mid caps (S&P 400)"),           # 400
-    ScanFund("SPSM", "Small caps (S&P 600)"),         # 600
-    # Industries and sectors
-    ScanFund("XSD",  "Semiconductors",         "Sectors"),
-    ScanFund("XLK",  "Technology",             "Sectors"),
-    ScanFund("XLC",  "Communication",          "Sectors"),
-    ScanFund("XLY",  "Consumer discretionary", "Sectors"),
-    ScanFund("XLF",  "Financials",             "Sectors"),
-    ScanFund("XLV",  "Health care",            "Sectors"),
-    ScanFund("XBI",  "Biotech",                "Sectors"),
-    ScanFund("XLI",  "Industrials",            "Sectors"),
-    ScanFund("XLE",  "Energy",                 "Sectors"),
-    ScanFund("XLP",  "Consumer staples",       "Sectors"),
-    ScanFund("XLU",  "Utilities",              "Sectors"),
-    ScanFund("XLB",  "Materials",              "Sectors"),
-    ScanFund("XLRE", "Real estate",            "Sectors"),
-]
+# The fund buttons: one "Run on" tab per group, in this order (plus the SEARCH_TAB, at
+# SEARCH_TAB_POSITION). Each button shows the fund's label from the Funds feature (its
+# FUND_LABELS). Every fund here must have a holdings source (the Funds feature's ISSUER_SOURCES;
+# today State Street, for every SPDR fund). Popular funds without one (VOO, QQQ, SOXX, ...) are
+# covered by the Funds feature's STAND_INS: searching one suggests the button that tracks the
+# same companies, and each button's tooltip lists them.
+SCAN_FUNDS = {
+    "Funds": ["SPTM", "SPY", "DIA", "SPYG", "MDY", "SPSM"],      # broad indexes, most companies first
+    "Sectors": ["XSD", "XLK", "XLC", "XLY", "XLF", "XLV", "XBI", "XLI", "XLE", "XLP", "XLU",
+                "XLB", "XLRE"],                                    # industries and sectors
+}
 
 
 # ---------------------------------------------------------------- running (cost and speed)
-RESULTS_CACHE_SECONDS = 900       # reuse a run's results this long (prices are daily). Kept in
+RESULTS_CACHE_SECONDS = 1800      # reuse a run's results this long (prices are daily). Kept in
                                   # storage too, so every server copy and the scheduled
                                   # precompute share them; if a re-run fails, the last results
-                                  # are shown, marked as not refreshed.
+                                  # are shown, marked as not refreshed. Keep it comfortably
+                                  # longer than the precompute's schedule (every ~15 minutes),
+                                  # so results never expire before the next precompute redoes them.
 RESULTS_MEMORY_SECONDS = 60       # ...and in each server's memory this long, between storage reads
-BARS_CACHE_SECONDS = 900          # reuse downloaded daily prices this long, across algorithms,
-                                  # ratios and funds (SPY's companies are inside SPTM)
+BARS_CACHE_SECONDS = 900          # reuse today's prices this long, across algorithms, ratios
+                                  # and funds (SPY's companies are inside SPTM). Earlier days'
+                                  # prices are kept in storage (S3 on AWS) for the whole day,
+                                  # shared by every server copy and the precompute.
 BARS_CACHE_MAX_SYMBOLS = 2000     # memory cap: companies whose prices are kept (~50 KB each for
                                   # 5 years of prices: ~100 MB at the cap)
-RUN_WAIT_SECONDS = 8              # the API answers within this; a longer run answers 202 and
-                                  # the page checks back (static/algorithms.js)
+RUN_WAIT_SECONDS = 2              # the API answers within this; a longer run answers 202 and
+                                  # the page checks back (static/algorithms.js). Short: the
+                                  # request holds a server thread while it waits.
 RUN_TIMEOUT_SECONDS = 300         # another server already running the same scan is waited on
                                   # this long before starting it here too
 NEW_RUNS_PER_MINUTE = 20          # per visitor: runs that start new work (finished ones are free)
 PRECOMPUTE_FUNDS = None           # the scheduled precompute (`python -m server.warm`) runs every
                                   # algorithm and setting choice on these funds; None = every
                                   # SCAN_FUNDS button
+RATINGS_KEEP_DAYS = 400           # saved 1-5 ratings (algorithm_ratings) older than this are
+                                  # deleted: about 1,600 stocks x 4 ratios a day add up
 
 
 # ---------------------------------------------------------------- how settings are named
 # Each algorithm below has its own section, named by its prefix (algorithms/__init__.py).
 # Every field of its Settings (the check) and Report (the result lists) is read from
-# <PREFIX>_<FIELD>, or, if that isn't here, from the shared <FIELD> under "results"; a new
-# field is picked up automatically. Every algorithm also has:
+# <PREFIX>_<FIELD>, or, if that isn't here, from the shared <FIELD> under "results". Every algorithm also has:
 #   <PREFIX>_LOOKBACK_DAYS   calendar days of daily prices loaded per stock
 #   <PREFIX>_CHART_RANGE     company links open the stock chart on this range
 # A setting visitors can change on the page (a Param, e.g. FIB_RATIO) also has
 # <PREFIX>_<NAME>_CHOICES: its buttons, and the only values the page and API accept.
-# A <PREFIX>_ name that matches none of these stops the app at startup (a typo would otherwise
-# be silently ignored): service.check_config().
+# This file is the only place these values are set (the dataclasses have no defaults): a
+# missing one, or a <PREFIX>_ name that matches none of these, stops the app at startup
+# (catalog_service.check()).
 
 
 # ---------------------------------------------------------------- results (every algorithm)
@@ -95,32 +75,57 @@ CLOSEST_COUNT = 10                # below the hits: the N closest to qualifying
 
 # ---------------------------------------------------------------- Fibonacci golden ratio
 # How the check works, step by step: algorithms/fibonacci.py (top of the file).
-FIB_LOOKBACK_DAYS = 5 * 365 + 2   # 5 years. The rally is the biggest swing in this window, so a
-                                  # longer window finds bigger moves. Alpaca's free plan goes to 2016.
+FIB_LOOKBACK_DAYS = 5 * 365 + 2   # 5 years: the latest big rally is looked for in this window.
+                                  # Alpaca's free plan goes back to 2016.
 FIB_CHART_RANGE = "5y"            # matches the lookback: you see the same rally the check measured
 FIB_RATIO = 0.618                 # the retracement level to test (visitors can switch: ?ratio=)
 FIB_RATIO_CHOICES = [0.382, 0.5, 0.618, 0.786]   # buttons on the page; the only ?ratio= values
                                                  # accepted (each one is a separate scan)
+FIB_LOG_SCALE = True              # measure the rally on a log scale, as on a log chart (False =
+                                  # straight-line). Matters a lot for 100%+ rallies
 
 # The pattern. A stock failing any of these is left out: no retracement is looked for.
-FIB_MIN_GAIN_PCT = 100.0          # the rally, from the window's absolute low up to its absolute
-                                  # high (low first), must be at least this big (100 = doubled)
+FIB_MIN_GAIN_PCT = 100.0          # the latest rally (low to the high not exceeded since) must be
+                                  # at least this big (100 = doubled)
+FIB_SWING_FALL_PCT = 20.0         # the rally starts at the latest low that came after a fall of at
+                                  # least this % (ZigZag), not at the 5-year window's first days
 FIB_MAX_RALLY_DIP = 0.5           # ...and one clean move: no drop inside it deeper than this
                                   # share of the whole rally (0.5 = half). None = don't check
-FIB_INVALIDATION_RATIO = None     # a close below this retracement since the peak breaks the
-                                  # pattern. None = the next level past FIB_RATIO (0.786 for 0.618)
 FIB_MIN_RETRACE = 0.382           # today's price must have given back at least this share of the
-                                  # whole rally (0.382 = the first Fibonacci level). None = off
+                                  # rally (0.382 = the first Fibonacci level). None = off
+FIB_MAX_TIME_RATIO = 1.0          # the pullback may last at most this many times as long as the
+                                  # rally did (trading days). None = off
 
-# The signal, for stocks that fit the pattern.
-FIB_TOLERANCE_PCT = 2.0           # YES needs the price within this % of the level
-FIB_TREND_DAYS = 5                # trading days used to judge "moving toward the level"
+# Where the price is. "At the level" = within a zone measured in ATRs (average true range),
+# so a jumpy stock and a calm one get the same treatment.
+FIB_ATR_DAYS = 14                 # ATR length (Wilder: 14)
+FIB_TOLERANCE_ATR = 1.0           # the zone: the level +- this many ATRs
+FIB_TOUCH_DAYS = 5                # a daily low inside the zone this recently, then rising closes,
+FIB_TREND_DAYS = 5                # ...over this many days = bouncing off the level
 FIB_MIN_DAYS = 50                 # fewer trading days than this = "not enough data"
 
-# The result lists.
-FIB_NEAR_PCT = 3.0                # list 1: every company within this % of its level
-FIB_CLOSEST_PCT = None            # list 2: every other company within this %
-                                  #   (None = the next CLOSEST_COUNT closest instead)
+# Confluence: other support at the same price. YES = bouncing + at least FIB_MIN_CONFLUENCE.
+FIB_MIN_CONFLUENCE = 1            # 0 = a bounce alone is a YES
+FIB_CONFLUENCE_ATR = 2.0          # other support counts within this many ATRs of the level
+FIB_SMA_DAYS = 200                # the long-term moving average
+FIB_RSI_DAYS = 14                 # RSI length for the washout check
+FIB_RSI_MAX = 40.0                # RSI at or below this during the touch = washed out (in uptrends
+                                  # RSI tends to bottom near 40; Constance Brown)
+FIB_PIVOT_BARS = 10               # swing highs/lows inside the rally: the extreme of this many
+                                  # bars on each side (old highs, and the smaller swings below)
+FIB_CLUSTER_SWINGS = 3            # Fibonacci levels of the latest N smaller swings are checked
+
+# The 1-5 rating of each stock that fits the pattern (rules: algorithms/fibonacci.py, step 10).
+# Each stock is rated on its own, never against the others. 4 = a YES; a 5 also needs:
+FIB_RATING_MIN_SUPPORT = 2        # at least this many kinds of support at the level,
+FIB_RATING_MAX_DIP = 0.25         # a rally with no dip deeper than this share of it,
+FIB_RATING_MAX_ATR = 1.5          # and the price still within this many ATRs of the level
+
+# The results list: one list, best rating first (ties: closest to the level). Every stock
+# rated FIB_ALWAYS_SHOW_RATING or more is shown, however many; lower-rated stocks fill the
+# list only while it's shorter than FIB_MAX_SHOWN.
+FIB_ALWAYS_SHOW_RATING = 3        # 3 = every 3, 4 and 5 star setup is always on the page
+FIB_MAX_SHOWN = 30                # the list's length, unless there are more 3+ star setups than this
 
 
 # ---------------------------------------------------------------- Trend Template (Minervini)
@@ -169,6 +174,25 @@ SPLITS_LOOKBACK_DAYS = 4 * 365    # splits this recent are applied to filed EPS 
 SPLITS_REFRESH_HOURS = 6          # re-check Alpaca for new splits after this long
 
 
+# ---------------------------------------------------------------- column guides (info pages)
+# One page per results column, explaining every signal it can show:
+#   /algorithms/<algo>/info            the list of them
+#   /algorithms/<algo>/info/<column>   templates/algorithms/guides/<algo>/<column>.html
+# Each column's header in the results table links to its page. (column, title, one line)
+# An algorithm not listed here has no guides.
+COLUMN_GUIDES = {
+    "fibonacci": [
+        ("rating", "Rating", "How strong the setup is, from 1 to 5 stars."),
+        ("distance", "Distance", "How far today's price is from the Fibonacci level."),
+        ("level", "Price → Level", "Today's price, the level, and the zone around it."),
+        ("rally", "Rally", "The rally the level is measured on, and how much of it is retraced."),
+        ("stage", "Stage", "Where the price is against the zone: bouncing, at the level, and so on."),
+        ("support", "Support", "Other reasons the price might hold at the level."),
+        ("signal", "Signal", "YES or NO, and every reason a stock gets a NO."),
+    ],
+}
+
+
 # ---------------------------------------------------------------- where each method comes from
 # Shown under each algorithm's explanation ("Method: ..."). (text, link); link "" = no link.
 METHOD_SOURCES = {
@@ -177,6 +201,10 @@ METHOD_SOURCES = {
          "https://chartschool.stockcharts.com/table-of-contents/chart-analysis/chart-annotation-tools/fibonacci-retracements"),
         ("ZigZag (finding the swing a retracement is measured on), StockCharts ChartSchool",
          "https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-overlays/zigzag"),
+        ("Average True Range (the zone around the level), StockCharts ChartSchool",
+         "https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-indicators/average-true-range-atr-and-average-true-range-percent-atrp"),
+        ("Carolyn Boroden, Fibonacci Trading (McGraw-Hill, 2008): confirmation and Fibonacci clusters", ""),
+        ("Constance Brown, Technical Analysis for the Trading Professional (1999): RSI ranges in uptrends", ""),
     ],
     "trend_template": [
         ("Mark Minervini, Trade Like a Stock Market Wizard (McGraw-Hill, 2013), chapter 5", ""),
@@ -213,7 +241,14 @@ TILE_ACCENT = "--tile-accent-algorithms"   # color token in frontend/core/static
 # ---------------------------------------------------------------- page text
 PAGE_TITLE = "Algorithms"
 PAGE_SUBTITLE = "Run a signal across every company in a fund, or on one stock."
-# The last "Run on" tab: search any stock (or any fund that isn't a button) by ticker or name.
-STOCKS_TAB = "Stocks"
-STOCKS_TAB_HINT = "Search any ticker"
+# The "Run on" search tab: any stock (or any fund that isn't a button) by ticker or name. The
+# page opens on it (while DEFAULT_FUND runs). Position: 0 = first; 1 = between Funds and Sectors.
+SEARCH_TAB = "Search"
+SEARCH_TAB_HINT = "Any stock or fund"
+SEARCH_TAB_POSITION = 1
 SEARCH_PLACEHOLDER = "A stock or any fund, e.g. Apple, NVDA or SOXX"
+LINK_TEXT = "Run algorithms on {symbol}"   # other pages' link to the default algorithm on a ticker
+# Messages shown instead of results.
+NO_DEFAULT_MESSAGE = "Pick a fund or search for a stock to run this on."   # DEFAULT_FUND not found
+SEARCH_EMPTY_MESSAGE = "Type a fund or a stock."
+SEARCH_NO_MATCH_MESSAGE = 'No fund or stock matched "{query}".'

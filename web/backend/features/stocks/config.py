@@ -26,6 +26,8 @@ class ChartRange:
 TITLE = "Stocks"
 DESCRIPTION = "Price and chart for any ticker"
 SHOW_TILE = False             # reached from the search bar, not a home-page bubble
+LINK_TEXT = "{symbol} price and chart"   # other pages' link to a ticker's stock page
+QUOTE_ERROR = "Couldn't load the latest price. Try refreshing in a moment."   # the page shows without it
 
 
 # ---------------------------------------------------------------- chart ranges

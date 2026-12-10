@@ -1,14 +1,48 @@
-"""Stocks feature: the /stock/<TICKER> page, its quote + chart API, and its service (quote, chart)."""
+"""
+Stocks feature: the /stock/<TICKER> page, its quote + chart API, and its service (page, quote,
+chart). Unit tests build a StocksService with a fake market or settings (stock_service()); the
+end-to-end tests go through the app client.
+"""
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 import pytest
+from markupsafe import escape
 
+from backend.core import clock
+from backend.core.errors import BadRequest, UpstreamError
 from backend.features.stocks import config
-from backend.features.stocks import service
+from backend.features.stocks.pages import render_page
+from backend.features.stocks.service import StocksService, _num, price_status, stocks
+from backend.sources import Company, market
+from fakes import copy_config, page_request
 
 ET = ZoneInfo("America/New_York")
+
+
+class Market:
+    """The fake Alpaca's market, with its bars() replaced (by default: the same bars)."""
+
+    def __init__(self, bars=market.bars):
+        self.bars = bars
+
+    def __getattr__(self, name):
+        return getattr(market, name)
+
+
+class Down(Market):
+    """A market whose quotes fail, as sources/market.py reports it (test_market.py)."""
+
+    def snapshot(self, symbol):
+        raise UpstreamError("Market data provider error")
+
+
+def stock_service(market=None, **changes) -> StocksService:
+    """A StocksService with a fake market and/or some settings changed, its cache its own."""
+    service = StocksService(market=market or Market(), cfg=copy_config(config, **changes))
+    service.cache_scope = "test"
+    return service
 
 
 # ---------------------------------------------------------------- page
@@ -30,21 +64,43 @@ def test_stock_page_treats_a_name_as_a_search(client):
     assert r.status_code == 404 and "No stock matched" in r.text
 
 
-def test_stock_page_shows_an_error_when_the_quote_fails(client, monkeypatch):
-    def down(symbol):
-        raise RuntimeError("provider down")
-    monkeypatch.setattr(service, "get_quote_summary", down)
-    page = client.get("/stock/MSFT")
-    assert page.status_code == 200 and "load the latest price" in page.text
+def test_stock_page_shows_an_error_when_the_quote_fails(app):
+    request = page_request(app, "/stock/MSFT")
+    page = stock_service(Down()).page(request, "MSFT", "")
+    assert page.context["quote"] is None and page.context["error"] == config.QUOTE_ERROR
+    html = render_page(request, page)
+    assert html.status_code == 200 and str(escape(config.QUOTE_ERROR)) in html.body.decode()
+
+
+def test_stock_page_decides_spelling_and_range(app):
+    service = stock_service()
+    assert service.page(page_request(app, "/stock/apple"), "apple", "") is None       # not a ticker
+    odd = service.page(page_request(app, "/stock/aapl", "range=1M"), "aapl", "1M")
+    assert odd.redirect.status_code == 301 and odd.redirect.headers["location"] == "/stock/AAPL?range=1m"
+    page = service.page(page_request(app, "/stock/AAPL", "range=1y"), "AAPL", "1y")
+    assert page.template == "stocks/stock.html" and page.context["selected_range"] == "1y"
+    assert page.context["quote"]["symbol"] == "AAPL"
+    default = stock_service(DEFAULT_RANGE="1y").page(page_request(app, "/stock/AAPL", "range=1y"), "AAPL", "1y")
+    assert default.redirect.headers["location"] == "/stock/AAPL"                      # default left out
+
+
+def test_other_pages_link_to_a_tickers_chart(app):
+    request = page_request(app, "/")
+    assert stocks.link(request, "brk.b") == ("/stock/BRK.B", config.LINK_TEXT.format(symbol="BRK.B"))
+    assert stocks.link(request, "ZZZZZZ") is None
 
 
 # ---------------------------------------------------------------- API
-def test_quote_api(client, monkeypatch):
+def test_quote_api(client):
     q = client.get("/api/v1/stocks/aapl/quote").json()
     assert q["symbol"] == "AAPL" and q["price"] > 0 and q["status"]
-    assert client.get("/api/v1/stocks/ZZZZZZ/quote").status_code == 404
-    monkeypatch.setattr(service, "get_quote_summary", lambda s: 1 / 0)
-    assert client.get("/api/v1/stocks/AAPL/quote").status_code == 502
+    r = client.get("/api/v1/stocks/ZZZZZZ/quote")
+    assert r.status_code == 404 and r.json()["detail"] == "ZZZZZZ isn't a stock or fund we recognize."
+
+
+def test_a_failed_quote_is_an_upstream_error():
+    with pytest.raises(UpstreamError):
+        stock_service(Down()).quote("MSFT")
 
 
 def test_chart_api_every_range(client):
@@ -61,24 +117,38 @@ def test_chart_api_every_range(client):
 
 
 def test_year_ranges_reach_back_n_years():
-    one, five = (service.get_chart("AAPL", k)["points"] for k in ("1y", "5y"))
+    one, five = (stocks.chart("AAPL", k)["points"] for k in ("1y", "5y"))
     span = lambda pts: (pts[-1]["time"] - pts[0]["time"]) / 86400 / 365.25
     assert 0.95 < span(one) <= 1.0 and 4.95 < span(five) <= 5.0
     assert len(five) > 4.5 * len(one)
 
 
-def test_chart_api_errors(client, monkeypatch):
-    assert client.get("/api/v1/stocks/AAPL/chart?range=10y").status_code == 400
+def test_chart_api_errors(client):
+    r = client.get("/api/v1/stocks/AAPL/chart?range=10y")
+    assert r.status_code == 400 and "Options: 1d, 5d, 1m, ytd, 1y, 5y" in r.json()["detail"]
     assert client.get("/api/v1/stocks/ZZZZZZ/chart").status_code == 404
-    monkeypatch.setattr(service, "get_chart", lambda s, k: 1 / 0)
-    assert client.get("/api/v1/stocks/AAPL/chart?range=1d").status_code == 502
+
+
+def test_a_failed_chart_download_is_an_upstream_error():
+    def down(*a, **k):
+        raise UpstreamError("Market data provider error")
+    with pytest.raises(UpstreamError):
+        stock_service(Market(down)).chart("AAPL", "1d")
+
+
+def test_ranges_and_their_canonical_spelling():
+    assert stocks.range(None).key == config.DEFAULT_RANGE and stocks.range("1y").label == "1Y"
+    with pytest.raises(BadRequest):
+        stocks.range("10y")
+    assert stocks.canonical_range("1m") == "1m"
+    assert stocks.canonical_range(config.DEFAULT_RANGE) == "" and stocks.canonical_range("10y") == ""
 
 
 # ---------------------------------------------------------------- chart service
 def test_intraday_chart_keeps_session_bars_and_ends_on_the_official_close():
-    data = service.get_chart("MSFT", "1d")
-    session = service.recent_sessions(1)[0]
-    if session["close"] <= pd.Timestamp.now(tz=ET).tz_localize(None):    # session finished
+    data = stocks.chart("MSFT", "1d")
+    session = stocks._recent_sessions(1)[0]
+    if session["close"] <= clock.market_wall_clock():                    # session finished
         last = datetime.fromtimestamp(data["points"][-1]["time"], timezone.utc)
         assert (last.hour, last.minute) == (16, 0)
         assert data["points"][-1]["value"] == data["days"][-1]["close"]
@@ -88,54 +158,48 @@ def test_intraday_chart_keeps_session_bars_and_ends_on_the_official_close():
 
 
 def test_change_is_measured_from_the_close_before_the_range():
-    data = service.get_chart("NVDA", "5d")
+    data = stocks.chart("NVDA", "5d")
     s = data["summary"]
     assert s["start"] != data["days"][0]["open"]                           # prior close, not first open
     assert s["change"] == pytest.approx(s["end"] - s["start"], abs=1e-3)
 
 
-def test_chart_edge_cases_return_an_empty_chart(monkeypatch):
-    empty = lambda *a, **k: pd.DataFrame()
-    assert service.get_chart("ZZZZ", "1y")["points"] == []                 # unknown: no daily bars
+def test_chart_edge_cases_return_an_empty_chart():
+    assert stocks._chart("ZZZZ", "1y")["points"] == []                     # unlisted: no daily bars
 
-    monkeypatch.setitem(service.RANGES, "odd", config.ChartRange("odd", "Odd", "1Day", start="ten years"))
-    assert service.get_chart("AAPL", "odd")["summary"] is None              # unknown start rule
+    odd = stock_service(RANGES=config.RANGES + [config.ChartRange("odd", "Odd", "1Day", start="ten years")])
+    assert odd.chart("AAPL", "odd")["summary"] is None                      # unknown start rule
 
-    monkeypatch.setattr(service, "recent_sessions", lambda n: [])
-    assert service.get_chart("AAPL", "1d")["points"] == []                   # no sessions yet
-
-
-def test_chart_with_no_intraday_bars(monkeypatch):
-    old = service.ds.get_bars
-    monkeypatch.setattr(service.ds, "get_bars",
-                        lambda s, tf, start, end: old(s, tf, start, end) if tf == "1Day" else pd.DataFrame())
-    assert service.get_chart("AAPL", "1d")["points"] == []                  # no intraday bars
+    class BeforeTheFirstSession(StocksService):
+        def _recent_sessions(self, n):
+            return []
+    assert BeforeTheFirstSession(cfg=copy_config(config))._chart("AAPL", "1d")["points"] == []   # no sessions yet
 
 
-def test_intraday_bars_all_outside_sessions(monkeypatch):
-    old = service.ds.get_bars
+def test_chart_with_no_intraday_bars():
+    daily_only = Market(lambda s, tf, start, end=None: market.bars(s, tf, start, end) if tf == "1Day" else pd.DataFrame())
+    assert stock_service(daily_only)._chart("AAPL", "1d")["points"] == []
 
-    def after_hours_only(s, tf, start, end):
-        df = old(s, tf, start, end)
+
+def test_intraday_bars_all_outside_sessions():
+    def after_hours_only(s, tf, start, end=None):
+        df = market.bars(s, tf, start, end)
         if tf == "1Day":
             return df
         t = df.index.tz_localize(None)
         return df[(t.hour >= 16) | (t.hour < 9)]
-    monkeypatch.setattr(service.ds, "get_bars", after_hours_only)
-    assert service.get_chart("AAPL", "5d")["points"] == []
+    assert stock_service(Market(after_hours_only))._chart("AAPL", "5d")["points"] == []
 
 
-def test_inside_range_empty(monkeypatch):
-    old = service.ds.get_bars
-    stale = lambda s, tf, start, end: old(s, tf, start, end).iloc[:1]     # one bar, before the range
-    monkeypatch.setattr(service.ds, "get_bars", stale)
-    assert service.get_chart("AAPL", "1m")["points"] == []
+def test_inside_range_empty():
+    stale = Market(lambda s, tf, start, end=None: market.bars(s, tf, start, end).iloc[:1])   # one bar, before the range
+    assert stock_service(stale)._chart("AAPL", "1m")["points"] == []
 
 
 def test_recent_sessions_are_started_trading_days():
-    sessions = service.recent_sessions(3)
+    sessions = stocks._recent_sessions(3)
     assert len(sessions) == 3
-    assert all(s["open"] <= pd.Timestamp.now(tz=ET).tz_localize(None) for s in sessions)
+    assert all(s["open"] <= clock.market_wall_clock() for s in sessions)
 
 
 # ---------------------------------------------------------------- quote service
@@ -146,19 +210,21 @@ def test_recent_sessions_are_started_trading_days():
     (12, 0, False, "sip", "At close"),
 ])
 def test_price_status(hour, minute, is_open, source, expected):
-    assert service.price_status(datetime(2026, 1, 5, hour, minute, tzinfo=ET), source, is_open) == expected
+    assert price_status(datetime(2026, 1, 5, hour, minute, tzinfo=ET), source, is_open) == expected
 
 
 def test_price_status_without_a_time_and_number_cleanup():
-    assert service.price_status(None, "iex", True) == ""
-    assert service._num(None) is None and service._num(float("nan")) is None
-    assert service._num("abc") is None and service._num("2.5") == 2.5
+    assert price_status(None, "iex", True) == ""
+    assert _num(None) is None and _num(float("nan")) is None
+    assert _num("abc") is None and _num("2.5") == 2.5
 
 
-def test_quote_summary_handles_missing_time_and_unknown_company(monkeypatch):
-    snap = {"price": 10.0, "change": None, "price_time": pd.NaT, "price_source": "iex"}
-    monkeypatch.setattr(service.ds, "get_snapshot", lambda s: snap)
-    monkeypatch.setattr(service.ds, "get_company", lambda s: None)
-    q = service.get_quote_summary("NEWCO")
-    assert q["name"] == "NEWCO" and q["price_time"] is None and q["status"] == ""
-    assert service.market_clock()["next_open"]
+def test_quote_handles_a_missing_price_time():
+    class NoTime(Market):
+        def snapshot(self, symbol):
+            return {"price": 10.0, "change": None, "price_time": pd.NaT, "price_source": "iex"}
+    newco = Company("NEWCO", "New Co", "New Co Common Stock", None, False)
+    q = stock_service(NoTime())._quote(newco)
+    assert (q["symbol"], q["name"], q["exchange"]) == ("NEWCO", "New Co", None)
+    assert q["price"] == 10.0 and q["price_time"] is None and q["status"] == ""
+    assert stocks._clock()["next_open"]

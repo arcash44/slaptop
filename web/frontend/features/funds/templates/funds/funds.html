@@ -17,9 +17,9 @@
     <button class="toggle__option" role="tab" type="button" id="fund-tab-{{ f.symbol }}"
             aria-selected="{{ 'true' if f.symbol == selected else 'false' }}"
             aria-controls="fund-panel" tabindex="{{ '0' if f.symbol == selected else '-1' }}"
-            data-fund="{{ f.symbol }}" data-index="{{ loop.index0 }}">
+            data-fund="{{ f.symbol }}">
       <span class="toggle__label">{{ f.label }}</span>
-      <span class="toggle__sublabel">{{ f.sublabel }}</span>
+      <span class="toggle__sublabel">{{ f.symbol }}</span>
     </button>
     {% endfor %}
   </div>

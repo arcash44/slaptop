@@ -5,16 +5,9 @@
 {% block content %}
 <section class="funds" {% if fund %}data-funds data-selected="{{ fund.symbol }}"
          data-holdings-api="{{ api('/funds/{symbol}/holdings') }}" data-stock-base="{{ path_prefix('stock_page') }}"{% endif %}>
-  {% set links = [] %}
-  {% if fund %}
-    {% set links = [(path_for("stock_page", symbol=fund.symbol), fund.symbol ~ " price and chart")] %}
-    {% if has_feature("algorithms") and available %}
-      {% set links = links + [(algorithms_url(fund=fund.symbol), "Run algorithms on " ~ fund.symbol)] %}
-    {% endif %}
-  {% endif %}
   {% with title=(fund.name if fund else "Fund search"),
           subtitle=((fund.symbol ~ (" · " ~ fund.issuer if fund.issuer else "")) if fund else None),
-          back=True, links=links %}
+          back=True, links=(links_for(fund.symbol) if fund else []) %}
     {% include "funds/_header.html" %}
   {% endwith %}
 

@@ -1,7 +1,7 @@
 {# Connors RSI(2) pullback (backend: algorithms/rsi2_pullback.py, settings: RSI2_* in config.py).
    explain(): the method in a few sentences, with the settings it runs with.
-   columns(): one <th> per number shown (layouts/screen.html). data-metric = a key in the result's metrics,
-   data-format = money | pct | num | rank. static/screen.js fills the cells from these. #}
+   columns(): one header per number shown (layouts/screen.html, _column.html): a key in the
+   result's metrics and its format. static/screen.js fills the cells from these. #}
 {% macro explain() -%}
   Larry Connors' RSI(2) pullback: price above its {{ cfg.RSI2_TREND_SMA }}-day average (a long-term
   uptrend), a {{ cfg.RSI2_RSI_PERIOD }}-day RSI at or below {{ cfg.RSI2_MAX_RSI | round | int }} (a sharp,
@@ -10,9 +10,10 @@
   <strong>YES</strong> = passes every rule.
 {%- endmacro %}
 
+{% from "algorithms/_column.html" import column with context %}
 {% macro columns() -%}
-  <th scope="col" data-metric="price" data-format="money">Price</th>
-  <th scope="col" data-metric="rsi" data-format="num">RSI({{ cfg.RSI2_RSI_PERIOD }})</th>
-  <th scope="col" class="algos__col-wide" data-metric="trend_sma" data-format="money">{{ cfg.RSI2_TREND_SMA }}-day avg</th>
-  <th scope="col" data-metric="above_trend_pct" data-format="pct">Above avg</th>
+  {{ column("price", "Price", metric="price", format="money") }}
+  {{ column("rsi", "RSI(" ~ cfg.RSI2_RSI_PERIOD ~ ")", metric="rsi", format="num") }}
+  {{ column("trend_sma", cfg.RSI2_TREND_SMA ~ "-day avg", metric="trend_sma", format="money", wide=True) }}
+  {{ column("above_trend_pct", "Above avg", metric="above_trend_pct", format="pct") }}
 {%- endmacro %}

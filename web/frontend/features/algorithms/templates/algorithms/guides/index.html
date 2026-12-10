@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{# The list of an algorithm's column guides (route: pages.column_guides_page).
+   The pages and their order: config.py COLUMN_GUIDES.
+   Variables (view_service.guide_list): algo, guides, guide_url(column), back_url #}
+
+{% block title %}Column guide · {{ algo.title }} · {{ app_name }}{% endblock %}
+{% block description %}What each column of the {{ algo.title }} results means.{% endblock %}
+
+{% block content %}
+<article class="guide">
+  <nav class="guide__crumbs" aria-label="Breadcrumb">
+    <a href="{{ back_url }}">{{ algo.title }}</a>
+    <span aria-hidden="true">›</span>
+    <span aria-current="page">Column guide</span>
+  </nav>
+  <h1 class="guide__title">What each column means</h1>
+  <p class="guide__intro">
+    Every column in the {{ algo.title }} results has its own page, with a picture of each signal it
+    can show and what that signal means. Click any column header in the results to jump straight
+    to its page.
+  </p>
+  <div class="guide__index">
+    {% for g in guides %}
+    <a class="card guide__index-card" href="{{ guide_url(g.column) }}">
+      <h2 class="guide__heading">{{ g.title }}</h2>
+      <span class="guide__text">{{ g.summary }}</span>
+    </a>
+    {% endfor %}
+  </div>
+</article>
+{% endblock %}

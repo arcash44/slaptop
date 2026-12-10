@@ -1,5 +1,6 @@
 """
-Create a new feature (a home-page bubble + its page), both backend and frontend halves.
+Create a new feature (a home-page bubble + its page): both backend and frontend halves, and
+its tests (web/tests/test_<name>.py: the page and API, and the service).
 
     python web/scripts/new_feature.py watchlist --title "Watchlist" --description "Stocks you follow"
 
@@ -18,8 +19,9 @@ BACKEND = {
     "__init__.py": '''"""
 {title} feature.
 
-    backend/features/{key}/    config.py  <- SETTINGS for this feature
-                               pages.py, api.py, service.py
+    backend/features/{key}/    config.py   <- SETTINGS for this feature
+                               service.py  {cls}Service: the feature's logic ({key} = its instance)
+                               pages.py, api.py   the routes: read the request, call {key}, answer
     frontend/features/{key}/   templates/{key}/{key}.html, static/ ({key}.css, {key}.js, icon.svg)
 """
 from ...core.features import Feature
@@ -51,9 +53,6 @@ TILE_ORDER = {order}                # position among tiles (lower = first)
 
 # ---------------------------------------------------------------- page text
 PAGE_TITLE = "{title}"
-
-# ---------------------------------------------------------------- freshness
-CACHE_SECONDS = 60          # how long service results are reused
 ''',
     "pages.py": '''"""
 {title} HTML pages.
@@ -63,7 +62,8 @@ CACHE_SECONDS = 60          # how long service results are reused
 from fastapi import APIRouter, Request
 
 from ...templating import page_renderer
-from . import config, service
+from . import config
+from .service import {key}
 
 router = APIRouter(include_in_schema=False)
 render_page = page_renderer(__package__, "{key}", cfg=config)   # adds this feature's CSS/JS to every page
@@ -71,7 +71,7 @@ render_page = page_renderer(__package__, "{key}", cfg=config)   # adds this feat
 
 @router.get("/{key}")
 def {key}_page(request: Request):
-    return render_page(request, "{key}/{key}.html", {{"data": service.get_overview()}})
+    return render_page(request, {key}.page())
 ''',
     "api.py": '''"""
 {title} JSON API (mounted under /api/v1).
@@ -80,32 +80,44 @@ def {key}_page(request: Request):
 """
 from fastapi import APIRouter
 
-from . import service
+from .service import {key}
 
 router = APIRouter(prefix="/{key}", tags=["{key}"])
 
 
 @router.get("")
 def api_overview():
-    return service.get_overview()
+    return {key}.overview()
 ''',
     "service.py": '''"""
-{title} logic. The only file in this feature that calls data_stream or backend/sources/
-(outside services: add a client there, see sources/__init__.py).
+{title} logic. Only service files use outside data: market data through
+backend/sources/market.py, other outside services through their client in backend/sources/.
 
 Raise errors from core/errors.py (NotFound, Unavailable, UpstreamError): the app turns
 them into the right HTTP status, JSON for the API and a friendly page for browsers.
 """
 from __future__ import annotations
 
-# import data_stream as ds
-# from ...core.cache import ttl_cache
-# from ...core.errors import NotFound
-from . import config  # noqa: F401  (settings: config.CACHE_SECONDS, ...)
+from ...core.navigation import Page
+from . import config
 
 
-def get_overview() -> dict:
-    return {{"message": "{title} is ready to build."}}
+class {cls}Service:
+    """What the {title} pages show. Takes what it depends on (sources, other features'
+    services, config) as arguments with the real ones as defaults, so tests can pass fakes."""
+
+    def __init__(self, cfg=config):
+        self.cfg = cfg
+
+    def overview(self) -> dict:
+        return {{"message": f"{{self.cfg.PAGE_TITLE}} is ready to build."}}
+
+    def page(self) -> Page:
+        """/{key}: the template and what it shows."""
+        return Page("{key}/{key}.html", {{"data": self.overview()}})
+
+
+{key} = {cls}Service()
 ''',
 }
 
@@ -135,8 +147,30 @@ FRONTEND = {
 }
 
 
+TESTS = {
+    "test_{key}.py": '''"""
+{title}: its page and API, and its service.
+"""
+from backend.features.{key} import config
+from backend.features.{key}.service import {cls}Service
+from fakes import copy_config
+
+
+def test_page_and_api(client):
+    page = client.get("/{key}")
+    assert page.status_code == 200 and "is ready to build." in page.text
+    assert client.get("/api/v1/{key}").json()["message"].endswith("is ready to build.")
+
+
+def test_overview_follows_config():
+    service = {cls}Service(cfg=copy_config(config, PAGE_TITLE="Renamed"))
+    assert service.overview() == {{"message": "Renamed is ready to build."}}
+''',
+}
+
+
 def main(argv=None, web: Path = WEB) -> list:
-    """Create both halves of a feature; returns the files written."""
+    """Create both halves of a feature and its tests; returns the files written."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("key", help="folder/URL name: lowercase letters, digits, underscores")
     p.add_argument("--title", help="bubble title (default: from key)")
@@ -147,15 +181,16 @@ def main(argv=None, web: Path = WEB) -> list:
     if not re.fullmatch(r"[a-z][a-z0-9_]*", a.key):
         sys.exit("Feature name must be lowercase letters/digits/underscores, starting with a letter.")
     values = {"key": a.key, "title": a.title or a.key.replace("_", " ").title(),
-              "description": a.description, "order": a.order}
+              "cls": a.key.title().replace("_", ""), "description": a.description, "order": a.order}
 
     backend = web / "backend" / "features" / a.key
     frontend = web / "frontend" / "features" / a.key
-    if backend.exists() or frontend.exists():
+    tests = web / "tests"
+    if backend.exists() or frontend.exists() or (tests / f"test_{a.key}.py").exists():
         sys.exit(f"Feature {a.key!r} already exists.")
 
     written = []
-    for root, files in ((backend, BACKEND), (frontend, FRONTEND)):
+    for root, files in ((backend, BACKEND), (frontend, FRONTEND), (tests, TESTS)):
         for rel, template in files.items():
             path = root / rel.format(**values)
             path.parent.mkdir(parents=True, exist_ok=True)

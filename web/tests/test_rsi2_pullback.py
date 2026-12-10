@@ -2,7 +2,21 @@
 from datetime import date, timedelta
 
 from backend.features.algorithms.algorithms import Bar
-from backend.features.algorithms.algorithms.rsi2_pullback import RULES, Settings, check, check_watchlist
+from backend.features.algorithms.algorithms import rsi2_pullback as rsi2
+from backend.features.algorithms.algorithms.rsi2_pullback import RULES
+from fakes import site_settings
+
+
+def Settings(**changes):
+    return site_settings("rsi2_pullback", rsi2.Settings, **changes)
+
+
+def check(symbol, bars, settings=None):
+    return rsi2.check(symbol, bars, settings or Settings())
+
+
+def check_watchlist(bars_by_symbol):
+    return rsi2.check_watchlist(bars_by_symbol, Settings())
 
 START = date(2024, 1, 1)
 

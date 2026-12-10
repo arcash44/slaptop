@@ -10,23 +10,23 @@ from __future__ import annotations
 from fastapi import APIRouter, Query
 
 from ...core.search import MAX_QUERY_LENGTH, clean_query
-from . import service
+from .service import funds
 
 router = APIRouter(prefix="/funds", tags=["funds"])
 
 
 @router.get("")
 def api_funds():
-    return {"funds": service.list_funds()}
+    return {"funds": funds.toggle_funds()}
 
 
 @router.get("/search")
 def api_fund_search(q: str = Query("", max_length=MAX_QUERY_LENGTH)):
     query = clean_query(q)
-    return {"query": query, "results": service.search_funds(query) if query else []}
+    return {"query": query, "results": funds.search(query)}
 
 
 @router.get("/{symbol}/holdings")
 def api_holdings(symbol: str):
     """404 not a fund, 503 no holdings source for it, 502 the source failed (core/errors.py)."""
-    return service.get_holdings(symbol.upper())
+    return funds.holdings(symbol.upper())

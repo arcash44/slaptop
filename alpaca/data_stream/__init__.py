@@ -54,7 +54,10 @@ from .market import (  # noqa: E402
     get_asset, list_symbols, get_most_active, get_top_movers,
 )
 from .events import get_news, get_corporate_actions, get_dividends, get_splits  # noqa: E402
-from .symbols import search_symbols, search_funds, resolve_symbol, get_company, is_valid_symbol, is_fund  # noqa: E402
+from .symbols import (  # noqa: E402
+    search_symbols, search_funds, resolve_symbol, get_company, is_valid_symbol, is_fund,
+    load_assets as load_symbols, is_loaded as symbols_loaded,
+)
 from .analysis import (  # noqa: E402
     returns, total_return, cumulative_returns,
     sma, ema, vwap, rsi, macd, momentum,

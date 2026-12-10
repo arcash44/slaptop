@@ -39,6 +39,50 @@ permanent. Every change must keep all five true, and the tests in `*/tests/` enf
    - The backend never imports `server/` or `cloud/`, and `cloud/` never imports the
      backend. Only `server/app.py` joins them.
 
+## How we write code
+
+These come from the project owner and apply to every change: features, fixes and refactors.
+
+1. **Build with service classes.** Logic lives in services, not in routes or templates.
+   - Each feature's main service is a class in its `service.py` (`FundsService`), with one
+     shared instance under a short name (`funds = FundsService()`). A big feature splits into
+     more `<topic>_service.py` files at the feature root (`target_service.py` →
+     `TargetService` → `targets`). Never a `services/` folder.
+   - A service takes what it depends on (market data, sources, other features' services,
+     config) as constructor arguments, with the real ones as defaults. Tests build one with
+     fakes instead of patching module globals. Services read `config` when called, never
+     copying values in `__init__` or at import (`@ttl_cache(seconds=lambda self: self.cfg.X)`).
+     A cached method's entries are shared by every instance of its class; an instance built
+     with other dependencies sets `cache_scope` (`core/cache.py`).
+   - Routes (`pages.py`, `api.py`) stay thin: read the request, call a service, render or
+     return. A page route renders the `navigation.Page` its service decided on (a template
+     and context, or a redirect). Another feature is used only through its `service.py`
+     instance.
+   - Code that several places need (URLs and redirects, market time, database sessions,
+     Alpaca lookups) goes into one shared service in `core/` or `sources/` and is called
+     from everywhere. It is never copied.
+   - Not everything is a class. Pure logic (`algorithms/`, formatters), config, models and
+     core infrastructure modules (cache, storage, jobs, db) stay plain functions and values.
+     Never write a class with no state or dependencies just to have a class, and never a
+     method that only forwards to another service.
+2. **Replace, don't patch.** A new idea is written as if it had been the original design.
+   Change the code it touches until it reads that way: delete the old function, path, flag,
+   comment or test, and update every caller. No wrappers kept "for compatibility", no
+   second way to do the same thing, no flags or special cases added beside the old logic.
+   If a fix needs a workaround, fix the real cause.
+3. **Organization and separation.** Each feature is as self-contained as possible: its own
+   config, services, routes, templates, CSS and JS, and it talks to other features only
+   through their services. One file does one job, and its name says what that job is.
+4. **Readability comes first.** Short functions with plain names, one way of doing each
+   thing, docstrings that say why. When a clever version and a plain version both work,
+   use the plain one.
+5. **Remove repetitive and unnecessary code.** Before finishing any change, audit what you
+   touched and what's around it. Remove duplicate logic (merge it into one service), dead
+   code, unused settings, CSS, JS and parameters, pass-through wrappers, defensive checks
+   for cases that can't happen, stale comments, and anything added "just in case". Leave
+   the code smaller and simpler than you found it whenever the feature allows. Clean code
+   matters as much as working code.
+
 ## Layout
 
 ```
@@ -62,28 +106,38 @@ frontend <- backend -> data_stream          server -> backend, cloud
 ```
 
 ## How things connect
-- A request goes route (`pages.py` / `api.py`) → `service.py` → `data_stream` (Alpaca) or
+- A request goes route (`pages.py` / `api.py`) → the feature's service (`service.py` or a
+  `<topic>_service.py`) → `sources/market.py` (Alpaca, through `data_stream`) or
   `sources/<service>.py` (State Street, the SEC, ...).
-- Only service modules call `data_stream` or a source. Only `sources/` makes HTTP requests.
-  A feature names the source it uses in its `config.py` (e.g. `EARNINGS_SOURCE`).
+- Only service files use a source; no feature imports `data_stream` (only `sources/market.py`,
+  and in core the search bar and the call budgets, do). Only `sources/` makes HTTP requests. A
+  feature names the source it uses in its `config.py` (e.g. `EARNINGS_SOURCE`); services look
+  it up with `sources.source(name)`.
+- Features meet only through services and the `Feature` registration (`core/features.py`):
+  `startup` runs each feature's settings checks once the app is built (importing a feature
+  does nothing else), and `link_for` lets a page link to another feature's page for a ticker
+  (templates: `links_for(symbol)`) without naming that feature.
 - Infrastructure is chosen by URL settings. The backend ships local implementations,
   and `server/app.py` registers the AWS ones from `cloud/` under their URL schemes:
   - `CACHE_URL`: memory → `redis://`
   - `STORAGE_URL`: file → `s3://`
   - `DATABASE_URL`: SQLite → Postgres
   - `STATIC_URL`: `/static` → CloudFront
-- Pages have canonical URLs (redirect odd spellings) and real browser history:
-  in-page toggles use `pushState`, and links match where search lands.
-- URLs live in one place. Templates build them with `path_for(route)`, `path_prefix(route)`,
-  `api(path)` and `asset(file)` (versioned static URLs); scripts read them from `data-*`
-  attributes the server renders. Typed text only goes into a redirect if it could be a ticker,
-  always URL-encoded.
+- Pages have canonical URLs (redirect odd spellings) and real browser history: in-page
+  toggles keep their setting in the URL (`core/static/js/url-state.js`), and links match
+  where search lands.
+- URLs live in one place. Python builds them with `core/navigation.path()` and redirects with
+  its `to_canonical` / `to_result` / `to_default`. Templates build them with `path_for(route)`,
+  `path_prefix(route)`, `api(path)` and `asset(file)` (versioned static URLs); scripts read
+  them from `data-*` attributes the server renders. Typed text only goes into a redirect if
+  it could be a ticker, always URL-encoded.
 - Errors: routes raise `web/backend/core/errors.py` errors (never `HTTPException`); one handler
   answers JSON for `/api/` and the friendly page for browsers, including unexpected 500s.
 - Outside data is kept through `core/storage.cached_download`: a fresh copy is reused, and if a
   download fails the last copy is served, marked stale. `core/cache.ttl_cache` computes each
   value once at a time (across copies too, with Redis), and a broken cache or storage never
-  fails a page. Work too slow for one request runs in `core/jobs.py` (the API answers 202).
+  fails a page. Work too slow for one request runs in `core/jobs.py`, one job per key across
+  every copy (the API answers 202, `core/replies.py`).
 - Security: every response gets security headers and a strict Content-Security-Policy
   (`core/security.py`), so templates have no inline scripts or styles (tests check).
 
@@ -105,12 +159,13 @@ secrets come from Secrets Manager, never baked into the image.
 | `SEC_USER_AGENT` | **required** for P/E | `"slaptop <contact email>"`; the SEC refuses requests without it. Locally in `slaptop/.env` |
 | `DATABASE_URL` | RDS Postgres URL (**secret**) | `postgres://...` works; driver installed from `cloud/requirements.txt` |
 | `CACHE_URL` | `redis://<elasticache>:6379/0` once there are 2+ copies (and on the precompute task) | shared cache so copies don't repeat Alpaca/SEC calls, and the shared call budgets (Alpaca, SEC, per-visitor scans; `web/backend/core/budget.py`). Redis 5+ |
-| `STORAGE_URL` | `s3://<bucket>/cache` | fund holdings and SEC earnings downloads; IAM role needs read/write on that prefix |
+| `STORAGE_URL` | `s3://<bucket>/cache` | fund holdings, SEC earnings, scan results and earlier days' prices (`algorithms/prices/`, one file per company, rewritten daily); IAM role needs read/write on that prefix |
 | `STATIC_URL` | `https://<cloudfront>/static` (optional) | after `cloud/scripts/collect_static.py` + `aws s3 sync` |
 | `DATA_STREAM_CACHE_DIR` | Dockerfile: `/tmp/slaptop-cache` | daily symbol list; per container, rebuilt on start |
 | `ENVIRONMENT` | `production` (Dockerfile) | shown by `/healthz` |
 | `LOG_FORMAT`, `LOG_LEVEL` | `json` (Dockerfile), `info` | JSON lines for CloudWatch |
 | `HOST`, `PORT`, `WEB_WORKERS` | Dockerfile: `0.0.0.0`, `8000`, `1` | scale with copies, not workers. Health checks: liveness `/healthz`, readiness `/readyz` |
+| `TRUSTED_PROXIES` | **`1`** behind App Runner or an ALB (`2` with CloudFront in front) | how many proxies append to `X-Forwarded-For`; the visitor is that many entries from the right (`core/throttle.client_ip`). Wrong (or 0) behind a proxy: per-visitor limits count the proxy, or a forged header |
 | `APP_NAME`, `THEME`, `DISABLED_FEATURES`, `SEARCH_SUGGESTION_LIMIT` | usually unset | same as local |
 
 **Before launch.**
@@ -135,11 +190,32 @@ secrets come from Secrets Manager, never baked into the image.
         (Redis unreachable: every copy is counting on its own and could overspend together).
   - [ ] Add an AWS WAF web ACL with a rate-based rule on `/api/v1/*` (e.g. 100 requests per
         5 minutes per IP) against floods from many addresses.
-- Database: tables are created at startup (`init_db`). Add Alembic migrations before the first
-  change to a table that already holds real data, and run them as a deploy step, not at startup
-  (see `web/backend/core/db.py`).
+  - [ ] Set `TRUSTED_PROXIES` to the number of proxies in front (1 for App Runner or an ALB).
+        The visitor's address is read from the right of `X-Forwarded-For`; the left part is
+        whatever the visitor sent, so trusting it would let a script dodge every limit.
+- Several copies: with `CACHE_URL=redis://` a background scan runs once for the whole site (a
+  copy that starts one leaves a marker; a poll reaching another copy answers 202 without
+  starting it again), and earlier days' prices are shared through S3, so a new copy doesn't
+  download 5 years of prices again. Without Redis each copy runs its own.
+- Threads and health: sync routes share a pool of `REQUEST_THREADS` (80, `web/backend/main.py`);
+  a scan request holds one for at most `RUN_WAIT_SECONDS` (2s). `/healthz` and `/readyz` are
+  async, so a full pool never fails a health check (App Runner would restart a busy copy).
+- Memory: a copy keeps up to 2,000 companies' prices (~100 MB), and a big scan briefly builds
+  about 2 million price objects (several hundred MB; `web/backend/features/algorithms/algorithms/README.md`, next step 1).
+  Run 4 GB instances and add a CloudWatch memory alarm (e.g. at 80%) until that step is done.
+- Database: tables are created at startup (`init_db`). The first real table is
+  `algorithm_ratings` (`web/backend/features/algorithms/models.py`): every scan, including the
+  precompute task, writes each stock's 1-5 rating, so the precompute task needs the same
+  `DATABASE_URL` as the web service, and on AWS that must be RDS (each container's SQLite file is
+  lost on restart). It grows by about 6,400 rows per market day; ratings older than
+  `RATINGS_KEEP_DAYS` (400) are deleted as new ones are saved. Add Alembic migrations before
+  the first change to a table that already holds real data, and run them as a deploy step, not
+  at startup (see `web/backend/core/db.py`).
 - Accounts (`features/accounts/`, later): CSRF protection on every POST form, session cookies
-  `Secure; HttpOnly; SameSite=Lax`, and secrets from Secrets Manager.
+  `Secure; HttpOnly; SameSite=Lax`, and secrets from Secrets Manager. Today's shared keys
+  assume nothing is per user: anything per user needs the user in its key (`ttl_cache` keys or
+  a per-user `cache_scope`, per-visitor limits, `Run.key` for per-user scans), and if pages are
+  ever cached by CloudFront, signed-in pages must not be (or vary on the cookie).
 - Images are built from `cloud/requirements.lock` (exact versions, matching what the tests run
   against). Regenerate it whenever a requirements file changes (command at its top).
 - Outside sources the server must reach (outbound HTTPS): Alpaca (`*.alpaca.markets`), State
@@ -150,7 +226,7 @@ secrets come from Secrets Manager, never baked into the image.
 - Run all tests: `alpaca/.venv/bin/python -m pytest --cov`. The default run makes no
   network calls. Live checks against Alpaca and issuers: `pytest -m live`.
 - Every module has tests, and coverage must stay at 100% (`fail_under` in `.coveragerc`).
-- New feature: `python web/scripts/new_feature.py <name>` (creates both halves).
+- New feature: `python web/scripts/new_feature.py <name>` (creates both halves and its tests).
 - Alpaca free plan limits: 200 REST calls per minute and one WebSocket.
   Batch requests and cache results.
 - Production runs Python 3.15 (`.python-version`, the Dockerfile and the lock file agree; a test

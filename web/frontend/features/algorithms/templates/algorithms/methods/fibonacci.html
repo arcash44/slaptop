@@ -1,12 +1,21 @@
 {# Fibonacci golden ratio (backend: algorithms/fibonacci.py, settings: FIB_* in config.py).
    explain(): the method in a few sentences, with the settings it runs with. #}
 {% macro explain() -%}
-  For each stock, find its biggest rally of the last
-  {{ (cfg.FIB_LOOKBACK_DAYS / 365) | round | int }} years: from its lowest low up to its highest high,
-  with the low first. Only stocks whose rally was at least {{ cfg.FIB_MIN_GAIN_PCT | round | int }}%,
-  came in one clean move,{% if cfg.FIB_MIN_RETRACE %} has since given back at least
-  {{ (cfg.FIB_MIN_RETRACE * 100) | round(1) }}% of it,{% endif %} and hasn't closed through the next deeper
-  level are kept; the rest are left out. For those, measure how far today's price is from the
-  {{ "%.1f" | format(params.ratio * 100) }}% retracement of the whole rally. <strong>YES</strong> = above the
-  level, within {{ cfg.FIB_TOLERANCE_PCT }}%, and falling toward it over the last {{ cfg.FIB_TREND_DAYS }} days.
+  For each stock, find its latest big rally of the last
+  {{ (cfg.FIB_LOOKBACK_DAYS / 365) | round | int }} years: up at least {{ cfg.FIB_MIN_GAIN_PCT | round | int }}%
+  to a high it hasn't topped since, in one clean move. Stocks are kept only if they have
+  {% if cfg.FIB_MIN_RETRACE %}retraced at least {{ (cfg.FIB_MIN_RETRACE * 100) | round(1) }}% of it,{% endif %}
+  haven't closed through the next deeper level{% if cfg.FIB_MAX_TIME_RATIO %}, and have been pulling back
+  no longer than the rally took{% endif %}; the rest are left out. The
+  {{ "%.1f" | format(params.ratio * 100) }}% retracement is measured on a
+  {{ "log" if cfg.FIB_LOG_SCALE else "straight-line" }} scale, with a zone of
+  {{ cfg.FIB_TOLERANCE_ATR }} average true range either side.
+  <strong>YES</strong> = a daily low reached the zone in the last {{ cfg.FIB_TOUCH_DAYS }} days, closes are
+  now rising, and {% if cfg.FIB_MIN_CONFLUENCE > 1 %}{{ cfg.FIB_MIN_CONFLUENCE }} other kinds of{% else %}other{% endif %}
+  support line up with the level (the {{ cfg.FIB_SMA_DAYS }}-day average, an old high, a smaller swing's
+  Fibonacci level, or an RSI washout).
+  Each stock that fits is rated 1&ndash;5 on its own: 4 is a YES, 5 a YES with
+  {{ cfg.FIB_RATING_MIN_SUPPORT }}+ kinds of support after a clean rally; 3 is bouncing or at the level
+  with support, 2 at or nearing the level, 1 drifting away or fallen through
+  (<a href="{{ guide_url() }}">what each column means</a>).
 {%- endmacro %}

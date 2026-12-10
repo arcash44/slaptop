@@ -25,8 +25,9 @@ class FakeResponse:
 
 @pytest.fixture
 def fake_sec(monkeypatch):
-    """Routes the source's HTTP session to canned SEC answers (storage: the tests' throwaway one)."""
-    monkeypatch.setattr(sec, "MIN_INTERVAL", 0)
+    """Routes the source's HTTP session to canned SEC answers (storage: the tests' throwaway one),
+    with no waiting for the SEC's rate limit."""
+    monkeypatch.setattr(sec.budget, "reserve", lambda name, lanes, window: 0.0)
     routes, calls = {}, []
 
     def get(self, url, headers):
@@ -131,28 +132,11 @@ def test_network_failure_is_an_upstream_error(fake_sec, monkeypatch):
         client().company_facts(["AAPL"], [DILUTED], 3600)
 
 
-def test_requests_are_paced(monkeypatch):
-    """At least MIN_INTERVAL between requests (the SEC allows 10 a second)."""
-    clock, slept = [100.0], []
-    monkeypatch.setattr(sec.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(sec.time, "sleep", lambda s: slept.append(round(s, 3)))
-    p = client()
-    p._pace()
-    p._pace()                                          # no time passed: waits the full interval
-    clock[0] += 1.0
-    p._pace()                                          # long enough ago: no wait
-    assert slept == [sec.MIN_INTERVAL]
-
-
-def test_pacing_is_shared_across_copies_when_the_cache_can_count(monkeypatch):
-    """With a shared budget (Redis), the SEC's limit is counted for every copy together."""
-    from backend.core import budget
-    asked, slept, waits = [], [], [0.0, 0.25]
-    monkeypatch.setattr(budget, "reserve", lambda name, lanes, window: asked.append((name, lanes, window))
-                        or waits.pop(0))
+def test_requests_are_paced_by_the_sec_budget(fake_sec, monkeypatch):
+    """Every request takes a slot in the "sec" budget (PER_SECOND), counted for every server copy
+    together when the cache is shared (the SEC counts per user, not per machine), and waits for it."""
+    asked, slept = [], []
+    monkeypatch.setattr(sec.budget, "reserve", lambda name, lanes, window: asked.append((name, lanes, window)) or 0.25)
     monkeypatch.setattr(sec.time, "sleep", slept.append)
-    p = client()
-    p._pace()
-    p._pace()
-    assert asked == [("sec", [("all", sec.SHARED_PER_SECOND)], 1.0)] * 2 and slept == [0.25]
-    assert p._next_slot == 0.0                                     # the local pacing wasn't used
+    client().company_facts(["AAPL"], [DILUTED], 3600)                  # the ticker list, then AAPL
+    assert asked == [("sec", [("all", sec.PER_SECOND)], 1.0)] * 2 and slept == [0.25, 0.25]

@@ -36,8 +36,13 @@ def test_credits_page_lists_everything(client):
     page = client.get("/credits")
     assert page.status_code == 200
     html = page.text
-    for c in config.BROWSER + config.SERVER + config.CLOUD + config.DATA + config.METHODS:
-        assert c.name.replace("&", "&amp;") in html, c.name
+    for heading, credits in config.SECTIONS:
+        assert f'<h2 class="credits__group-title">{heading}</h2>' in html
+        for c in credits:
+            assert c.name.replace("&", "&amp;") in html, c.name
+    assert [credits for _, credits in config.SECTIONS] == [config.BROWSER, config.SERVER, config.CLOUD,
+                                                           config.DATA]                    # nothing left out
+    assert config.METHODS_NOTE in html and f'href="/algorithms">{config.METHODS_LINK}</a>' in html
     assert config.LICENSE_URLS["Apache-2.0"] in html
     assert "TradingView, Inc." in html                    # the chart library's attribution
 
@@ -48,7 +53,7 @@ def test_footer_links_to_credits_on_every_page(client):
 
 
 def test_unlisted_license_shows_without_a_link(client, monkeypatch):
-    monkeypatch.setattr(config, "BROWSER", [config.Credit("Oddware", "Testing", "Odd-1.0")])
+    monkeypatch.setattr(config, "SECTIONS", [("Odd", [config.Credit("Oddware", "Testing", "Odd-1.0")])])
     html = client.get("/credits").text
     assert '<span class="credits__license">Odd-1.0</span>' in html
 

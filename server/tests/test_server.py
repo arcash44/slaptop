@@ -27,11 +27,14 @@ def test_module_app_is_built_and_serves_health():
         assert c.get("/").status_code == 200                      # the backend is mounted too
 
 
-def test_build_registers_cloud_url_schemes(restore_logging):
+def test_build_registers_cloud_url_schemes(restore_logging, monkeypatch):
+    """build() hands the backend the AWS adapters for redis://, rediss:// and s3:// settings."""
+    registered = []
+    monkeypatch.setattr(cache, "register_backend", lambda scheme, factory: registered.append((scheme, factory)))
+    monkeypatch.setattr(storage, "register_backend", lambda scheme, factory: registered.append((scheme, factory)))
     app = server_app.build(ServerSettings(log_level="warning", log_format="json"))
     assert app.url_path_for("healthz") == "/healthz"
-    assert cache._registry.factories["redis"] is RedisCache and cache._registry.factories["rediss"] is RedisCache
-    assert storage._registry.factories["s3"] == S3Storage.from_url
+    assert registered == [("redis", RedisCache), ("rediss", RedisCache), ("s3", S3Storage.from_url)]
     assert logging.getLogger().level == logging.WARNING
     assert isinstance(logging.getLogger().handlers[0].formatter, JsonFormatter)
 
@@ -114,10 +117,11 @@ def test_readiness_follows_the_symbol_list(monkeypatch):
         assert body["rate_limits"]["shared"] is False and "alpaca" in body["rate_limits"]   # memory cache
 
 
-def test_warm_runs_every_scheduled_job(monkeypatch):
+def test_warm_creates_the_tables_then_runs_every_scheduled_job(monkeypatch):
     from server import warm
     ran = []
+    monkeypatch.setattr(warm, "init_db", lambda features: ran.append("tables"))
     monkeypatch.setattr(warm.jobs, "run_scheduled", lambda features: ran.append([f.key for f in features]) or 0)
-    assert warm.main() == 0 and "algorithms" in ran[0]
+    assert warm.main() == 0 and ran[0] == "tables" and "algorithms" in ran[1]
     monkeypatch.setattr(warm.jobs, "run_scheduled", lambda features: 2)
     assert warm.main() == 1

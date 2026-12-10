@@ -2,12 +2,11 @@
 {# The page for every algorithm (backend algorithms/ALGORITHMS). What differs per algorithm:
      methods/<key>.html       its explanation (and, for a screen, its table columns)
      layouts/<layout>.html    its result tables, filled by static/<layout>.js
-   Variables: algo, fund or stock (what it runs on), run_on, available, params, param_choices,
-   api_url, chart_range, here, link, ... #}
+   Variables (view_service.results_page): algo, target (what it runs on: target.kind is "fund"
+   or "stock"), run_on, params, param_choices, api_url, chart_range, link, algo_url, guide_url, ... #}
 {% import "algorithms/methods/" ~ algo.key ~ ".html" as method with context %}
 
-{% set on = fund or stock %}
-{% block title %}{{ algo.title }}{{ " · " ~ on.symbol if on else "" }} · {{ app_name }}{% endblock %}
+{% block title %}{{ algo.title }}{{ " · " ~ target.symbol if target else "" }} · {{ app_name }}{% endblock %}
 
 {% block content %}
 <section class="algos">
@@ -32,14 +31,14 @@
   </div>
 
   {% include "algorithms/_notices.html" %}
-  {% if not message and available %}
+  {% if not message and target.available %}
   {# ---- Results: filled by static/<layout>.js from the API ---- #}
   <div class="algos__results" data-algo-results data-algo-layout="{{ algo.layout }}"
        data-api="{{ api_url }}" data-logo-url="{{ cfg.LOGO_URL }}" data-chart-range="{{ chart_range }}"
        data-stock-base="{{ path_prefix('stock_page') }}">
     <div class="algos__loading" data-algo-loading role="status">
       <span class="spinner" aria-hidden="true"></span>
-      <span>{% if stock %}Running on {{ stock.symbol }}…{% else %}Running on up to {{ cfg.MAX_TICKERS }} companies in {{ fund.symbol }}…{% endif %}</span>
+      <span>{% if target.kind == "stock" %}Running on {{ target.symbol }}…{% else %}Running on up to {{ cfg.MAX_TICKERS }} companies in {{ target.symbol }}…{% endif %}</span>
       <span class="muted" data-algo-elapsed hidden></span>
     </div>
     <div class="notice algos__error" data-algo-error hidden></div>

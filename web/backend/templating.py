@@ -3,34 +3,39 @@ The bridge from backend to frontend: finds templates in web/frontend and renders
 
 - Core templates: web/frontend/core/templates (base layout, home, partials).
 - Feature templates: web/frontend/features/<name>/templates, added at startup.
-- render() draws a template. Feature pages use page_renderer(), which fills in
-  the feature (so the base layout loads its CSS/JS) and shared context.
+- render() draws a template. Feature pages use page_renderer(): its render_page() takes the
+  Page a service decided on (core/navigation.py) and fills in the feature (so the base layout
+  loads its CSS/JS) and shared context, or follows the Page's redirect.
 - configure() (called by main.create_app) reads the settings, late, like the rest of the
   backend, so tests and reconfiguration see the current environment.
 
 In every template:
     filters      money, signed, compact, percent
     asset(path)  versioned static URL (core/assets.py), e.g. asset("js/search.js")
-    path_for(route_name, **params)
-                 a page's path from its route function's name, e.g.
+    path_for(route_name, query=(), **params)
+                 a page's path from its route function's name (core/navigation.path), e.g.
                  path_for("stock_page", symbol="AAPL") -> /stock/AAPL, so URLs live in one place
     path_prefix(route_name)
                  the start of a route ending in a parameter: path_prefix("stock_page") -> /stock/
     api(path)    an API URL: api("/search") -> /api/v1/search
+    links_for(symbol)
+                 the other features' pages for a ticker (Feature.link_for): [(url, text), ...]
     has_feature(key), site (core/config.py), app_name, theme, features
 """
 from __future__ import annotations
 
 import importlib
-from typing import Callable, Optional
+from typing import List, Optional, Tuple
 
 from fastapi import Request
 from fastapi.templating import Jinja2Templates
 from jinja2 import pass_context
 
 from .core import config as site
+from .core import navigation
 from .core.assets import asset
 from .core.features import API_PREFIX
+from .core.navigation import Page
 from .settings import FRONTEND_DIR, get_settings
 
 # The core templates folder is a fixed path in the repo, not a setting: like every other module,
@@ -45,11 +50,6 @@ def add_template_dir(path) -> None:
         templates.env.loader.searchpath.append(str(path))
 
 
-def add_global(name: str, value: Callable) -> None:
-    """Offer a helper to every template, e.g. a feature's canonical-link builder."""
-    templates.env.globals[name] = value
-
-
 def render(request: Request, template: str, context: Optional[dict] = None,
            feature=None, status_code: int = 200):
     ctx = {"feature": feature, **(context or {})}
@@ -58,18 +58,19 @@ def render(request: Request, template: str, context: Optional[dict] = None,
 
 def page_renderer(package: str, page: str, **shared):
     """
-    render() for one feature's pages. In a feature's pages.py:
+    What one feature's page routes answer with. In a feature's pages.py:
 
         render_page = page_renderer(__package__, "funds", cfg=config)
-        return render_page(request, "funds/funds.html", {...})
+        return render_page(request, funds.fund_page(request, symbol))     # a navigation.Page
 
     Every page then gets its Feature (CSS/JS), body data-page="<page>", and `shared`.
     """
-    def render_page(request: Request, template: str, context: Optional[dict] = None,
-                    status_code: int = 200):
+    def render_page(request: Request, result: Page):
+        if result.redirect is not None:
+            return result.redirect
         feature = importlib.import_module(package).feature   # looked up late: no circular import
-        return render(request, template, {"page": page, **shared, **(context or {})},
-                      feature=feature, status_code=status_code)
+        return render(request, result.template, {"page": page, **shared, **result.context},
+                      feature=feature, status_code=result.status)
     return render_page
 
 
@@ -103,9 +104,9 @@ def has_feature(key: str) -> bool:
 
 
 @pass_context
-def path_for(context, name: str, **params) -> str:
+def path_for(context, name: str, query=(), **params) -> str:
     """The path of the route function `name` (raises if that feature is turned off)."""
-    return str(context["request"].app.url_path_for(name, **params))
+    return navigation.path(context["request"], name, query, **params)
 
 
 @pass_context
@@ -119,6 +120,15 @@ def api(path: str) -> str:
     return API_PREFIX + path
 
 
+@pass_context
+def links_for(context, symbol: str) -> List[Tuple[str, str]]:
+    """Every other feature's page for this ticker (Feature.link_for), as (url, text)."""
+    current = context.get("feature")
+    links = (f.link_for(context["request"], symbol) for f in templates.env.globals["features"]
+             if f.link_for and f is not current)
+    return [link for link in links if link]
+
+
 def configure(features) -> None:
     """Read the settings and the feature list into the template globals (main.create_app)."""
     settings = get_settings()
@@ -127,5 +137,5 @@ def configure(features) -> None:
 
 templates.env.filters.update(money=money, signed=signed, compact=compact, percent=percent)
 templates.env.globals.update(asset=asset, path_for=path_for, path_prefix=path_prefix, api=api,
-                             has_feature=has_feature,
+                             links_for=links_for, has_feature=has_feature,
                              site=site, app_name="", theme="default", features=[])

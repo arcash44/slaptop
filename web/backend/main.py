@@ -23,6 +23,7 @@ from __future__ import annotations
 import logging
 from contextlib import asynccontextmanager
 
+import anyio.to_thread
 from fastapi import FastAPI, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, Response
@@ -42,10 +43,15 @@ from .templating import add_template_dir, configure, render
 log = logging.getLogger(__name__)
 
 SERVER_ERROR = "Something went wrong on our side. Try again in a moment."
+REQUEST_THREADS = 80    # sync routes run in a pool of this many threads (AnyIO's default: 40).
+                        # A request may hold one for a few seconds: waiting up to RUN_WAIT_SECONDS
+                        # for a scan, or for another copy computing the same cached value. The
+                        # health checks are async (server/health.py), so a full pool never fails them.
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    anyio.to_thread.current_default_thread_limiter().total_tokens = REQUEST_THREADS
     try:
         search.warm_up()
     except Exception:
@@ -79,6 +85,8 @@ def create_app() -> FastAPI:
     # ---- features: backend routes + frontend templates/static, matched by name
     features = discover_features(disabled=settings.disabled_features)
     for f in features:
+        if f.startup:
+            f.startup()
         if f.page_router:
             app.include_router(f.page_router)
         if f.api_router:

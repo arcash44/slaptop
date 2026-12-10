@@ -3,11 +3,12 @@ What every SCREEN algorithm shares: a list of named rules, each passed or failed
 
 A screen module (trend_template.py, rsi2_pullback.py, ...) writes:
     RULES                      {rule_key: "text shown to people"}, in order
+    TEXTS = texts(RULES)       the rules and the reason a stock can't be judged
     Settings                   a dataclass of its knobs (values come from ../config.py)
     check_watchlist(bars_by_symbol, settings) -> List[ScreenResult]   (use judge() and rank())
     report = reporter(RULES)
 
-and imports LAYOUT, GROUPS and Report from here, which completes the algorithm
+and imports LAYOUT, GROUPS, RATED and Report from here, which completes the algorithm
 contract in __init__.py. Results are shown as two lists: every stock that passes all
 rules, then the ones closest to passing.
 """
@@ -21,11 +22,17 @@ NOT_ENOUGH_DATA_TEXT = "Not enough price history"
 
 LAYOUT = "screen"
 GROUPS = ("passed", "closest")
+RATED = False                     # results have no 1-5 rating
+
+
+def texts(rules: Mapping[str, str]) -> dict:
+    """A screen's TEXTS: its rules, and the one reason a stock is left out (too little history)."""
+    return {"rules": dict(rules), "reasons": {NOT_ENOUGH_DATA: NOT_ENOUGH_DATA_TEXT}}
 
 
 @dataclass(frozen=True)
 class Report:
-    closest_count: int = 10           # below the passing stocks: the N closest to passing
+    closest_count: int            # below the passing stocks: the N closest to passing
 
 
 @dataclass
@@ -64,12 +71,11 @@ def rank(results: List[ScreenResult]) -> List[ScreenResult]:
 
 def reporter(rules: Mapping[str, str]) -> Callable[[List[ScreenResult], Report], dict]:
     """The report() for a screen with these RULES: passing stocks, then the closest to passing."""
-    def report(results: List[ScreenResult], options: Report = Report()) -> dict:
+    def report(results: List[ScreenResult], options: Report) -> dict:
         judged = [r for r in results if r.eligible]
         passed = [r for r in judged if not r.failed]
         closest = [r for r in judged if r.failed][:options.closest_count]
         return {
-            "rules": dict(rules),
             "counts": {"checked": len(results), "judged": len(judged), "passed": len(passed),
                        "not_enough_data": len(results) - len(judged)},
             "passed": [r.to_dict(rules) for r in passed],

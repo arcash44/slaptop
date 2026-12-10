@@ -2,7 +2,8 @@
 Core HTML pages: the landing page, plus the files every site answers at its root.
 
     /                 search bar in the center, feature bubbles below
-    /search?q=...     resolves a search and sends you to that stock's page
+    /search?q=...     resolves a search and sends you to that stock's page (no match: the
+                      landing page with suggestions, 404)
     /favicon.ico      the tab icon (browsers ask for it on every site)
     /robots.txt       what search engines may crawl (core/config.py ROBOTS)
 
@@ -11,14 +12,12 @@ Knows nothing about specific features: bubbles come from the feature registry
 """
 from __future__ import annotations
 
-from urllib.parse import quote
-
 from fastapi import APIRouter, Request
-from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 
 from ..settings import get_settings
 from ..templating import render
-from . import config, search
+from . import config, navigation, search
 
 router = APIRouter(include_in_schema=False)
 ROOT_FILE_CACHE = "public, max-age=86400"       # unversioned URLs: browsers re-check daily
@@ -31,11 +30,17 @@ def home(request: Request):
 
 @router.get("/search")
 def search_page(request: Request, q: str = ""):
-    result = search.resolve(q)
+    return search_or_home(request, q)
+
+
+def search_or_home(request: Request, text: str):
+    """A submitted search: the matching stock's page, else the landing page with suggestions
+    (404 when something was typed). Also what /stock/<text that isn't a ticker> shows."""
+    result = search.resolve(text)
     if result.found:
-        return RedirectResponse(request.app.url_path_for("stock_page", symbol=quote(result.symbol, safe="")),
-                                status_code=303)
-    return render(request, "home.html", {"page": "home", "search": result})
+        return navigation.to_result(navigation.path(request, "stock_page", symbol=result.symbol))
+    return render(request, "home.html", {"page": "home", "search": result},
+                  status_code=404 if result.query else 200)
 
 
 @router.get("/favicon.ico")

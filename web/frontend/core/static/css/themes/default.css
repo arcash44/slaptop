@@ -86,12 +86,64 @@
   /* ---- Algorithms (results tables) -------------------------------------- */
   --logo-size:           32px;               /* company logo / initials */
   --company-name-width:  26ch;               /* longer names are cut with … */
-  --run-on-search-width: 32ch;               /* algorithms: the stock search box under the Stocks tab */
+  --run-on-search-width: 32ch;               /* algorithms: the stock search box under the Search tab */
   --badge-min-width:     3em;                /* YES / NO badge */
   --spinner-size:        40px;
   --spinner-width:       3px;
   --spinner-speed:       0.8s;
   --spinner-speed-reduced: 2.4s;             /* for visitors who prefer reduced motion */
+
+  /* ---- Algorithms: colors -------------------------------------------------
+     Every color on the algorithms pages (results tables and the column guides) is one of
+     these. They're built on the palette above, so dark mode follows on its own; to recolor
+     the algorithms pages (or in a new theme), change them here. Blue (the accent) is for
+     headers (column headers, guide headings) and the 3-star Building rating. */
+  --algo-header:            var(--color-accent);      /* column headers, guide headings */
+  --algo-text:              var(--color-text);
+  --algo-muted:             var(--color-text-muted);
+  --algo-good:              var(--color-up);          /* a good sign: YES, bouncing, 4-5 stars */
+  --algo-bad:               var(--color-down);        /* a broken setup: fell through */
+  --algo-link-hover:        var(--color-text);        /* company names and in-text links, on hover */
+  --algo-selected-bg:       var(--color-accent);      /* the chosen fund / ratio button */
+  --algo-selected-text:     var(--color-accent-contrast);
+  --algo-spinner:           var(--color-accent);
+  /* the Rally column's ▲ +182% */
+  --algo-rally:             var(--algo-good);
+  /* the Signal column's badge */
+  --algo-badge-yes:         var(--algo-good);
+  --algo-badge-no:          var(--algo-muted);
+  /* the Rating column's stars, by rating */
+  --algo-rating-5:          var(--algo-good);
+  --algo-rating-4:          var(--algo-good);
+  --algo-rating-3:          var(--color-accent);    /* Building: blue */
+  --algo-rating-2:          var(--algo-muted);
+  --algo-rating-1:          var(--algo-muted);
+  /* the Stage column, by stage */
+  --algo-stage-bouncing:    var(--algo-good);
+  --algo-stage-testing:     var(--algo-text);
+  --algo-stage-approaching: var(--algo-muted);
+  --algo-stage-above:       var(--algo-muted);
+  --algo-stage-breached:    var(--algo-bad);
+  /* the guides' sketches (little charts) */
+  --algo-sketch-price:      var(--color-text);        /* the price line */
+  --algo-sketch-level:      var(--color-text-muted);  /* Fibonacci levels (dashed) */
+  --algo-sketch-main-level: var(--color-text);        /* the level being tested */
+  --algo-sketch-zone:       var(--color-surface-2);   /* the zone around it */
+  --algo-sketch-zone-edge:  var(--color-border);
+  --algo-sketch-label:      var(--color-text-muted);
+  --algo-sketch-extra:      var(--algo-good);         /* a second line: an average, a smaller swing */
+  --algo-guide-highlight:   var(--algo-header);       /* the card a link jumped to */
+
+  /* ---- Algorithms: guide pages and sketches (sizes) --------------------- */
+  --guide-sample-width:     9rem;                     /* a guide card's left column (its sample) */
+  --guide-nav-gap:          var(--space-2);
+  --sketch-max-width:       34rem;                    /* the big sketches */
+  --sketch-mini-width:      11rem;                    /* the small ones, side by side */
+  --sketch-line-width:      2.5px;
+  --sketch-thin-width:      1.25px;
+  --sketch-dash:            5 4;                      /* dashed level lines */
+  --sketch-text:            12px;                     /* labels inside a sketch */
+  --sketch-dot:             4.5px;                    /* radius of a marked point */
 
   /* ---- Typography ------------------------------------------------------- */
   --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -110,6 +162,7 @@
   --tracking-tight:   -0.02em;   /* letter-spacing: logo in the top bar */
   --tracking-tighter: -0.03em;   /* big headings and the price */
   --leading-tight:    1.05;      /* line-height of the big price */
+  --leading-relaxed:  1.6;       /* line-height of longer reading text (every guide) */
 
   /* ---- Shape & spacing -------------------------------------------------- */
   --radius-sm: 6px;

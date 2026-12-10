@@ -1,0 +1,64 @@
+{% extends "algorithms/guides/_layout.html" %}
+{# The Rally column: gain_pct, retrace, swing_low / swing_high and their dates (backend
+   algorithms/fibonacci.py, steps 1-5). Settings: FIB_MIN_GAIN_PCT, FIB_SWING_FALL_PCT, ... #}
+{% import "algorithms/guides/_sketches.html" as sketch %}
+{% set level = "%.1f%%" | format(params.ratio * 100) %}
+
+{% block guide %}
+<section class="card">
+  <h2 class="guide__heading">What the cell shows</h2>
+  <div class="guide__card">
+    <div class="guide__sample guide__cell">
+      <span><span class="algo-swing">▲ +182%</span><span class="muted"> · retracement 60%</span></span>
+      <span class="algo-sub muted">$86.26 → $242.98 · over 1.4 years</span>
+    </div>
+    <div class="guide__body">
+      <dl class="guide__list">
+        <dt><span class="algo-swing">▲ +182%</span></dt>
+        <dd>How much the stock rose, from the rally's low to its peak.</dd>
+        <dt>retracement 60%</dt>
+        <dd>How much of the rally today's price has undone: 0% is still at the peak, 100% is back at
+          the low. A {{ level }} retracement is right on the level.</dd>
+        <dt>$86.26 → $242.98</dt>
+        <dd>The rally's low and its peak (daily lows and highs).</dd>
+        <dt>over 1.4 years</dt>
+        <dd>How long the rally took, from the low to the peak. Hover the cell for the exact dates.</dd>
+      </dl>
+    </div>
+  </div>
+  {{ sketch.rally("A rally from its low to its peak, then a pullback to the 61.8% level") }}
+</section>
+
+<section class="card">
+  <h2 class="guide__heading">Which rally is measured</h2>
+  <dl class="guide__list">
+    <dt>The peak</dt>
+    <dd>The highest price in the last {{ (cfg.FIB_LOOKBACK_DAYS / 365) | round | int }} years that the stock
+      hasn't topped since.</dd>
+    <dt>The low</dt>
+    <dd>Walking back from the peak, the latest low that came after a fall of at least
+      {{ cfg.FIB_SWING_FALL_PCT | round | int }}%: where the rally really started, as a chart reader would draw it.
+      A smaller dip is part of the rally, not its start.</dd>
+    <dt>Big enough</dt>
+    <dd>The rally must be at least {{ cfg.FIB_MIN_GAIN_PCT | round | int }}%{% if cfg.FIB_MIN_GAIN_PCT == 100 %}
+      (the stock at least doubled){% endif %}; otherwise the stock is left out.</dd>
+  </dl>
+</section>
+
+<section class="card">
+  <h2 class="guide__heading">What the retracement can be</h2>
+  <dl class="guide__list">
+    <dt>Under {{ (cfg.FIB_MIN_RETRACE * 100) | round(1) }}%</dt>
+    <dd>Barely pulled back from the peak: left out of the results.</dd>
+    <dt>{{ (cfg.FIB_MIN_RETRACE * 100) | round(1) }}% and up</dt>
+    <dd>A real pullback: measured against the level.</dd>
+    <dt>Around {{ level }}</dt>
+    <dd>At the level being tested.</dd>
+    <dt>Past the next level</dt>
+    <dd>A close below the next deeper Fibonacci level breaks the pattern: left out.</dd>
+  </dl>
+  <p class="guide__plain">The retracement is a share of the rally, not the percent the price has dropped. On a
+    {{ "log" if cfg.FIB_LOG_SCALE else "straight-line" }} scale a stock down 47% from its peak can have retraced 60%
+    of a +182% rally.</p>
+</section>
+{% endblock %}

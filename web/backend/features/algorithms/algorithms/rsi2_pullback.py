@@ -21,7 +21,7 @@ from typing import List, Mapping, Sequence
 
 from .bars import Bar, clean_bars
 from .indicators import rsi, sma
-from .screen import GROUPS, LAYOUT, Report, ScreenResult, judge, rank, reporter
+from .screen import GROUPS, LAYOUT, RATED, Report, ScreenResult, judge, rank, reporter, texts
 
 NEEDS = ()                        # prices only
 
@@ -30,17 +30,18 @@ RULES = {
     "oversold": "2-day RSI oversold",
     "still_down": "Still below its 5-day average (hasn't bounced yet)",
 }
+TEXTS = texts(RULES)
 
 
 @dataclass(frozen=True)
 class Settings:
-    rsi_period: int = 2           # RSI length: Connors uses 2 days
-    max_rsi: float = 10.0         # "oversold" at or below this (Connors: 5)
-    trend_sma: int = 200          # long-term trend filter
-    exit_sma: int = 5             # short-term average the bounce usually reaches
+    rsi_period: int               # RSI length: Connors uses 2 days
+    max_rsi: float                # "oversold" at or below this (Connors: 5)
+    trend_sma: int                # long-term trend filter
+    exit_sma: int                 # short-term average the bounce usually reaches
 
 
-def check(symbol: str, bars: Sequence[Bar], settings: Settings = Settings()) -> ScreenResult:
+def check(symbol: str, bars: Sequence[Bar], settings: Settings) -> ScreenResult:
     bars = clean_bars(bars)
     closes = [b.close for b in bars]
     res = ScreenResult(symbol)
@@ -61,11 +62,11 @@ def check(symbol: str, bars: Sequence[Bar], settings: Settings = Settings()) -> 
 
 
 def check_watchlist(bars_by_symbol: Mapping[str, Sequence[Bar]],
-                    settings: Settings = Settings()) -> List[ScreenResult]:
+                    settings: Settings) -> List[ScreenResult]:
     """Check every stock. Passing first, then closest to passing; most oversold first."""
     return rank([check(sym, bars, settings) for sym, bars in bars_by_symbol.items()])
 
 
 report = reporter(RULES)
 
-__all__ = ["LAYOUT", "GROUPS", "NEEDS", "RULES", "Settings", "Report", "report", "check", "check_watchlist"]
+__all__ = ["LAYOUT", "GROUPS", "NEEDS", "RATED", "RULES", "TEXTS", "Settings", "Report", "report", "check", "check_watchlist"]

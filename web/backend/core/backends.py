@@ -33,11 +33,6 @@ class BackendRegistry:
     def register(self, scheme: str, factory: Callable[[str], Any]) -> None:
         self._factories[scheme] = factory
 
-    @property
-    def factories(self) -> Dict[str, Callable[[str], Any]]:
-        """The registered schemes (a copy)."""
-        return dict(self._factories)
-
     def get(self):
         instance = self._instance          # fast path: every cache call comes through here
         if instance is not None:

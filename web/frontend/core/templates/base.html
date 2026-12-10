@@ -66,8 +66,16 @@
     </div>
   </footer>
 
+  {# Core scripts stay separate small files, unlike core.css: over HTTP/2 (App Runner, CloudFront)
+     they download in parallel, and their versioned URLs are cached for a year, so a bundle would
+     only add a build step. dom.js, format.js, fetch.js, toggle.js and url-state.js add to
+     window.slaptop, which later scripts use. #}
   <script src="{{ asset('js/css-vars.js') }}" defer></script>
+  <script src="{{ asset('js/dom.js') }}" defer></script>
+  <script src="{{ asset('js/format.js') }}" defer></script>
   <script src="{{ asset('js/fetch.js') }}" defer></script>
+  <script src="{{ asset('js/toggle.js') }}" defer></script>
+  <script src="{{ asset('js/url-state.js') }}" defer></script>
   <script src="{{ asset('js/theme.js') }}" defer></script>
   <script src="{{ asset('js/search.js') }}" defer></script>
   <script src="{{ asset('js/tabs.js') }}" defer></script>

@@ -5,6 +5,7 @@
 // Both are always rendered by the server (partials/search.html), so URLs live in one place.
 (function () {
   const DEBOUNCE_MS = 150;
+  const { el } = window.slaptop;          // dom.js: text only, never HTML (names come from outside APIs)
 
   function setup(box) {
     const API = box.dataset.searchApi + "?q=";
@@ -38,22 +39,12 @@
     function render() {
       list.replaceChildren();
       results.forEach((r, i) => {
-        const li = document.createElement("li");
-        li.className = "search__option";
+        const li = el("li", "search__option");
         li.id = list.id + "-opt-" + i;
         li.setAttribute("role", "option");
         li.setAttribute("aria-selected", "false");
-        // textContent only: names come from an external API
-        const sym = document.createElement("span");
-        sym.className = "search__symbol";
-        sym.textContent = r.symbol;
-        const name = document.createElement("span");
-        name.className = "search__name";
-        name.textContent = r.display_name;
-        const ex = document.createElement("span");
-        ex.className = "search__exchange";
-        ex.textContent = r.exchange || "";
-        li.append(sym, name, ex);
+        li.append(el("span", "search__symbol", r.symbol), el("span", "search__name", r.display_name),
+                  el("span", "search__exchange", r.exchange || ""));
         li.addEventListener("mousedown", (e) => { e.preventDefault(); go(r.symbol); });
         list.appendChild(li);
       });

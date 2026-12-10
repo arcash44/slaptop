@@ -2,14 +2,15 @@
    "unranked" ones with the reason. The number columns and the ranked list's title come from
    methods/<key>.html (columns(), ranked_title()); static/ranking.js fills the cells. #}
 {% import "algorithms/methods/" ~ algo.key ~ ".html" as method with context %}
+{% from "algorithms/_column.html" import column with context %}
 <section class="card algos__group" data-group="ranked">
   <h2 class="algos__group-title">{{ method.ranked_title() }}</h2>
   <p class="algos__group-empty muted" data-empty hidden>No company could be ranked.</p>
   <table class="data-table algos__table" data-table hidden>
     <thead>
       <tr>
-        <th scope="col" class="algo-rank">#</th>
-        <th scope="col">Company</th>
+        {{ column("rank", "#") }}
+        {{ column("company", "Company") }}
         {{ method.columns() }}
       </tr>
     </thead>
@@ -17,14 +18,14 @@
   </table>
 </section>
 
-<section class="card algos__group" data-group="unranked">
+<section class="card algos__group" data-group="unranked" data-hide-empty>
   <h2 class="algos__group-title">Not ranked</h2>
   <p class="algos__group-empty muted" data-empty hidden>Every company could be ranked.</p>
   <table class="data-table algos__table" data-table hidden>
     <thead>
       <tr>
-        <th scope="col">Company</th>
-        <th scope="col">Why</th>
+        {{ column("company", "Company") }}
+        {{ column("why", "Why") }}
       </tr>
     </thead>
     <tbody data-rows></tbody>

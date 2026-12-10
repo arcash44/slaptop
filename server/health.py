@@ -19,13 +19,13 @@ router = APIRouter(tags=["health"])
 
 
 @router.get("/healthz")
-def healthz():
+async def healthz():
     s = get_settings()
     return {"status": "ok", "app": s.app_name, "environment": s.environment}
 
 
 @router.get("/readyz")
-def readyz():
+async def readyz():
     ready = search.ready()
     return JSONResponse({"status": "ready" if ready else "starting", "jobs_running": len(jobs.running()),
                          "rate_limits": budget.status()},

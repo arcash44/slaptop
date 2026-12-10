@@ -9,8 +9,11 @@ one in each tree, so backend and frontend stay separate:
         config.py       this feature's settings          <- required (one place to edit)
         pages.py        HTML routes            (page_router)
         api.py          JSON routes, auto-prefixed /api/v1  (api_router)
-        service.py      logic; the only place that calls data_stream or backend/sources/
-                        (a feature's own bigger logic: a named subfolder, e.g. algorithms/)
+        service.py      the feature's service: a <Name>Service class and its one shared
+                        instance (funds = FundsService()); routes only call it. A big feature
+                        adds <topic>_service.py files beside it (target_service.py). Only
+                        service files use backend/sources/ (market data: sources/market.py).
+                        Bigger pure logic: a named subfolder, e.g. algorithms/
         models.py       optional database tables (see core/db.py)
 
     web/frontend/features/<name>/          FRONTEND (HTML/CSS/JS)
@@ -19,8 +22,13 @@ one in each tree, so backend and frontend stay separate:
     (core keeps its own site-wide text in core/config.py the same way)
 
 At startup discover_features() imports every backend feature package, and
-main.py mounts its routes, templates, and static files. The home page shows a
-bubble for each feature with show_tile=True.
+main.py mounts its routes, templates, and static files, then calls each feature's
+startup() (checks and registrations: importing a feature does nothing else). The home page
+shows a bubble for each feature with show_tile=True.
+
+Features link to each other without knowing each other: a feature's link_for(request, symbol)
+gives its page for a ticker ((url, text), or None), and a page shows the other features'
+links with the template helper links_for(symbol) (templating.py).
 
 New feature:  python web/scripts/new_feature.py <name>     (creates both halves)
 Turn one off: DISABLED_FEATURES=<name>
@@ -32,9 +40,9 @@ import logging
 import pkgutil
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, List, Optional
+from typing import Callable, List, Optional, Tuple
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from ..settings import get_settings
 
@@ -60,6 +68,10 @@ class Feature:
                                           # (allowed by the Content-Security-Policy, core/security.py)
     jobs: List[Callable[[], None]] = field(default_factory=list)   # precomputing run on a
                                           # schedule by `python -m server.warm` (core/jobs.py)
+    startup: Optional[Callable[[], None]] = None   # run once by create_app, after discovery:
+                                          # settings checks (a typo stops the app at startup)
+    link_for: Optional[Callable[[Request, str], Optional[Tuple[str, str]]]] = None
+                                          # its page for a ticker, for other features' pages
     module: str = ""                      # filled in automatically
     package_dir: Optional[Path] = None    # filled in automatically (backend folder)
 

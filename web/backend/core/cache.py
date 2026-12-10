@@ -9,6 +9,21 @@ Short-lived caching, so the same Alpaca data isn't fetched twice within seconds.
     get_thing.peek("AAPL")     # (found, value) without computing anything
     get_thing.cache_clear()
 
+It works the same on a service method:
+
+    class StocksService:
+        @ttl_cache(seconds=lambda self: self.cfg.QUOTE_CACHE_SECONDS)
+        def quote(self, symbol): ...
+
+    stocks.quote.peek("AAPL")
+
+The key leaves out the instance itself (its memory address differs in every server copy, and
+copies must find each other's values). So instances of one class share entries, unless one sets
+a `cache_scope`: a service built with other dependencies (a fake market in a test, a second
+market-data plan, one per account) sets cache_scope = "<name>" and gets entries of its own.
+Arguments must have a stable repr (plain values, or frozen dataclasses of plain values), never a
+module or a service.
+
 Where cached values live is chosen by CACHE_URL, by its scheme:
     memory://                 (default, built in) inside this server process
     redis://host:6379/0       shared by every server (AWS ElastiCache). The adapter lives
@@ -111,55 +126,58 @@ def reset_backend() -> None:
 _last_warning = [float("-inf")]         # monotonic time of the last warning (none yet)
 
 
-def _warn(action: str, exc: Exception) -> None:
+def log_failure(action: str, exc: Exception) -> None:
+    """Log a broken cache (or budget) call, at most once every WARN_EVERY_SECONDS."""
     now = time.monotonic()
     if now - _last_warning[0] >= WARN_EVERY_SECONDS:
         _last_warning[0] = now
         log.warning("Cache %s failed (%s: %s); serving without the cache", action, type(exc).__name__, exc)
 
 
-def _safe(action: str, call: Callable[[], Any], fallback: Any) -> Any:
-    """Run one backend call; on any failure log (rate-limited) and return the fallback."""
+def fail_open(action: str, call: Callable[[], Any], fallback: Any) -> Any:
+    """Run one backend call; on any failure log it (rate-limited) and return the fallback."""
     try:
         return call()
     except Exception as e:  # noqa: BLE001 - the cache must never take a page down
-        _warn(action, e)
+        log_failure(action, e)
         return fallback
 
 
-def _get(key: str) -> Tuple[bool, Any]:
-    return _safe("read", lambda: get_backend().get(key), (False, None))
+def get(key: str) -> Tuple[bool, Any]:
+    """(found, value) for a full key; (False, None) if missing or the cache is down."""
+    return fail_open("read", lambda: get_backend().get(key), (False, None))
 
 
-def _set(key: str, value: Any, ttl: float) -> None:
-    _safe("write", lambda: get_backend().set(key, value, ttl), None)
+def put(key: str, value: Any, ttl: float) -> None:
+    fail_open("write", lambda: get_backend().set(key, value, ttl), None)
 
 
-def _claim(key: str, seconds: float) -> bool:
-    """Leave a claim so other servers wait for this one. True if held (or nobody to tell)."""
-    backend = _safe("claim", get_backend, None)
+def claim(key: str, seconds: float, value: Any = 1) -> bool:
+    """Set key to value for `seconds` only if nobody holds it. True if this caller now holds it,
+    or if there's no one to tell (a backend without add, or a broken one)."""
+    backend = fail_open("claim", get_backend, None)
     add = getattr(backend, "add", None)
     if add is None:
         return True
-    return _safe("claim", lambda: add(key + CLAIM_SUFFIX, 1, max(1.0, seconds)), True)
+    return fail_open("claim", lambda: add(key, value, max(1.0, seconds)), True)
 
 
-def _release(key: str) -> None:
-    backend = _safe("release", get_backend, None)
+def release(key: str) -> None:
+    backend = fail_open("release", get_backend, None)
     delete = getattr(backend, "delete", None)
     if delete is not None:
-        _safe("release", lambda: delete(key + CLAIM_SUFFIX), None)
+        fail_open("release", lambda: delete(key), None)
 
 
 def _wait_for(key: str, seconds: float) -> Tuple[bool, Any]:
     """Another server is computing this key: wait for its value (or for its claim to go)."""
     deadline, polls = time.monotonic() + seconds, 0
     while True:
-        found, value = _get(key)
+        found, value = get(key)
         if found:
             return found, value
-        if not _get(key + CLAIM_SUFFIX)[0] or time.monotonic() >= deadline:
-            return _get(key)                  # it finished (or gave up): one last look
+        if not get(key + CLAIM_SUFFIX)[0] or time.monotonic() >= deadline:
+            return get(key)                   # it finished (or gave up): one last look
         time.sleep(_POLL_SECONDS[min(polls, len(_POLL_SECONDS) - 1)])
         polls += 1
 
@@ -186,43 +204,69 @@ def single_flight(key: str):
 
 
 # ---------------------------------------------------------------- decorator
-def ttl_cache(seconds: Union[float, Callable[[], float]], prefix: Optional[str] = None,
-              wait: float = 30):
+Setting = Union[float, Callable[..., float]]
+
+
+def ttl_cache(seconds: Setting, prefix: Optional[str] = None, wait: Setting = 30):
     """
-    Cache a function's result per arguments for `seconds` (a number, or a function returning
-    one). `wait`: how long another server's claim on the same key is waited for before
-    computing anyway (set it a little above the function's slowest run).
+    Cache a function's result per arguments for `seconds`. `wait`: how long another server's
+    claim on the same key is waited for before computing anyway (set it a little above the
+    function's slowest run). Either may be a function, read at each call: on a method it gets
+    the instance (lambda self: self.cfg.QUOTE_CACHE_SECONDS), so settings are never copied at import.
     """
     def decorator(fn):
-        name = prefix or f"{fn.__module__}.{fn.__qualname__}"
+        return _Cached(fn, prefix or f"{fn.__module__}.{fn.__qualname__}", seconds, wait)
+    return decorator
 
-        def key_for(args, kwargs) -> str:
-            return f"slaptop:{name}:{args!r}:{sorted(kwargs.items())!r}"
 
-        @functools.wraps(fn)
-        def wrapper(*args, **kwargs):
-            key = key_for(args, kwargs)
-            found, value = _get(key)
+class _Cached:
+    """A @ttl_cache function. On a method, reading it from an instance gives a copy bound to
+    that instance, so calls, peek() and the cache_scope all know which instance it is."""
+
+    def __init__(self, fn: Callable, name: str, seconds: Setting, wait: Setting, instance: Any = None):
+        functools.update_wrapper(self, fn)
+        self._fn, self._name, self._seconds, self._wait, self._instance = fn, name, seconds, wait, instance
+
+    def __get__(self, instance, owner=None):
+        return self if instance is None else _Cached(self._fn, self._name, self._seconds, self._wait, instance)
+
+    def _key(self, args, kwargs) -> str:
+        scope = getattr(self._instance, "cache_scope", "")
+        return f"slaptop:{self._name}:{scope}:{args!r}:{sorted(kwargs.items())!r}"
+
+    def _read(self, setting: Setting) -> float:
+        if not callable(setting):
+            return setting
+        return setting() if self._instance is None else setting(self._instance)
+
+    def __call__(self, *args, **kwargs):
+        key = self._key(args, kwargs)
+        found, value = get(key)
+        if found:
+            return value
+        with single_flight(key):                       # later callers in this process wait here
+            found, value = get(key)
             if found:
                 return value
-            with single_flight(key):                   # later callers in this process wait here
-                found, value = _get(key)
+            wait = self._read(self._wait)
+            claimed = claim(key + CLAIM_SUFFIX, wait)
+            if not claimed:                           # another server is on it
+                found, value = _wait_for(key, wait)
                 if found:
                     return value
-                claimed = _claim(key, wait)
-                if not claimed:                       # another server is on it
-                    found, value = _wait_for(key, wait)
-                    if found:
-                        return value
-                try:
-                    value = fn(*args, **kwargs)
-                    _set(key, value, seconds() if callable(seconds) else seconds)
-                finally:
-                    if claimed:
-                        _release(key)
-                return value
+            try:
+                bound = args if self._instance is None else (self._instance, *args)
+                value = self._fn(*bound, **kwargs)
+                put(key, value, self._read(self._seconds))
+            finally:
+                if claimed:
+                    release(key + CLAIM_SUFFIX)
+            return value
 
-        wrapper.peek = lambda *args, **kwargs: _get(key_for(args, kwargs))
-        wrapper.cache_clear = lambda: _safe("clear", lambda: get_backend().clear(f"slaptop:{name}:"), None)
-        return wrapper
-    return decorator
+    def peek(self, *args, **kwargs) -> Tuple[bool, Any]:
+        """(found, value) for these arguments, without computing anything."""
+        return get(self._key(args, kwargs))
+
+    def cache_clear(self) -> None:
+        """Forget every cached value of this function (every instance and argument)."""
+        fail_open("clear", lambda: get_backend().clear(f"slaptop:{self._name}:"), None)

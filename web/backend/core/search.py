@@ -3,7 +3,8 @@ Search box -> ticker. The steps the website takes with whatever was typed:
 
     1. clean_query()   trim, cap length, reject empty input
     2. suggest()       ranked matches for the autocomplete dropdown
-    3. resolve()       pick the single best ticker for a submitted search
+    3. resolve()       pick the single best ticker for a submitted search (other searches use
+                       it too, e.g. the algorithms page's "Run on")
 
 The matching algorithm itself lives in data_stream/symbols.py so the website,
 scripts, and any future service all share one implementation. Suggestions are cached for a
@@ -75,9 +76,9 @@ def resolve(raw: Optional[str]) -> SearchResult:
 
 def warm_up() -> None:
     """Load the symbol list at startup so the first search is instant."""
-    ds.symbols.load_assets()
+    ds.load_symbols()
 
 
 def ready() -> bool:
     """Is the symbol list loaded (so search, stock and fund pages can answer)? For /readyz."""
-    return ds.symbols.is_loaded()
+    return ds.symbols_loaded()

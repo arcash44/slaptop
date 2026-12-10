@@ -1,8 +1,9 @@
 {# "Run on": what the algorithm checks, as tabs across (components/toggle.css, core js/tabs.js).
-   One tab per fund group (config.SCAN_FUNDS: Funds, Sectors), then Stocks: a search for any
-   stock, or any fund that isn't a button. The tab holding the current choice is lit when the
-   page opens; picking a button or a search result loads that page.
-   Variables: run_on (pages.run_on_tabs), algo, cfg, query, link(target) #}
+   One tab per fund group (config.SCAN_FUNDS: Funds, Sectors) and Search (config.SEARCH_TAB, at
+   SEARCH_TAB_POSITION): any stock, or any fund that isn't a button. The tab holding the
+   current choice is lit; when the page just opened (running on DEFAULT_FUND), Search. Picking a
+   button or a search result loads that page.
+   Variables: run_on (view_service.run_on_tabs), algo, cfg, query, link(target) #}
 {% set active = run_on | map(attribute="selected") | list %}
 <div class="algos__run-on" data-tabs>
   <div class="toggle toggle--accent algos__tabs" role="tablist" aria-label="Run on"

@@ -18,7 +18,7 @@ def test_search_and_links_reach_the_same_stock_page(client):
     # The algorithms page links each company to /stock/<symbol>: that must be the
     # page search lands on, with no further redirect.
     data = client.get("/api/v1/algorithms/fibonacci?fund=DIA").json()
-    for row in (data["near"] + data["closest"])[:8]:
+    for row in data["top"][:8]:
         assert go(client, f"/search?q={row['symbol']}") == (303, f"/stock/{row['symbol']}")
         assert client.get(f"/stock/{row['symbol']}", follow_redirects=False).status_code == 200
 
@@ -35,7 +35,7 @@ def test_funds_urls_are_canonical(client):
 def test_algorithms_urls_are_canonical(client):
     assert go(client, "/algorithms") == (307, "/algorithms/pe_ratio")
     # /algorithms?fund=X (or ?stock=X): the default algorithm on it. (The site's own links
-    # use algorithms_url() and go straight to the canonical page.)
+    # use links_for() and go straight to the canonical page.)
     assert go(client, "/algorithms?fund=xlk") == (307, "/algorithms/pe_ratio?fund=XLK")
     assert go(client, "/algorithms?stock=aapl") == (307, "/algorithms/pe_ratio?stock=AAPL")
     assert go(client, "/algorithms?stock=zzz") == (307, "/algorithms/pe_ratio?stock=ZZZ")
