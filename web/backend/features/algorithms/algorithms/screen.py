@@ -1,7 +1,7 @@
 """
 What every SCREEN algorithm shares: a list of named rules, each passed or failed.
 
-A screen module (trend_template.py, rsi2_pullback.py, ...) writes:
+A screen module (trend_template.py) writes:
     RULES                      {rule_key: "text shown to people"}, in order
     TEXTS = texts(RULES)       the rules and the reason a stock can't be judged
     Settings                   a dataclass of its knobs (values come from ../config.py)

@@ -43,11 +43,17 @@ def sma(values: Sequence[float], window: int, ago: int = 0) -> Optional[float]:
     return _last(talib.SMA(_array(values), timeperiod=window), ago)
 
 
-def rsi(values: Sequence[float], period: int = 14, ago: int = 0) -> Optional[float]:
-    """Wilder's Relative Strength Index (0-100), `ago` values back from the latest (TA-Lib RSI)."""
+def rsi_series(values: Sequence[float], period: int = 14) -> np.ndarray:
+    """Wilder's Relative Strength Index (0-100) at every value, NaN until there's enough data
+    (TA-Lib RSI): one call for a rule that reads several days."""
     if period < 2 or len(values) <= period:
-        return None
-    return _last(talib.RSI(_array(values), timeperiod=period), ago)
+        return np.full(len(values), np.nan)
+    return talib.RSI(_array(values), timeperiod=period)
+
+
+def rsi(values: Sequence[float], period: int = 14, ago: int = 0) -> Optional[float]:
+    """Wilder's RSI `ago` values back from the latest; None without enough data."""
+    return _last(rsi_series(values, period), ago)
 
 
 def atr(highs: Sequence[float], lows: Sequence[float], closes: Sequence[float],
@@ -72,10 +78,18 @@ def slope(values: Sequence[float]) -> float:
     return _last(talib.LINEARREG_SLOPE(_array(values), timeperiod=len(values)))
 
 
-def avg_volume(bars: Sequence[Bar], days: int) -> Optional[float]:
-    """Average shares traded a day over the last `days` bars whose volume is known (completed
-    days); None if no bar's volume is known."""
-    known = [b.volume for b in bars if b.volume is not None]
+def down_streak(closes: Sequence[float]) -> int:
+    """How many closes in a row, up to the latest, were lower than the one before."""
+    n = 0
+    while n + 1 < len(closes) and closes[-1 - n] < closes[-2 - n]:
+        n += 1
+    return n
+
+
+def avg_volume(bars: Sequence[Bar], days: int, dollars: bool = False) -> Optional[float]:
+    """Average shares traded a day (dollars=True: close x shares) over the last `days` bars whose
+    volume is known (completed days); None if no bar's volume is known."""
+    known = [b.volume * (b.close if dollars else 1) for b in bars if b.volume is not None]
     known = known[max(len(known) - days, 0):]
     return sum(known) / len(known) if known else None
 

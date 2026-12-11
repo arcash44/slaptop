@@ -1,0 +1,23 @@
+{% extends "algorithms/guides/_layout.html" %}
+{# The 2-day RSI column: cum_rsi = today's RSI(2) + yesterday's (backend algorithms/rsi2_pullback.py). #}
+
+{% block guide %}
+<section class="card">
+  <h2 class="guide__heading">What the cell shows</h2>
+  <div class="guide__card">
+    <div class="guide__sample guide__cell"><span>14.7</span></div>
+    <div class="guide__body">
+      <p class="guide__text"><strong>Today's RSI({{ cfg.RSI2_RSI_PERIOD }}) plus yesterday's.</strong> Connors and Alvarez's
+        cumulative RSI: a stock that sold off for two days has a low RSI on both, so the sum is small. One gap
+        down after a strong day gives a low RSI today but a high one yesterday, and a big sum.</p>
+    </div>
+  </div>
+</section>
+
+<section class="card">
+  <h2 class="guide__heading">How it's used</h2>
+  <p class="guide__text">A 5-star rating needs the sum to be at most {{ "%g" | format(cfg.RSI2_DEEP_CUM_RSI) }}
+    (Connors and Alvarez's level): a real multi-day washout, not a single bad day. Otherwise it's shown
+    for reference only.</p>
+</section>
+{% endblock %}

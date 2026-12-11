@@ -9,12 +9,14 @@ import pytest
 
 from backend.features.algorithms import config
 from backend.features.algorithms.algorithms import pe_ratio as pe
+from backend.features.algorithms.algorithms import rsi2_pullback as rsi2
 from backend.features.algorithms.algorithms.fibonacci import (CONFLUENCE, CONFLUENCE_LABELS, EXCLUDED, RATINGS,
                                                                REASONS, STAGE_LABELS, STAGES)
 
 GUIDES = Path(__file__).resolve().parents[1] / "frontend/features/algorithms/templates/algorithms/guides"
 FIB = [column for column, _, _ in config.COLUMN_GUIDES["fibonacci"]]
 PE = [column for column, _, _ in config.COLUMN_GUIDES["pe_ratio"]]
+RSI2 = [column for column, _, _ in config.COLUMN_GUIDES["rsi2_pullback"]]
 
 
 def page(client, url):
@@ -178,3 +180,23 @@ def test_pe_column_guides_show_a_sample_and_their_settings(client, column, expec
     html = page(client, f"/algorithms/pe_ratio/info/{column}")
     for text in expected:
         assert text in html, text
+
+
+# ---------------------------------------------------------------- RSI(2)'s guides
+@pytest.mark.parametrize("column", RSI2)
+def test_every_rsi2_guide_renders_and_links_from_the_results(client, column):
+    html = page(client, f"/algorithms/rsi2_pullback/info/{column}?fund=DIA")
+    assert all(f'href="/algorithms/rsi2_pullback/info/{other}?fund=DIA"' in html for other in RSI2)
+    results = page(client, "/algorithms/rsi2_pullback?fund=DIA")
+    assert column in ("rating", "signal") or f'href="/algorithms/rsi2_pullback/info/{column}?fund=DIA"' in results
+
+
+def test_rsi2_rating_and_signal_guides(client):
+    html = page(client, "/algorithms/rsi2_pullback/info/rating")
+    for n, (name, meaning) in rsi2.RATINGS.items():
+        assert f'id="rating-{n}"' in html and f"{n} · {name}" in html and meaning in html
+    assert f"add up to at most {config.RSI2_DEEP_CUM_RSI:g}" in html and rsi2.TEXTS["intraday"] in html
+    assert "the most oversold stock (lowest RSI) first" in html
+    signal = page(client, "/algorithms/rsi2_pullback/info/signal")
+    assert all(text in signal for text in rsi2.REASONS.values())
+    assert f"under ${config.RSI2_MIN_PRICE:g}" in signal and f"Under ${config.RSI2_MIN_DOLLAR_VOLUME / 1e6:.0f}M" in signal

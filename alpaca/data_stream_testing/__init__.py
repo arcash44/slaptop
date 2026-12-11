@@ -120,11 +120,12 @@ def _listed(symbol: str, d: date) -> bool:
 
 
 def _bar(symbol: str, t0: datetime, t1: datetime, stamp: datetime) -> dict:
+    """One bar; 1-6M shares, so every company trades like a big one (tens of $M a day)."""
     o, c = price_at(symbol, t0), price_at(symbol, t1)
     mid = price_at(symbol, t0 + (t1 - t0) / 2)
     return {"symbol": symbol, "timestamp": stamp, "open": o, "close": c,
             "high": round(max(o, c, mid) * 1.002, 2), "low": round(min(o, c, mid) * 0.998, 2),
-            "volume": 1000.0 + _seed(symbol) % 5000, "trade_count": 100.0, "vwap": round((o + c) / 2, 2)}
+            "volume": 1e6 + _seed(symbol) % 5000 * 1000, "trade_count": 100.0, "vwap": round((o + c) / 2, 2)}
 
 
 def _frame(rows: List[dict]) -> pd.DataFrame:

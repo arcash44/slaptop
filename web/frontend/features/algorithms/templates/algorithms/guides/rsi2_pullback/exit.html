@@ -1,0 +1,29 @@
+{% extends "algorithms/guides/_layout.html" %}
+{# The Exit at column: exit_sma, the average a bounce usually reaches (backend
+   algorithms/rsi2_pullback.py: below_exit). #}
+
+{% block guide %}
+<section class="card">
+  <h2 class="guide__heading">What the cell shows</h2>
+  <div class="guide__card">
+    <div class="guide__sample guide__cell"><span>$187.40</span></div>
+    <div class="guide__body">
+      <p class="guide__text"><strong>The {{ cfg.RSI2_EXIT_SMA }}-day moving average</strong> of daily closes. Connors' rule
+        for leaving the trade is a close back above it: that's where these bounces usually stop.</p>
+    </div>
+  </div>
+</section>
+
+<section class="card">
+  <h2 class="guide__heading">How it's used</h2>
+  <dl class="guide__list">
+    <dt>Price below it</dt>
+    <dd>The dip hasn't bounced yet: needed for 3 stars and up.</dd>
+    <dt>Price back above it</dt>
+    <dd>The bounce has happened. A stock that was oversold in the last {{ cfg.RSI2_RECENT_DAYS }} days is rated 2
+      (“{{ texts.reasons.bounced }}”); otherwise 1.</dd>
+  </dl>
+  <p class="guide__plain">The {{ cfg.RSI2_TREND_SMA }}-day column shows how far above its long-term average the stock is:
+    every rated stock is above it.</p>
+</section>
+{% endblock %}

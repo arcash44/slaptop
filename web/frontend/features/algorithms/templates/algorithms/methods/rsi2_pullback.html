@@ -1,19 +1,26 @@
 {# Connors RSI(2) pullback (backend: algorithms/rsi2_pullback.py, settings: RSI2_* in config.py).
    explain(): the method in a few sentences, with the settings it runs with.
-   columns(): one header per number shown (layouts/screen.html, _column.html): a key in the
-   result's metrics and its format. static/screen.js fills the cells from these. #}
+   columns(): its result columns (layouts/rated.html, _column.html): numbers, and the price
+   cell drawn by static/rsi2_pullback.js. #}
 {% macro explain() -%}
-  Larry Connors' RSI(2) pullback: price above its {{ cfg.RSI2_TREND_SMA }}-day average (a long-term
-  uptrend), a {{ cfg.RSI2_RSI_PERIOD }}-day RSI at or below {{ cfg.RSI2_MAX_RSI | round | int }} (a sharp,
-  short dip), and still below its {{ cfg.RSI2_EXIT_SMA }}-day average (it hasn't bounced yet).
-  Most oversold first.
-  <strong>YES</strong> = passes every rule.
+  Larry Connors' RSI(2) pullback: a short, sharp dip in a stock that's in a long-term uptrend
+  (above its {{ cfg.RSI2_TREND_SMA }}-day average; the rest are left out, as are stocks under
+  ${{ "%g" | format(cfg.RSI2_MIN_PRICE) }} or trading under ${{ (cfg.RSI2_MIN_DOLLAR_VOLUME / 1e6) | round | int }}M a day).
+  <strong>YES</strong> = a {{ cfg.RSI2_RSI_PERIOD }}-day RSI at or below {{ "%g" | format(cfg.RSI2_MAX_RSI) }}
+  while still below its {{ cfg.RSI2_EXIT_SMA }}-day average, the level a bounce usually reaches.
+  Each stock is rated 1&ndash;5 on its own: 4 is a YES, 5 a YES with RSI at or below
+  {{ "%g" | format(cfg.RSI2_DEEP_RSI) }} after two days of selling (the last two RSIs add up to at most
+  {{ "%g" | format(cfg.RSI2_DEEP_CUM_RSI) }}) and a rising {{ cfg.RSI2_TREND_SMA }}-day average; 3 is dipping,
+  2 drifting lower or already bounced, 1 no dip at all. During market hours the latest price is
+  used and marked intraday (<a href="{{ guide_url() }}">what each column means</a>).
 {%- endmacro %}
 
 {% from "algorithms/_column.html" import column with context %}
 {% macro columns() -%}
-  {{ column("price", "Price", metric="price", format="money") }}
+  {{ column("price", "Price", cell="price") }}
   {{ column("rsi", "RSI(" ~ cfg.RSI2_RSI_PERIOD ~ ")", metric="rsi", format="num") }}
-  {{ column("trend_sma", cfg.RSI2_TREND_SMA ~ "-day avg", metric="trend_sma", format="money", wide=True) }}
-  {{ column("above_trend_pct", "Above avg", metric="above_trend_pct", format="pct") }}
+  {{ column("cum_rsi", "2-day RSI", metric="cum_rsi", format="num") }}
+  {{ column("down_days", "Down days", metric="down_days", format="text", wide=True) }}
+  {{ column("exit", "Exit at", metric="exit_sma", format="money", wide=True) }}
+  {{ column("above_trend_pct", "Above " ~ cfg.RSI2_TREND_SMA ~ "-day", metric="above_trend_pct", format="pct", wide=True) }}
 {%- endmacro %}

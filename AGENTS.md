@@ -207,8 +207,8 @@ secrets come from Secrets Manager, never baked into the image.
   `algorithm_ratings` (`web/backend/features/algorithms/models.py`): every scan, including the
   precompute task, writes each stock's 1-5 rating, so the precompute task needs the same
   `DATABASE_URL` as the web service, and on AWS that must be RDS (each container's SQLite file is
-  lost on restart). It grows by up to about 8,000 rows per market day (Fibonacci's 4 ratios and
-  P/E, ~1,600 companies each); ratings older than
+  lost on restart). It grows by up to about 9,600 rows per market day (Fibonacci's 4 ratios, P/E
+  and RSI(2), ~1,600 companies each); ratings older than
   `RATINGS_KEEP_DAYS` (400) are deleted as new ones are saved. Add Alembic migrations before
   the first change to a table that already holds real data, and run them as a deploy step, not
   at startup (see `web/backend/core/db.py`).

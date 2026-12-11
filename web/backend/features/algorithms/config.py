@@ -53,8 +53,8 @@ PRECOMPUTE_FUNDS = None           # the scheduled precompute (`python -m server.
                                   # algorithm and setting choice on these funds; None = every
                                   # SCAN_FUNDS button
 RATINGS_KEEP_DAYS = 400           # saved 1-5 ratings (algorithm_ratings) older than this are
-                                  # deleted: up to ~1,600 stocks x (4 Fibonacci ratios + P/E)
-                                  # a day add up (~8,000 rows a day, ~3.2M rows kept)
+                                  # deleted: up to ~1,600 stocks x (4 Fibonacci ratios + P/E +
+                                  # RSI(2)) a day add up (~9,600 rows a day, ~3.8M rows kept)
 
 
 # ---------------------------------------------------------------- how settings are named
@@ -139,13 +139,23 @@ TT_MIN_RS = 70                    # RS rating (1-99, vs the fund's other compani
 
 
 # ---------------------------------------------------------------- RSI(2) pullback (Connors)
-# A short, sharp dip inside a long-term uptrend: algorithms/rsi2_pullback.py.
-RSI2_LOOKBACK_DAYS = 400          # enough for the 200-day average
+# A short, sharp dip inside a long-term uptrend, rated 1-5 (rules: algorithms/rsi2_pullback.py,
+# top of the file). Each stock is rated on its own; 4 = a YES.
+RSI2_LOOKBACK_DAYS = 400          # enough for the 200-day average and 21 days of its slope
 RSI2_CHART_RANGE = "1m"           # the dip is days old: a month shows it best
 RSI2_RSI_PERIOD = 2               # RSI length in days (Connors: 2)
-RSI2_MAX_RSI = 10.0               # oversold at or below this (Connors: 5; 10 finds more)
-RSI2_TREND_SMA = 200              # long-term uptrend: price above this moving average
-RSI2_EXIT_SMA = 5                 # not bounced yet: price still below this moving average
+RSI2_TREND_SMA = 200              # fits the pattern: close above this moving average
+RSI2_EXIT_SMA = 5                 # the usual exit (a close back above it)
+RSI2_MAX_RSI = 10.0               # 4 stars: RSI at or below this
+RSI2_DEEP_RSI = 5.0               # 5 stars: Connors' own cut-off ...
+RSI2_DEEP_CUM_RSI = 35.0          # ... and RSI(2) of the last 2 days adding up to at most this
+RSI2_TREND_RISING_DAYS = 21       # ... and the 200-day average higher than this many days ago
+RSI2_DIP_RSI = 25.0               # 3 stars: dipping toward oversold
+RSI2_WATCH_RSI = 50.0             # 2 stars: below the 5-day average and RSI at most this
+RSI2_RECENT_DAYS = 3              # 2 stars also: oversold this recently and already bounced
+RSI2_MIN_PRICE = 5.0              # below this: low_price (left out). Our convention, not Connors'
+RSI2_MIN_DOLLAR_VOLUME = 20e6     # 20-day average close x volume below this: thin_trading
+RSI2_VOLUME_DAYS = 20             # days averaged for the dollar volume
 
 
 # ---------------------------------------------------------------- P/E ratio
@@ -209,6 +219,13 @@ COLUMN_GUIDES = {
         ("support", "Support", "Other reasons the price might hold at the level."),
         ("signal", "Signal", "YES or NO, and every reason a stock gets a NO."),
     ],
+    "rsi2_pullback": [
+        ("rating", "Rating", "How deep and how ready to bounce the dip is, from 1 to 5 stars."),
+        ("rsi", "RSI(2)", "How hard the stock has sold off over the last two days, from 0 to 100."),
+        ("cum_rsi", "2-day RSI", "Today's RSI(2) plus yesterday's: two days of selling, not one bad day."),
+        ("exit", "Exit at", "The 5-day average a bounce usually reaches, and the price against it."),
+        ("signal", "Signal", "YES or NO, and every reason a stock gets a NO or is left out."),
+    ],
     "pe_ratio": [
         ("rating", "Rating", "How cheap the stock is for itself, from 1 to 5 stars."),
         ("pe", "P/E", "Today's price over the last twelve months' earnings per share."),
@@ -241,6 +258,10 @@ METHOD_SOURCES = {
         ("Larry Connors & Cesar Alvarez, Short Term Trading Strategies That Work (2008)", ""),
         ("RSI(2), StockCharts ChartSchool",
          "https://chartschool.stockcharts.com/table-of-contents/trading-strategies-and-models/trading-strategies/rsi-2"),
+        ("Cumulative RSI (two days of selling, not one bad day), Autochartist",
+         "https://trader.autochartist.com/?p=66427"),
+        ("ConnorsRSI (the down streak), StockCharts ChartSchool",
+         "https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-indicators/connorsrsi"),
     ],
     "pe_ratio": [
         ("Earnings per share from company 10-K and 10-Q filings, SEC EDGAR XBRL data",

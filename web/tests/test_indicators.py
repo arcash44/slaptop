@@ -1,12 +1,13 @@
 """Shared indicators (backend/features/algorithms/algorithms/indicators.py, built on TA-Lib),
 checked against their textbook definitions."""
-import pytest
-
+import math
 from datetime import date, timedelta
+
+import pytest
 
 from backend.features.algorithms.algorithms import Bar
 from backend.features.algorithms.algorithms.indicators import (
-    atr, avg_volume, pct_change, percentile, percentile_ranks, rsi, slope, sma)
+    atr, avg_volume, down_streak, pct_change, percentile, percentile_ranks, rsi, rsi_series, slope, sma)
 
 PRICES = [44.3, 44.1, 44.2, 43.6, 44.3, 44.8, 45.1, 45.4, 45.8, 46.1, 45.9, 46.0, 45.6, 46.3, 46.3,
           46.0, 46.4, 46.2, 45.6, 46.2]
@@ -59,6 +60,20 @@ def test_atr_is_wilders_definition():
     assert atr([2, 2], [1, 1], [1.5, 1.5], 2) is None and atr(highs, lows, PRICES, 0) is None
 
 
+def test_rsi_series_is_rsi_at_every_day():
+    series = rsi_series(PRICES, 2)
+    assert len(series) == len(PRICES) and math.isnan(series[1]) and not math.isnan(series[2])
+    assert all(series[-1 - ago] == pytest.approx(rsi(PRICES, 2, ago)) for ago in range(len(PRICES) - 2))
+    assert all(math.isnan(x) for x in rsi_series(PRICES[:2], 2)) and len(rsi_series([], 2)) == 0
+    assert all(math.isnan(x) for x in rsi_series(PRICES, 1))                # a 1-day RSI isn't one
+
+
+def test_down_streak_counts_lower_closes_in_a_row():
+    assert down_streak([5, 6, 5, 4, 3]) == 3
+    assert down_streak([5, 4, 4]) == 0                          # unchanged isn't lower
+    assert down_streak([3, 2, 1]) == 2 and down_streak([1]) == 0 and down_streak([]) == 0
+
+
 def test_pct_change_and_slope():
     assert pct_change([100, 110, 121], 2) == pytest.approx(21)
     assert pct_change([100], 1) is None and pct_change([1, 2], 0) is None
@@ -72,6 +87,8 @@ def test_avg_volume_skips_unknown_volume():
     bars = [Bar(day + timedelta(days=i), 10, 10, 10, 10, v) for i, v in enumerate([100, 200, 300, 400, None])]
     assert avg_volume(bars, 2) == 350 and avg_volume(bars, 4) == 250 and avg_volume(bars, 50) == 250
     assert avg_volume(bars[-1:], 5) is None and avg_volume([], 5) is None and avg_volume(bars, 0) is None
+    priced = [Bar(day + timedelta(days=i), c, c, c, c, v) for i, (c, v) in enumerate([(10, 100), (20, 100), (30, None)])]
+    assert avg_volume(priced, 5, dollars=True) == 1500                      # close x shares: (1,000 + 2,000) / 2
 
 
 def test_percentile_is_the_share_at_or_below():

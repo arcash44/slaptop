@@ -153,10 +153,17 @@ def test_screen_results(client, key):
 
 
 def test_screen_settings_follow_config():
-    oversold = RunService(catalog=CatalogService(cfg=copy_config(config, RSI2_MAX_RSI=100.0)))
-    data = oversold.results(runs.make("rsi2_pullback", "DIA"))        # everything counts as oversold
-    assert data["settings"]["max_rsi"] == 100.0
-    assert all("oversold" not in r["failed"] for r in data["passed"] + data["closest"])
+    anyone = RunService(catalog=CatalogService(cfg=copy_config(config, TT_MIN_RS=1)))
+    data = anyone.results(runs.make("trend_template", "DIA"))         # every RS rating is enough
+    assert data["settings"]["min_rs"] == 1
+    assert all("relative_strength" not in r["failed"] for r in data["passed"] + data["closest"])
+
+
+def test_rsi2_settings_follow_config():
+    dear = RunService(catalog=CatalogService(cfg=copy_config(config, RSI2_MIN_PRICE=1e6)))
+    data = dear.results(runs.make("rsi2_pullback", "SPY"))            # every stock is "too cheap"
+    assert data["settings"]["min_price"] == 1e6 and data["top"] == []
+    assert data["counts"]["low_price"] == data["counts"]["checked"] - data["counts"]["not_enough_data"]
 
 
 def test_pe_ratio_rates_each_stock_against_its_own_history(client):

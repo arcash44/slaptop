@@ -8,7 +8,7 @@ THE ALGORITHM LIBRARY. One file per algorithm; pure logic, no data fetching.
     screen.py           what every rule-based screen shares (ScreenResult, report, Report)
     fibonacci.py        bounce off the golden-ratio retracement of the latest big rally
     trend_template.py   Minervini Trend Template: strong, established uptrends
-    rsi2_pullback.py    Connors RSI(2): a short dip inside a long-term uptrend
+    rsi2_pullback.py    Connors RSI(2): a short dip inside a long-term uptrend, rated by depth
     pe_ratio.py         P/E ratio (trailing twelve months), rated against its own history
 
 Every algorithm module provides the same things, so the service, API and page run any
@@ -43,9 +43,10 @@ report() from rated.py, a rule-based screen from screen.py.
 Adding an algorithm:
     1. Write algorithms/<name>.py with the pieces above (rated: a RatedResult subclass, REASONS,
        RATINGS, EXCLUDED, TEXTS, Settings, check_watchlist, `report = rated.reporter(EXCLUDED,
-       tiebreak=...)`, see fibonacci.py and pe_ratio.py; a screen: RULES, TEXTS, Settings,
-       check_watchlist, `report = screen.reporter(RULES)`, see rsi2_pullback.py). Needs new outside data? Add a loader to ../input_service.py (and a source
-       in backend/sources/).
+       tiebreak=...)`, see fibonacci.py, rsi2_pullback.py and pe_ratio.py; a screen: RULES,
+       TEXTS, Settings, check_watchlist, `report = screen.reporter(RULES)`, see
+       trend_template.py). Needs new outside data? Add a loader to ../input_service.py (and a
+       source in backend/sources/).
     2. Register it in ALGORITHMS below (adds it to the picker, its page and its API).
     3. Add its settings to ../config.py as <PREFIX>_<FIELD> for each Settings/Report field,
        plus <PREFIX>_LOOKBACK_DAYS and <PREFIX>_CHART_RANGE (and <PREFIX>_<NAME>_CHOICES for

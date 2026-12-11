@@ -1,0 +1,33 @@
+{% extends "algorithms/guides/_layout.html" %}
+{# The RSI(2) column: rsi (backend algorithms/rsi2_pullback.py, indicators.rsi_series). #}
+
+{% block guide %}
+<section class="card">
+  <h2 class="guide__heading">What the cell shows</h2>
+  <div class="guide__card">
+    <div class="guide__sample guide__cell"><span>3.2</span></div>
+    <div class="guide__body">
+      <p class="guide__text"><strong>Wilder's Relative Strength Index over {{ cfg.RSI2_RSI_PERIOD }} days</strong>, from 0
+        to 100: how much of the recent movement was up. After two big down days it's near 0; after two up
+        days, near 100. It's the same RSI as the usual 14-day one, made very short so it reacts to a dip
+        of a day or two.</p>
+    </div>
+  </div>
+</section>
+
+<section class="card">
+  <h2 class="guide__heading">How to read it</h2>
+  <dl class="guide__list">
+    <dt>{{ "%g" | format(cfg.RSI2_DEEP_RSI) }} or less</dt>
+    <dd>Deeply oversold: Connors' own buy level, needed for 5 stars.</dd>
+    <dt>{{ "%g" | format(cfg.RSI2_MAX_RSI) }} or less</dt>
+    <dd>Oversold: a YES while the price is below its {{ cfg.RSI2_EXIT_SMA }}-day average.</dd>
+    <dt>{{ "%g" | format(cfg.RSI2_DIP_RSI) }} or less</dt>
+    <dd>Dipping (3 stars).</dd>
+    <dt>{{ "%g" | format(cfg.RSI2_WATCH_RSI) }} or less</dt>
+    <dd>Drifting lower (2 stars, if still below the {{ cfg.RSI2_EXIT_SMA }}-day average).</dd>
+  </dl>
+  <p class="guide__plain">The results are listed best rating first, and for the same rating, lowest RSI first.
+    The Down days column next to it counts the lower closes in a row up to today.</p>
+</section>
+{% endblock %}

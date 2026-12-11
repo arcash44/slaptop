@@ -80,11 +80,18 @@ def test_a_broken_database_never_fails_a_scan(temp_db, caplog):
     assert "counts" in RunService(ratings=ratings).results(fib_run(ratio=0.618))
 
 
+def test_an_rsi2_scan_saves_its_rated_stocks(ratings_db):
+    data = RunService().results(Run.of(catalog.get("rsi2_pullback"), targets.find("SPY"), {}))
+    rows = stored("rsi2_pullback")
+    assert data["counts"]["measured"] > 0 and len(rows) == data["counts"]["measured"]
+    assert {row.symbol: row.rating for row in rows} == {r["symbol"]: r["rating"] for r in data["top"]}
+
+
 def test_algorithms_without_ratings_save_nothing(ratings_db):
-    run = Run.of(catalog.get("rsi2_pullback"), targets.find("DIA"), {})
+    run = Run.of(catalog.get("trend_template"), targets.find("DIA"), {})
     assert ratings.save(run, [fib.FibResult("AAPL", rating=3)]) == 0       # not RATED: not even looked at
     RunService(ratings=ratings).results(run)
-    assert stored("rsi2_pullback") == []
+    assert stored("trend_template") == []
 
 
 def test_ratings_older_than_the_retention_are_dropped_as_new_ones_are_saved(ratings_db):

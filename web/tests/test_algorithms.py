@@ -56,7 +56,16 @@ def test_pe_page(client):
     assert f"more than {config.EARNINGS_MAX_AGE_DAYS}" in page          # explanation follows config
     assert f"last {config.HISTORY_YEARS} years" in page and "aaii.com" in page
     assert "sec.gov" in page                                             # cites where EPS comes from
-    assert f"RSI({config.RSI2_RSI_PERIOD})" in client.get("/algorithms/rsi2_pullback?fund=DIA").text
+
+
+def test_rsi2_page(client):
+    page = " ".join(client.get("/algorithms/rsi2_pullback?fund=DIA").text.split())   # as a browser shows it
+    for header in ('data-cell="price">', 'data-metric="rsi" data-format="num">',
+                   'data-metric="cum_rsi" data-format="num">', 'data-metric="down_days" data-format="text">',
+                   'data-metric="exit_sma" data-format="money">', 'data-metric="above_trend_pct" data-format="pct">'):
+        assert header in page, header
+    assert f"RSI({config.RSI2_RSI_PERIOD})" in page and f"under ${config.RSI2_MIN_PRICE:g}" in page
+    assert "autochartist.com" in page and "connorsrsi" in page
 
 
 def test_fund_without_holdings(client):
