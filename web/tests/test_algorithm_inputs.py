@@ -11,7 +11,7 @@ from backend.features.algorithms import config
 from backend.features.algorithms.algorithms.earnings import EpsFact
 from backend.features.algorithms.catalog_service import catalog
 from backend.features.algorithms.input_service import InputService, inputs
-from backend.features.algorithms.price_service import prices
+from backend.features.algorithms.price_service import WEEKLY_SPLIT, prices
 from backend.features.algorithms.service import runs
 from backend.sources import source
 from fakes import copy_config
@@ -35,6 +35,37 @@ def test_earnings_come_in_bulk_then_per_company_for_the_gaps():
     assert all(isinstance(f, EpsFact) for fs in facts.values() for f in fs)   # sources' Facts -> EpsFacts
 
 
+def test_weekly_prices_are_split_adjusted_history():
+    """HISTORY_YEARS of weekly bars, split-only (like filed EPS), from the price service."""
+    class Prices:
+        def __init__(self):
+            self.asked = []
+
+        def bars(self, symbols, days, series):
+            self.asked.append((symbols, days, series))
+            return {s: ["bar"] for s in symbols}
+    fake = Prices()
+    got = InputService(prices=fake, cfg=copy_config(config, HISTORY_YEARS=3)).load("weekly_prices", ["AAPL"], {})
+    assert got == {"AAPL": ["bar"]} and fake.asked == [(["AAPL"], 3 * 366, WEEKLY_SPLIT)]
+
+
+def test_the_per_company_lookup_stops_once_a_twelve_month_eps_is_current(monkeypatch):
+    """GS's figures come one at a time (the fake SEC's stand-in for one concept at a time): its
+    first is a fiscal year 40 days old, a current TTM, so nothing more is asked for. The bulk
+    request gets the history years and the long refresh for old frames."""
+    fake = source(config.EARNINGS_SOURCE)
+    asked, offered = [], []
+    real_bulk, real_company = fake.bulk_facts, fake.company_facts
+    monkeypatch.setattr(fake, "bulk_facts", lambda *a: asked.append(a[4:]) or real_bulk(*a))
+
+    def company(symbols, concepts, max_age, wanted):
+        return real_company(symbols, concepts, max_age, lambda s, f: offered.append(len(f)) or wanted(s, f))
+    monkeypatch.setattr(fake, "company_facts", company)
+    facts = inputs.earnings(["GS"], {})
+    assert len(facts["GS"]) == 1 and offered == [1]
+    assert asked == [(config.HISTORY_YEARS + 1, config.EARNINGS_OLD_FRAME_REFRESH_DAYS * 86400)]
+
+
 def test_earnings_need_a_configured_source():
     with pytest.raises(Unavailable, match="EARNINGS_SOURCE"):
         InputService(cfg=copy_config(config, EARNINGS_SOURCE="nope")).earnings(["AAPL"], {})
@@ -52,7 +83,7 @@ def test_recent_splits_are_applied_to_filed_eps(fake_market, monkeypatch):
     fake.company_calls.clear()
     facts = inputs.earnings(["AAPL", "MSFT"], prices.bars(["AAPL", "MSFT"], 10))
     assert fake.company_calls == [["AAPL"]] and facts["AAPL"][0].value == 1.5   # 6.0 / 4
-    [row] = runs.results(runs.make("pe_ratio", stock="AAPL"))["ranked"]
+    [row] = runs.results(runs.make("pe_ratio", stock="AAPL"))["top"]
     assert row["eps"] == 1.5
 
 

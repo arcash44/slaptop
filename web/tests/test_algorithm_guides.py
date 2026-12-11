@@ -8,11 +8,13 @@ from pathlib import Path
 import pytest
 
 from backend.features.algorithms import config
+from backend.features.algorithms.algorithms import pe_ratio as pe
 from backend.features.algorithms.algorithms.fibonacci import (CONFLUENCE, CONFLUENCE_LABELS, EXCLUDED, RATINGS,
                                                                REASONS, STAGE_LABELS, STAGES)
 
 GUIDES = Path(__file__).resolve().parents[1] / "frontend/features/algorithms/templates/algorithms/guides"
 FIB = [column for column, _, _ in config.COLUMN_GUIDES["fibonacci"]]
+PE = [column for column, _, _ in config.COLUMN_GUIDES["pe_ratio"]]
 
 
 def page(client, url):
@@ -65,8 +67,9 @@ def test_guides_keep_the_fund_and_settings_of_the_results(client):
 
 def test_unknown_guides_are_404(client):
     assert client.get("/algorithms/fibonacci/info/nope").status_code == 404
-    assert client.get("/algorithms/pe_ratio/info").status_code == 404          # no guides
-    assert client.get("/algorithms/pe_ratio/info/rating").status_code == 404
+    assert client.get("/algorithms/pe_ratio/info/nope").status_code == 404
+    assert client.get("/algorithms/trend_template/info").status_code == 404    # no guides
+    assert client.get("/algorithms/trend_template/info/rating").status_code == 404
     assert client.get("/algorithms/nope/info").status_code == 404
     assert client.get("/algorithms/fibonacci/info?ratio=0.1").status_code == 422      # not a choice
 
@@ -81,9 +84,9 @@ def test_results_headers_link_to_their_guides(client):
 
 
 def test_headers_of_algorithms_without_guides_are_plain(client):
-    html = page(client, "/algorithms/pe_ratio?fund=DIA")
-    assert '<th scope="col" data-metric="pe" data-format="num">P/E</th>' in html
-    assert "/pe_ratio/info" not in html
+    html = page(client, "/algorithms/trend_template?fund=DIA")
+    assert '<th scope="col" data-metric="price" data-format="money">Price</th>' in html
+    assert "/trend_template/info" not in html
 
 
 # ---------------------------------------------------------------- each page explains every signal
@@ -129,5 +132,49 @@ def test_signal_guide(client):
 def test_column_guides_show_a_sample_cell_and_its_settings(client, column, expected):
     html = page(client, f"/algorithms/fibonacci/info/{column}")
     assert 'class="sketch"' in html                                        # a picture
+    for text in expected:
+        assert text in html, text
+
+
+# ---------------------------------------------------------------- P/E's guides
+@pytest.mark.parametrize("column", PE)
+def test_every_pe_guide_renders_with_the_shared_frame(client, column):
+    html = page(client, f"/algorithms/pe_ratio/info/{column}?fund=DIA")
+    assert 'href="/algorithms/pe_ratio?fund=DIA"' in html
+    assert all(f'href="/algorithms/pe_ratio/info/{other}?fund=DIA"' in html for other in PE)
+
+
+def test_pe_results_headers_link_to_their_guides(client):
+    html = page(client, "/algorithms/pe_ratio?fund=DIA")
+    for column in PE:
+        if column != "rating" and column != "signal":
+            assert f'href="/algorithms/pe_ratio/info/{column}?fund=DIA"' in html, column
+    assert 'data-ratings-url="/algorithms/pe_ratio/info/rating?fund=DIA"' in html
+
+
+def test_pe_rating_guide(client):
+    html = page(client, "/algorithms/pe_ratio/info/rating")
+    for n, (name, meaning) in pe.RATINGS.items():
+        assert f'id="rating-{n}"' in html and f"{n} · {name}" in html and meaning in html
+    assert 'id="young"' in html and f"never above {config.PE_YOUNG_MAX_RATING} stars" in html
+    assert f"fewer than {config.PE_MIN_HISTORY_WEEKS} weeks" in html
+    assert f"cheapest {config.PE_CHEAP_PCT:g}% of its own last {config.HISTORY_YEARS} years" in html
+    assert "the stock cheapest against its own history (young companies after the rest) first" in html
+
+
+def test_pe_signal_guide_lists_every_reason(client):
+    html = page(client, "/algorithms/pe_ratio/info/signal")
+    assert all(text in html for text in pe.REASONS.values())
+    assert 'id="left-out"' in html and f"under {config.PE_MIN_PLAUSIBLE:g}" in html
+
+
+@pytest.mark.parametrize("column,expected", [
+    ("pe", ["18.4", f"over {config.PE_MAX_MEANINGFUL:g} is rated 1"]),
+    ("pe_range", ["18th percentile", "median 24.1", pe.TEXTS["pe_range"]["young"],
+                  f"{config.PE_QUARTER_REPORT_LAG_DAYS} days after it ends"]),
+    ("growth", ["PEG", f"Down more than {-config.PE_TRAP_DECLINE_PCT:g}%"]),
+])
+def test_pe_column_guides_show_a_sample_and_their_settings(client, column, expected):
+    html = page(client, f"/algorithms/pe_ratio/info/{column}")
     for text in expected:
         assert text in html, text

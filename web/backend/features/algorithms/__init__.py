@@ -28,8 +28,8 @@ Algorithms feature: run signals (Fibonacci, Trend Template, RSI(2), P/E) across 
         templates/algorithms/guides/       the column guides: one info page per results column
             _layout.html, _sketches.html   their shared frame (breadcrumb, tabs, prev/next) and pictures
             index.html, <key>/<column>.html   the list, and each page (config.COLUMN_GUIDES)
-        static/ algorithms.js (shared), <layout>.js (rated.js, screen.js, ranking.js), an
-                algorithm's own cell renderers (fibonacci.js), algorithms.css, icon.svg
+        static/ algorithms.js (shared), <layout>.js (rated.js, screen.js), an algorithm's
+                own cell renderers (fibonacci.js, pe_ratio.js), algorithms.css, icon.svg
 
 Uses the Funds feature's service for funds, labels, stand-ins and holdings.
 """
@@ -48,8 +48,8 @@ feature = Feature(
     api_router=api_router,
     order=config.TILE_ORDER,
     styles=["algorithms.css"],
-    scripts=["algorithms.js", "rated.js", "screen.js", "ranking.js",   # shared helpers, one per layout,
-             "fibonacci.js"],                                         # then each algorithm's own cells
+    scripts=["algorithms.js", "rated.js", "screen.js",     # shared helpers, one per layout,
+             "fibonacci.js", "pe_ratio.js"],                # then each algorithm's own cells
     accent=config.TILE_ACCENT,
     img_sources=[config.LOGO_URL] if config.LOGO_URL else [],   # company logos (page CSP)
     jobs=[runs.precompute],                                     # python -m server.warm

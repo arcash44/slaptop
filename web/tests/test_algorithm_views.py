@@ -91,7 +91,7 @@ def test_guide_contexts(request_):
     with pytest.raises(NotFound, match="No such column guide"):
         views.guide_page(request_, FIB, "nope", None, {})
     with pytest.raises(NotFound, match="no column guides"):
-        views.guide_list(request_, catalog.get("pe_ratio"), None, {})
+        views.guide_list(request_, catalog.get("trend_template"), None, {})
 
 
 # ---------------------------------------------------------------- tabs, buttons, stand-ins

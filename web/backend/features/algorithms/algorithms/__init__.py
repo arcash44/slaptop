@@ -6,31 +6,30 @@ THE ALGORITHM LIBRARY. One file per algorithm; pure logic, no data fetching.
     indicators.py       moving averages, RSI, % change, volume, ... (TA-Lib) shared by all of them
     rated.py            what every rated algorithm shares (RatedResult, report, Report)
     screen.py           what every rule-based screen shares (ScreenResult, report, Report)
-    ranking.py          what every ranking shares (RankResult, report, Report)
     fibonacci.py        bounce off the golden-ratio retracement of the latest big rally
     trend_template.py   Minervini Trend Template: strong, established uptrends
     rsi2_pullback.py    Connors RSI(2): a short dip inside a long-term uptrend
-    pe_ratio.py         P/E ratio (trailing twelve months) of every company, ranked
+    pe_ratio.py         P/E ratio (trailing twelve months), rated against its own history
 
 Every algorithm module provides the same things, so the service, API and page run any
 of them the same way (one route, one run function, one page):
 
     LAYOUT          how its results are shown: "rated" (one list, best rating first),
-                    "screen" (passed / closest to passing) or "ranking" (every company in
-                    order). Picks the result tables
+                    or "screen" (passed / closest to passing). Picks the result tables
                     (frontend templates/algorithms/layouts/<LAYOUT>.html, static/<LAYOUT>.js)
     GROUPS          names of the result lists report() returns, in page order
-    NEEDS           data it takes besides daily prices, e.g. ("earnings",); () for none.
+    NEEDS           data it takes besides daily prices, e.g. ("earnings", "weekly_prices");
+                    () for none.
                     The service loads each one and passes it by name to check_watchlist()
                     (inputs it can load: ../input_service.py)
     TEXTS           every text the page, the results and the column guides show for this
                     algorithm, JSON-ready (string keys, lists). Must include "reasons"
-                    ({key: text} for each reason a company is left out or not ranked);
+                    ({key: text} for each reason a company is left out or gets a NO);
                     anything else is the module's own
     RATED           True if results carry a 1-5 `rating` (None when left out), `rating_label`,
                     `signal` and `price`, which the service saves (../rating_service.py).
-                    Rated algorithms import RATED = True from rated.py; screens and rankings
-                    RATED = False from screen.py / ranking.py
+                    Rated algorithms import RATED = True from rated.py; screens RATED = False
+                    from screen.py
     Settings        dataclass: the knobs check_watchlist() runs with
     Report          dataclass: how results are grouped into those lists
                     (neither has defaults: every value is set in ../config.py)
@@ -39,15 +38,13 @@ of them the same way (one route, one run function, one page):
 
 The bars are clean (the price service cleans them as they're loaded: bars.clean_bars): oldest
 first, one per date, valid prices. A rated algorithm gets LAYOUT, GROUPS, RATED, Report and
-report() from rated.py, a rule-based screen from screen.py, a ranking from ranking.py.
+report() from rated.py, a rule-based screen from screen.py.
 
 Adding an algorithm:
     1. Write algorithms/<name>.py with the pieces above (rated: a RatedResult subclass, REASONS,
        RATINGS, EXCLUDED, TEXTS, Settings, check_watchlist, `report = rated.reporter(EXCLUDED,
-       tiebreak=...)`, see fibonacci.py; a screen: RULES, TEXTS, Settings,
-       check_watchlist, `report = screen.reporter(RULES)`, see rsi2_pullback.py; a ranking:
-       REASONS, TEXTS, Settings, check_watchlist, `report = ranking.reporter(REASONS)`, see
-       pe_ratio.py). Needs new outside data? Add a loader to ../input_service.py (and a source
+       tiebreak=...)`, see fibonacci.py and pe_ratio.py; a screen: RULES, TEXTS, Settings,
+       check_watchlist, `report = screen.reporter(RULES)`, see rsi2_pullback.py). Needs new outside data? Add a loader to ../input_service.py (and a source
        in backend/sources/).
     2. Register it in ALGORITHMS below (adds it to the picker, its page and its API).
     3. Add its settings to ../config.py as <PREFIX>_<FIELD> for each Settings/Report field,

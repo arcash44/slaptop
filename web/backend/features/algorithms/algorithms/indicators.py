@@ -12,6 +12,7 @@ Volume is read only through avg_volume(), which skips today's bar while the sess
 from __future__ import annotations
 
 import math
+from bisect import bisect_right
 from typing import Dict, Optional, Sequence
 
 import numpy as np
@@ -77,6 +78,14 @@ def avg_volume(bars: Sequence[Bar], days: int) -> Optional[float]:
     known = [b.volume for b in bars if b.volume is not None]
     known = known[max(len(known) - days, 0):]
     return sum(known) / len(known) if known else None
+
+
+def percentile(value: float, sorted_values: Sequence[float]) -> Optional[float]:
+    """Where value falls among sorted_values (ascending), 0-100: the share of them at or below
+    it (bisect). None if there are none."""
+    if not sorted_values:
+        return None
+    return bisect_right(sorted_values, value) / len(sorted_values) * 100
 
 
 def percentile_ranks(scores: Dict[str, float]) -> Dict[str, int]:

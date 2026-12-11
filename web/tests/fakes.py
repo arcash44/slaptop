@@ -62,10 +62,11 @@ def stretch(end_days_ago: int, days: int, eps: float) -> Fact:
 
 
 def earnings_facts():
-    """{symbol: [Fact]} covering every way ttm_eps() works and every reason P/E can't be ranked.
-    Built relative to today, like the fake market's prices."""
+    """{symbol: [Fact]} covering every way ttm_eps() works and every reason P/E leaves a stock
+    out. Built relative to today, like the fake market's prices. Only AAPL has filed long enough
+    for a P/E history of its own; the others are rated as young companies."""
     return {
-        "AAPL": [year(40, 6.0), year(405, 5.0)],                                   # annual
+        "AAPL": [year(40, 6.0), year(405, 5.0), year(770, 5.0), year(1135, 4.5)],  # annual
         "MSFT": [year(222, 10.0), stretch(40, 181, 6.0), stretch(405, 181, 5.0)],  # ytd: 11.0
         "NVDA": [stretch(40, 91, 1.0), stretch(131, 91, 1.0), stretch(222, 91, 1.0),
                  year(313, 3.6), stretch(404, 91, 0.9), stretch(495, 91, 0.9),
@@ -90,15 +91,25 @@ class FakeSecEdgar:
         self.bulk_calls = []
         self.company_calls = []
 
-    def bulk_facts(self, symbols, concepts, today, max_age):
+    def bulk_facts(self, symbols, concepts, today, max_age, history_years, old_max_age):
         self.bulk_calls.append(list(symbols))
         facts = earnings_facts()
         return {s: facts[s] for s in symbols if s in facts}
 
-    def company_facts(self, symbols, concepts, max_age):
+    def company_facts(self, symbols, concepts, max_age, wanted):
+        """Like the SEC's: each company's figures, offered to wanted() one at a time (a stand-in for
+        one concept at a time), stopping once it says they're enough."""
         self.company_calls.append(list(symbols))
         facts = {**earnings_facts(), **COMPANY_ONLY}
-        return {s: facts[s] for s in symbols if s in facts}
+        out = {}
+        for s in symbols:
+            if s in facts:
+                out[s] = []
+                for f in facts[s]:
+                    out[s].append(f)
+                    if wanted(s, out[s]):
+                        break
+        return out
 
 
 def site_settings(algo_key: str, cls, **changes):

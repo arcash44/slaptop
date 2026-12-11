@@ -1,0 +1,67 @@
+{% extends "algorithms/guides/_layout.html" %}
+{# The Signal column: YES / NO and the reason under a NO (backend algorithms/pe_ratio.py).
+   Texts (pe_ratio.TEXTS): texts.reasons; texts.excluded are the reasons a stock is left out. #}
+
+{% set no_help = {
+  "new_listing": "Fewer than " ~ cfg.PE_MIN_HISTORY_WEEKS ~ " weeks of P/E history: rated on its P/E alone, at most " ~ cfg.PE_YOUNG_MAX_RATING ~ " stars.",
+  "earnings_falling": "Twelve-month earnings per share fell more than " ~ "%g" | format(-cfg.PE_TRAP_DECLINE_PCT) ~ "% on a year ago: rated 1.",
+  "earnings_tiny": "A P/E over " ~ "%g" | format(cfg.PE_MAX_MEANINGFUL) ~ ": rated 1.",
+  "growth_unknown": "No twelve-month earnings from a year ago (or they were a loss), so there's no telling if it's a value trap.",
+  "earnings_shrinking": "Earnings are lower than a year ago, though not by enough to rate it 1.",
+  "not_cheap_for_itself": "Today's P/E is above the " ~ "%g" | format(cfg.PE_CHEAP_PCT) ~ "th percentile of its own range.",
+} %}
+{% set left_out_help = {
+  "no_price": "No daily close in the last " ~ cfg.PE_LOOKBACK_DAYS ~ " days.",
+  "no_earnings": "No usable earnings per share in its SEC filings: e.g. a foreign filer, a company that reports per share class, or one using its own tags.",
+  "stale_earnings": "Its latest filed period ended more than " ~ cfg.EARNINGS_MAX_AGE_DAYS ~ " days ago (a late filer).",
+  "losing_money": "Twelve-month earnings at or below zero: a P/E isn't meaningful.",
+  "suspect_earnings": "A P/E under " ~ "%g" | format(cfg.PE_MIN_PLAUSIBLE) ~ ", or earnings more than " ~ "%g" | format(cfg.PE_MAX_TTM_JUMP) ~ " times (or under a " ~ "%g" | format(cfg.PE_MAX_TTM_JUMP) ~ "th of) a year earlier: most likely figures per a different share class, or a tagging error.",
+} %}
+
+{% block guide %}
+<section class="guide__cards" aria-label="YES and NO">
+  <section class="card guide__card" id="yes">
+    <div class="guide__sample"><span><span class="algo-badge algo-badge--yes">YES</span></span></div>
+    <div class="guide__body">
+      <p class="guide__meaning">Cheap for itself, with earnings not shrinking.</p>
+      <ul class="guide__points">
+        <li>Today's P/E is in the cheapest {{ "%g" | format(cfg.PE_CHEAP_PCT) }}% of its own
+          <a href="{{ guide_url('pe_range') }}">last {{ cfg.HISTORY_YEARS }} years</a>.</li>
+        <li><a href="{{ guide_url('growth') }}">Earnings per share</a> are known and no lower than a year ago.</li>
+      </ul>
+      <p class="guide__plain">A YES is always rated 4 or 5 stars.</p>
+    </div>
+  </section>
+  <section class="card guide__card" id="no">
+    <div class="guide__sample">
+      <span><span class="algo-badge">NO</span></span>
+      <span class="algo-sub muted">{{ texts.reasons.not_cheap_for_itself }}</span>
+    </div>
+    <div class="guide__body">
+      <p class="guide__meaning">Rated, but not a YES. The main reason shows under the badge.</p>
+    </div>
+  </section>
+</section>
+
+<section class="card">
+  <h2 class="guide__heading">Every reason for a NO</h2>
+  <dl class="guide__list">
+    {% for code, help in no_help.items() %}
+    <dt>{{ texts.reasons[code] }}</dt>
+    <dd>{{ help }}</dd>
+    {% endfor %}
+  </dl>
+</section>
+
+<section class="card" id="left-out">
+  <h2 class="guide__heading">Stocks that aren't listed at all</h2>
+  <p class="guide__text">These have no P/E that can be trusted, so they never get a row, a signal or a rating. The
+    summary line above the results counts them (hover it for the numbers).</p>
+  <dl class="guide__list">
+    {% for code in texts.excluded %}
+    <dt>{{ texts.reasons[code] }}</dt>
+    <dd>{{ left_out_help[code] }}</dd>
+    {% endfor %}
+  </dl>
+</section>
+{% endblock %}

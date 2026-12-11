@@ -1,7 +1,6 @@
 """
 Running an algorithm (service.py: Run and RunService) and the JSON API over it.
 """
-import statistics
 import threading
 
 import pytest
@@ -79,11 +78,12 @@ def test_run_on_one_stock(client, key):
 
 
 def test_one_stock_answers_match_the_fund_run(client):
-    """AAPL alone gets the same P/E as AAPL inside SPY (only the weight differs)."""
-    alone = client.get("/api/v1/algorithms/pe_ratio?stock=AAPL").json()["ranked"][0]
-    in_spy = next(r for r in client.get("/api/v1/algorithms/pe_ratio?fund=SPY").json()["ranked"]
+    """AAPL alone gets the same P/E and rating as AAPL inside SPY (only the weight differs)."""
+    [alone] = client.get("/api/v1/algorithms/pe_ratio?stock=AAPL").json()["top"]
+    in_spy = next(r for r in client.get("/api/v1/algorithms/pe_ratio?fund=SPY").json()["top"]
                   if r["symbol"] == "AAPL")
-    assert alone["value"] == in_spy["value"] and alone["rank"] == 1 and in_spy["weight"]
+    assert {k: v for k, v in alone.items() if k != "weight"} == {k: v for k, v in in_spy.items() if k != "weight"}
+    assert alone["weight"] is None and in_spy["weight"]
 
 
 def test_one_stock_that_doesnt_fit_is_left_out_like_in_a_fund(client):
@@ -159,29 +159,32 @@ def test_screen_settings_follow_config():
     assert all("oversold" not in r["failed"] for r in data["passed"] + data["closest"])
 
 
-def test_pe_ratio_ranks_every_company(client):
+def test_pe_ratio_rates_each_stock_against_its_own_history(client):
     data = client.get("/api/v1/algorithms/pe_ratio?fund=SPY").json()
-    c, ranked, unranked = data["counts"], data["ranked"], data["unranked"]
-    assert c["checked"] == c["ranked"] + c["unranked"] == len(ranked) + len(unranked)   # every company
-    pes = [r["value"] for r in ranked]
-    assert pes == sorted(pes) and [r["rank"] for r in ranked] == list(range(1, len(ranked) + 1))
-    by = {r["symbol"]: r for r in ranked + unranked}
-    aapl = by["AAPL"]                                                    # price / filed 12-month EPS
-    assert aapl["eps"] == 6.0 and aapl["value"] == round(aapl["price"] / 6.0, 2)
+    c, top = data["counts"], data["top"]
+    by = {r["symbol"]: r for r in top}
+    assert c["checked"] == c["measured"] + c["left_out"] and c["measured"] == len(top)    # all shown
+    assert {"no_price": 0, "no_earnings": 2, "stale_earnings": 1, "losing_money": 1,
+            "suspect_earnings": 0}.items() <= c.items()                  # BRK.B, IPO; XOM; TSLA
+    assert not {"TSLA", "XOM", "BRK.B", "IPO"} & set(by)                  # left out: never listed
+    aapl = by["AAPL"]                                                     # price / filed 12-month EPS
+    assert aapl["eps"] == 6.0 and aapl["pe"] == round(aapl["price"] / 6.0, 2)
+    assert not aapl["young"] and aapl["pe_pct"] is not None and aapl["growth_pct"] == 20.0
     assert by["MSFT"]["eps"] == 11.0 and by["MSFT"]["method"] == "ytd"
     assert by["NVDA"]["eps"] == 3.9 and by["NVDA"]["method"] == "quarters"
-    assert by["GS"]["value"] is not None                                 # found by the per-company lookup
-    assert {s: by[s]["reasons"] for s in ("TSLA", "XOM", "BRK.B", "IPO")} == {
-        "TSLA": ["losing_money"], "XOM": ["stale_earnings"], "BRK.B": ["no_earnings"], "IPO": ["no_earnings"]}
-    assert all(r["name"] for r in ranked + unranked)
-    assert c["median"] == round(statistics.median(pes), 2)
+    assert by["GS"]["young"] and by["GS"]["reasons"] == ["new_listing"]  # found by the per-company lookup
+    assert all(r["rating"] <= config.PE_YOUNG_MAX_RATING for r in top if r["young"])
+    keys = [(-r["rating"], r["pe_pct"] is None, r["pe_pct"] or 0, r["symbol"]) for r in top]
+    assert keys == sorted(keys)                                           # best rating, cheapest for itself
+    assert all(r["name"] for r in top)
 
 
 def test_pe_settings_follow_config():
-    tuned = RunService(catalog=CatalogService(cfg=copy_config(config, EARNINGS_MAX_AGE_DAYS=1000, PE_LIMIT=3)))
+    tuned = RunService(catalog=CatalogService(cfg=copy_config(
+        config, EARNINGS_MAX_AGE_DAYS=1000, PE_ALWAYS_SHOW_RATING=5, PE_MAX_SHOWN=3)))
     data = tuned.results(runs.make("pe_ratio", "SPY"))                  # nothing counts as stale
-    assert data["settings"]["earnings_max_age_days"] == 1000 and data["settings"]["limit"] == 3
-    assert len(data["ranked"]) == 3 and data["counts"]["stale_earnings"] == 0
+    assert data["settings"]["earnings_max_age_days"] == 1000 and data["settings"]["max_shown"] == 3
+    assert len(data["top"]) == 3 and data["counts"]["stale_earnings"] == 0
 
 
 def test_pe_without_an_sec_identity_explains_how_to_fix_it(client, monkeypatch):

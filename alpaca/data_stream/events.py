@@ -50,12 +50,15 @@ def get_corporate_actions(symbols: Optional[Symbols], start: TimeLike = "5y", en
     symbols=None: every company's (splits are rare: a few hundred a year market-wide).
     types: optional filter, e.g. ["cash_dividend", "forward_split", "reverse_split", "spin_off",
            "cash_merger", "stock_merger", "name_change"]
+    Every action in the range, oldest first, whatever the count (1 API call per 1,000): the
+    client's default would stop at the first 1,000, which market-wide is years before today.
     """
     req = CorporateActionsRequest(
         symbols=as_list(symbols) if symbols else None,
         start=to_utc(start).astimezone(ET).date(),
         end=to_utc(end).astimezone(ET).date() if end else None,
         types=list(types) if types else None,
+        limit=None,
     )
     data = corporate_actions_client().get_corporate_actions(req).data
     out = {}

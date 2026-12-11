@@ -48,9 +48,9 @@ def test_registry_and_api_list(client):
     assert data["default"] == config.DEFAULT_ALGORITHM in ALGORITHMS
     assert [a["key"] for a in data["algorithms"]] == list(ALGORITHMS)
     assert list(ALGORITHMS)[0] == config.DEFAULT_ALGORITHM == "pe_ratio"          # P/E is the first choice
-    assert [a["layout"] for a in data["algorithms"]] == ["ranking", "rated", "screen", "screen"]
+    assert [a["layout"] for a in data["algorithms"]] == ["rated", "rated", "screen", "screen"]
     assert data["algorithms"][1]["params"] == ["ratio"]
-    assert [a["needs"] for a in data["algorithms"]] == [["earnings"], [], [], []]
+    assert [a["needs"] for a in data["algorithms"]] == [["earnings", "weekly_prices"], [], [], []]
 
 
 def test_get_raises_for_an_unknown_algorithm():

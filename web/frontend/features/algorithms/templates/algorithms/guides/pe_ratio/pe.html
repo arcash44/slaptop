@@ -1,0 +1,42 @@
+{% extends "algorithms/guides/_layout.html" %}
+{# The P/E column: pe = today's close / trailing-twelve-month EPS (backend algorithms/pe_ratio.py,
+   earnings.ttm_eps). #}
+
+{% block guide %}
+<section class="card">
+  <h2 class="guide__heading">What the cell shows</h2>
+  <div class="guide__card">
+    <div class="guide__sample guide__cell"><span>18.4</span></div>
+    <div class="guide__body">
+      <p class="guide__text"><strong>Price ÷ earnings per share.</strong> The latest daily close divided by the
+        company's diluted earnings per share over its last twelve reported months: what you pay for each
+        dollar it earned. 18.4 = $18.40 per $1 of yearly earnings.</p>
+      <p class="guide__text">The earnings come from the company's own 10-K and 10-Q filings at the SEC, put in
+        today's shares when the stock has split, so a split never throws the ratio off.</p>
+    </div>
+  </div>
+</section>
+
+<section class="card">
+  <h2 class="guide__heading">How the twelve months are worked out</h2>
+  <dl class="guide__list">
+    <dt>A fiscal year just ended</dt>
+    <dd>Its 10-K figure, as filed.</dd>
+    <dt>Partway through a year</dt>
+    <dd>Last fiscal year + this year so far − the same part of last year: how analysts build it from a 10-Q.</dd>
+    <dt>Otherwise</dt>
+    <dd>The last four quarters added up (a quarter only reported inside the year, usually the fourth, is
+      the year minus the other three).</dd>
+  </dl>
+  <p class="guide__plain">The Earnings through column shows the last day those twelve months cover.</p>
+</section>
+
+<section class="card">
+  <h2 class="guide__heading">Why it isn't compared across stocks</h2>
+  <p class="guide__text">A P/E of 15 is expensive for a bank and cheap for a software company. Lining up a whole
+    fund by P/E mostly sorts it by sector. The rating uses
+    <a href="{{ guide_url('pe_range') }}">where today's P/E falls in the stock's own range</a> instead.
+    A P/E over {{ "%g" | format(cfg.PE_MAX_MEANINGFUL) }} is rated 1: earnings that small make the ratio jump about
+    on tiny changes.</p>
+</section>
+{% endblock %}

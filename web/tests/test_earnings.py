@@ -1,7 +1,8 @@
 """Trailing-twelve-month EPS from filed figures (algorithms/earnings.py), with made-up filings."""
 from datetime import date, timedelta
 
-from backend.features.algorithms.algorithms.earnings import EpsFact, quarters, ttm_eps
+from backend.features.algorithms.algorithms.earnings import (
+    EpsFact, Split, TtmEps, adjust_for_splits, quarters, ttm_eps, ttm_history)
 
 
 def f(start: str, end: str, eps: float) -> EpsFact:
@@ -117,3 +118,61 @@ def test_is_current_uses_the_price_date():
     t = ttm_eps([FY25])
     assert is_current(t, date(2026, 3, 1), 200) and not is_current(t, date(2026, 12, 1), 200)
     assert not is_current(None, date(2026, 3, 1), 200)
+
+
+# ---------------------------------------------------------------- ttm_history
+def filed(fact: EpsFact, day: str) -> EpsFact:
+    return EpsFact(fact.start, fact.end, fact.value, date.fromisoformat(day))
+
+
+def history(facts):
+    return ttm_history(facts, quarter_lag_days=45, annual_lag_days=90)
+
+
+def test_history_counts_a_ttm_from_its_filing_date():
+    """A quarter that ended March 31 and was filed May 5 isn't public on April 20."""
+    facts = [filed(Q1_25, "2025-05-01"), filed(FY25, "2026-02-10"), filed(Q1_26, "2026-05-05")]
+    assert history(facts) == [
+        (date(2026, 2, 10), TtmEps(10.0, date(2025, 12, 31), "annual")),
+        (date(2026, 5, 5), TtmEps(11.0, date(2026, 3, 31), "ytd")),          # 10 + 3 - 2
+    ]
+
+
+def test_without_a_filing_date_the_secs_deadline_is_used():
+    """A fiscal year counts from its end + 90 days (the 10-K deadline: December 31 -> March 31,
+    not February 14); a quarter's TTM from its end + 45 (the 10-Q deadline)."""
+    assert [day for day, _ in history([Q1_25, FY25, Q1_26])] == [date(2026, 3, 31), date(2026, 5, 15)]
+
+
+def test_a_later_filing_repeating_the_period_doesnt_make_it_late():
+    """The SEC keeps each period's latest filing: next year's 10-Q repeats this quarter as its
+    comparison figure. The deadline (end + 45 days) still says when it was public."""
+    facts = [filed(FY25, "2027-02-10"), filed(Q1_25, "2026-05-01"), filed(Q1_26, "2027-05-04")]
+    assert [day for day, _ in history(facts)] == [date(2026, 3, 31), date(2026, 5, 15)]
+    with_first = facts + [filed(f("2026-01-01", "2026-03-31", 3.0), "2026-04-28")]   # the first 10-Q
+    assert history(with_first)[-1][0] == date(2026, 4, 28)
+
+
+def test_history_is_one_ttm_per_period_end_sorted_by_public_day():
+    facts = [FY24, FY25, Q1_25, Q2_25, Q3_25, Q1_26, Q2_26, Q3_26]
+    got = history(facts)
+    assert [ttm.period_end for _, ttm in got] == [date(2024, 12, 31), date(2025, 12, 31), date(2026, 3, 31),
+                                                  date(2026, 6, 30), date(2026, 9, 30)]
+    assert [ttm.method for _, ttm in got] == ["annual", "annual", "ytd", "quarters", "quarters"]
+    assert got[-1][1] == ttm_eps(facts)                                    # the latest is today's TTM
+    assert [day for day, _ in got] == sorted(day for day, _ in got)
+
+
+def test_a_split_between_two_periods_is_already_in_todays_shares():
+    """The service adjusts the facts first (adjust_for_splits), so every TTM in the history is in
+    today's shares: a 2-for-1 split between two 10-Ks halves the older year only."""
+    facts = adjust_for_splits([filed(FY24, "2025-02-01"), filed(FY25, "2026-02-01")],
+                              [Split(date(2025, 6, 2), 2.0)])
+    assert [ttm.value for _, ttm in history(facts)] == [4.0, 10.0]
+
+
+def test_a_missing_quarter_leaves_no_ttm_for_the_periods_it_breaks():
+    q4_25 = f("2025-10-01", "2025-12-31", 3.0)
+    got = history([Q1_25, Q2_25, Q3_25, q4_25, Q2_26])                    # 2026 Q1 never filed
+    assert got == [(date(2026, 2, 14), TtmEps(10.0, date(2025, 12, 31), "quarters"))]
+    assert history([]) == []

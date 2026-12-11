@@ -1,0 +1,52 @@
+{% extends "algorithms/guides/_layout.html" %}
+{# The vs own 5y column: pe_pct and pe_median (backend algorithms/pe_ratio.py: pe_history,
+   indicators.percentile), drawn by static/pe_ratio.js; words: texts.pe_range. #}
+
+{% block guide %}
+<section class="card">
+  <h2 class="guide__heading">What the cell shows</h2>
+  <div class="guide__card">
+    <div class="guide__sample guide__cell">
+      <span>18{{ texts.pe_range.ordinals.other }} {{ texts.pe_range.percentile }}</span>
+      <span class="algo-sub muted">{{ texts.pe_range.median }} 24.1</span>
+    </div>
+    <div class="guide__body">
+      <p class="guide__text"><strong>Top: where today's P/E falls in its own history.</strong> Every week of the
+        last {{ cfg.HISTORY_YEARS }} years gets a P/E: that week's close ÷ the twelve-month earnings that were
+        public then. The 18th percentile means 18% of those weeks had a P/E at or below today's: the stock
+        has rarely been cheaper for itself.</p>
+      <p class="guide__text"><strong>Bottom: the median of those weekly P/Es</strong>, its typical price for a
+        dollar of earnings.</p>
+    </div>
+  </div>
+  <div class="guide__card">
+    <div class="guide__sample guide__cell"><span class="muted">{{ texts.pe_range.young }}</span></div>
+    <div class="guide__body">
+      <p class="guide__text">Fewer than {{ cfg.PE_MIN_HISTORY_WEEKS }} weekly P/Es: too little history for a range.
+        <a href="{{ guide_url('rating') }}#young">How young companies are rated</a>.</p>
+    </div>
+  </div>
+</section>
+
+<section class="card">
+  <h2 class="guide__heading">How to read it</h2>
+  <dl class="guide__list">
+    <dt>0 to {{ "%g" | format(cfg.PE_CHEAP_PCT) }}</dt>
+    <dd>Cheap for itself: a YES if earnings aren't shrinking.</dd>
+    <dt>Up to {{ "%g" | format(cfg.PE_FAIR_PCT) }}</dt>
+    <dd>At or below its usual P/E (3 stars).</dd>
+    <dt>Up to {{ "%g" | format(cfg.PE_DEAR_PCT) }}</dt>
+    <dd>Above its usual P/E (2 stars).</dd>
+    <dt>Above {{ "%g" | format(cfg.PE_DEAR_PCT) }}</dt>
+    <dd>Near the dearest it has been (1 star).</dd>
+  </dl>
+</section>
+
+<section class="card">
+  <h2 class="guide__heading">No hindsight</h2>
+  <p class="guide__text">Each past week uses only earnings that had been made public by then: from the latest
+    day the SEC allows (a quarter's {{ cfg.PE_QUARTER_REPORT_LAG_DAYS }} days after it ends, a fiscal year's
+    {{ cfg.PE_ANNUAL_REPORT_LAG_DAYS }}), or from their filing date if that came sooner. The prices are adjusted for splits
+    only, like the earnings: adjusting for dividends too would make every older P/E look cheaper than it was.</p>
+</section>
+{% endblock %}

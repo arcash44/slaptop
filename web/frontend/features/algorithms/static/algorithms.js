@@ -1,5 +1,5 @@
 // Shared by every algorithm page. Each result layout has its own script, <layout>.js
-// (rated.js, screen.js, ranking.js), which gives start() what only it knows:
+// (rated.js, screen.js), which gives start() what only it knows:
 //   slaptop.algos.start(layout, {
 //     groups: { top: row },                  // each result list and its row builder, row(r, section, data)
 //     summary: (data) => ["...", "..."],     // the summary line's parts, joined with " · "
@@ -74,7 +74,7 @@ window.slaptop.algos = (function () {
   const companies = (n) => `${n.toLocaleString()} ${n === 1 ? "company" : "companies"}`;
 
   // ---------------------------------------------------------------- the results
-  // Why companies were left out or not ranked, with how many: [{text, count}], in the
+  // Why companies were left out or didn't pass, with how many: [{text, count}], in the
   // algorithm's own order (TEXTS.reasons).
   function reasonCounts(data) {
     return Object.entries(data.texts.reasons)

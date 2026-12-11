@@ -52,6 +52,14 @@ def test_a_scan_saves_each_rated_stock(ratings_db):
             assert row.price == shown[row.symbol]["price"]
 
 
+def test_a_pe_scan_saves_every_rated_stock_young_ones_too(ratings_db):
+    data = RunService().results(Run.of(catalog.get("pe_ratio"), targets.find("SPY"), {}))
+    rows = {row.symbol: row for row in stored("pe_ratio")}
+    assert set(rows) == {r["symbol"] for r in data["top"]} and len(rows) == data["counts"]["measured"]
+    assert rows["GS"].rating == next(r["rating"] for r in data["top"] if r["symbol"] == "GS")   # young
+    assert "TSLA" not in rows and rows["AAPL"].params == ""                  # left out: not saved
+
+
 def test_a_rescan_the_same_day_replaces_the_rating(ratings_db):
     first = fib.FibResult("AAPL", eligible=True, signal="NO", rating=2, price=10.0)
     later = fib.FibResult("AAPL", eligible=True, signal="YES", rating=4, price=11.0)

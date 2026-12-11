@@ -311,9 +311,10 @@ class FakeCorporateActionsClient:
         self.market_splits = []
 
     def get_corporate_actions(self, req):
+        """Like Alpaca's: at most req.limit actions, oldest first (None = every one)."""
         if not req.symbols:
             rows = [Obj(id=f"m{i}", symbol=sym, old_rate=old, new_rate=new, ex_date=ex)
-                    for i, (sym, old, new, ex) in enumerate(self.market_splits)]
+                    for i, (sym, old, new, ex) in enumerate(self.market_splits)][:req.limit]
             return Obj(data={"forward_splits": [r for r in rows if r.new_rate >= r.old_rate],
                              "reverse_splits": [r for r in rows if r.new_rate < r.old_rate]})
         sym = req.symbols[0]

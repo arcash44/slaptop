@@ -54,6 +54,9 @@ Switching to an AWS service is a setting, not a code change:
    don't linger. The same rule removes price files of the older layout
    (`<prefix>/algorithms/prices/<SYMBOL>.json`, without volume), which are never read again; or
    delete them once: `aws s3 rm s3://<bucket>/<prefix>/algorithms/prices/ --recursive --exclude "*/*"`.
+   SEC earnings are merged into one EPS index a day (`<prefix>/sec/eps-index/<day>.json`, logged
+   with its size when built): expire `<prefix>/sec/eps-index/` after ~7 days too. Per-company
+   files of the older layout (`<prefix>/sec/companies/v2/`) are never read again; delete them once.
 5. **Custom domain** via Route 53 + App Runner's custom domain setting.
 6. **Rate limits** (shared call budgets, `web/backend/core/budget.py`):
    - Set `CACHE_URL=redis://<elasticache>:6379/0` on **both** the web service and the precompute

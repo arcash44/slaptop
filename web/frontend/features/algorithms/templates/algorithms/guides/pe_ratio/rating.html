@@ -1,0 +1,57 @@
+{% extends "algorithms/guides/_layout.html" %}
+{# The Rating column: P/E's 1-5 stars (rules: backend algorithms/pe_ratio.py, top of the file).
+   Names and one-line meanings: texts.ratings (pe_ratio.RATINGS); numbers: cfg.PE_*.
+   The cards and the ranking section are shared (_rating.html); this page gives the details. #}
+{% import "algorithms/guides/_rating.html" as rating with context %}
+
+{% set cheap, fair, dear = "%g" | format(cfg.PE_CHEAP_PCT), "%g" | format(cfg.PE_FAIR_PCT), "%g" | format(cfg.PE_DEAR_PCT) %}
+{% set trap, tiny = "%g" | format(-cfg.PE_TRAP_DECLINE_PCT), "%g" | format(cfg.PE_MAX_MEANINGFUL) %}
+{% set details = {
+  5: {"points": [
+        "Today's P/E is in the cheapest " ~ cheap ~ "% of its own last " ~ cfg.HISTORY_YEARS ~ " years.",
+        "Twelve-month earnings per share are up at least " ~ "%g" | format(cfg.PE_STRONG_GROWTH_PCT) ~ "% on a year ago.",
+        "P/E ÷ that growth (the PEG) is at most " ~ "%g" | format(cfg.PE_STRONG_MAX_PEG) ~ ", and the P/E itself at most " ~ "%g" | format(cfg.PE_STRONG_MAX_PE) ~ "."],
+      "plain": "Cheap for itself while earnings are growing fast: the price hasn't caught up with the business."},
+  4: {"points": [
+        "Today's P/E is in the cheapest " ~ cheap ~ "% of its own last " ~ cfg.HISTORY_YEARS ~ " years: a YES.",
+        "Earnings per share are no lower than a year ago."],
+      "plain": "Cheap for itself, and not because earnings are falling. It misses a 5 on growth, the PEG or a high P/E."},
+  3: {"points": [
+        "Today's P/E is at or below its own median (the " ~ fair ~ "th percentile);",
+        "or, for a young company, a P/E of at most " ~ "%g" | format(cfg.PE_YOUNG_CHEAP_PE) ~ " with earnings not shrinking."],
+      "plain": "Fairly priced for itself. A cheap stock whose growth isn't known, or whose earnings dipped (but not past the value-trap line), lands here too."},
+  2: {"points": [
+        "Today's P/E is at or below the " ~ dear ~ "th percentile of its own range;",
+        "or, for a young company, a P/E of at most " ~ "%g" | format(cfg.PE_YOUNG_FAIR_PE) ~ "."],
+      "plain": "Somewhat above what it usually costs."},
+  1: {"points": [
+        "Earnings per share fell more than " ~ trap ~ "% in a year (a likely value trap: cheap for a reason);",
+        "or the P/E is over " ~ tiny ~ " (earnings too small for it to mean much);",
+        "or today's P/E is above the " ~ dear ~ "th percentile of its own range (young: over " ~ "%g" | format(cfg.PE_YOUNG_FAIR_PE) ~ ")."],
+      "plain": "Dear for itself, or a P/E that can't be trusted. The first two rules beat every other: a stock that fails them is a 1 however cheap it looks."},
+} %}
+
+{% block guide %}
+<p class="guide__intro">
+  A P/E on its own sorts companies mostly by sector. So the stars compare each stock with
+  <strong>its own history</strong>: today's P/E against every weekly P/E of its last {{ cfg.HISTORY_YEARS }} years
+  (the <a href="{{ guide_url('pe_range') }}">vs own 5y</a> column), with a guard against stocks that are cheap
+  because their earnings are collapsing (the <a href="{{ guide_url('growth') }}">EPS growth</a> column).
+</p>
+<p class="guide__intro">
+  Each stock is judged on its own numbers, never against the other stocks in a scan: any number of
+  stocks can get any rating, and a 4 means the same thing on every fund and every day.
+</p>
+
+{{ rating.cards(details) }}
+
+<section class="card" id="young">
+  <h2 class="guide__heading">Young companies: never above {{ cfg.PE_YOUNG_MAX_RATING }} stars</h2>
+  <p class="guide__text">A recent listing or spin-off with fewer than {{ cfg.PE_MIN_HISTORY_WEEKS }} weeks of P/E
+    history has no range of its own to compare with. It's rated on its P/E alone, and never above
+    {{ cfg.PE_YOUNG_MAX_RATING }} stars, so it's never a YES: it may well be cheap, but there's no history to say it's
+    cheap <em>for itself</em>. Its vs own 5y cell says “{{ texts.pe_range.young }}”.</p>
+</section>
+
+{{ rating.ranking("the stock cheapest against its own history (young companies after the rest)") }}
+{% endblock %}

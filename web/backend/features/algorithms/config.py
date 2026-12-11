@@ -53,7 +53,8 @@ PRECOMPUTE_FUNDS = None           # the scheduled precompute (`python -m server.
                                   # algorithm and setting choice on these funds; None = every
                                   # SCAN_FUNDS button
 RATINGS_KEEP_DAYS = 400           # saved 1-5 ratings (algorithm_ratings) older than this are
-                                  # deleted: about 1,600 stocks x 4 ratios a day add up
+                                  # deleted: up to ~1,600 stocks x (4 Fibonacci ratios + P/E)
+                                  # a day add up (~8,000 rows a day, ~3.2M rows kept)
 
 
 # ---------------------------------------------------------------- how settings are named
@@ -148,16 +149,34 @@ RSI2_EXIT_SMA = 5                 # not bounced yet: price still below this movi
 
 
 # ---------------------------------------------------------------- P/E ratio
-# Price / trailing-twelve-month EPS, every company ranked: algorithms/pe_ratio.py.
-PE_LOOKBACK_DAYS = 10             # only today's price is needed (10 days covers holidays)
-PE_CHART_RANGE = "1y"
-PE_LIMIT = None                   # ranked list: the first N companies (None = every company)
-# How old "latest earnings" may be: EARNINGS_MAX_AGE_DAYS below (or set PE_EARNINGS_MAX_AGE_DAYS).
+# Price / trailing-twelve-month EPS, rated against the stock's own last HISTORY_YEARS of P/Es
+# (rules: algorithms/pe_ratio.py, top of the file). How old "latest earnings" may be:
+# EARNINGS_MAX_AGE_DAYS below (or set PE_EARNINGS_MAX_AGE_DAYS).
+PE_LOOKBACK_DAYS = 10             # daily closes for today's P/E (10 days covers holidays)
+PE_CHART_RANGE = "5y"             # company links open the chart on the history the rating uses
+PE_MIN_HISTORY_WEEKS = 104        # fewer weekly P/Es = a young company: rated on P/E alone, capped
+PE_QUARTER_REPORT_LAG_DAYS = 45   # a quarter's earnings count from period end + this (10-Q deadline) ...
+PE_ANNUAL_REPORT_LAG_DAYS = 90    # ... a fiscal year's from period end + this (10-K deadline),
+                                  # or from its filing date, if known and sooner
+PE_CHEAP_PCT = 25.0               # YES: P/E at or below this percentile of its own history ...
+PE_FAIR_PCT = 50.0                # 3 stars: at or below its own median
+PE_DEAR_PCT = 75.0                # 2 stars: at or below this; above = 1
+PE_STRONG_GROWTH_PCT = 10.0       # 5 stars: twelve-month EPS up at least this % ...
+PE_STRONG_MAX_PEG = 1.0           # ... P/E / growth at most this ...
+PE_STRONG_MAX_PE = 25.0           # ... and a P/E at most this
+PE_TRAP_DECLINE_PCT = -25.0       # EPS down more than this: 1 star (a likely value trap)
+PE_MAX_MEANINGFUL = 100.0         # P/E above this: 1 star (earnings too small to mean much)
+PE_MIN_PLAUSIBLE = 1.0            # P/E below this: suspect_earnings (left out)
+PE_MAX_TTM_JUMP = 10.0            # TTM over this many times the year before (or under 1/this): suspect
+PE_YOUNG_MAX_RATING = 3           # young companies: never rated above this (never a YES)
+PE_YOUNG_CHEAP_PE = 15.0          # young: 3 stars at or below this P/E (and earnings not shrinking)
+PE_YOUNG_FAIR_PE = 25.0           # young: 2 stars at or below this
 
 
 # ---------------------------------------------------------------- data besides prices (NEEDS)
 # Earnings per share, from companies' 10-K/10-Q filings at the SEC. Needs SEC_USER_AGENT set
 # (see .env.example). Stock splits (from Alpaca) put the filed EPS in today's shares.
+HISTORY_YEARS = 5                 # years of weekly prices (split-adjusted) loaded for histories
 EARNINGS_SOURCE = "sec_edgar"     # a name in backend/sources/SOURCES (sources/sec_edgar.py)
 EARNINGS_CONCEPTS = (             # SEC XBRL tags, in order of preference for each period
     "EarningsPerShareDiluted",            # the standard for P/E
@@ -165,11 +184,12 @@ EARNINGS_CONCEPTS = (             # SEC XBRL tags, in order of preference for ea
     "EarningsPerShareBasic",
 )
 EARNINGS_REFRESH_HOURS = 24       # re-download SEC data after this long (filings come quarterly)
+EARNINGS_OLD_FRAME_REFRESH_DAYS = 30   # SEC frames for periods that ended 2+ years ago
 EARNINGS_MAX_AGE_DAYS = 200       # twelve-month EPS whose latest period ended longer ago than
                                   # this before the price date is out of date (10-Qs are due
                                   # 40-45 days after a quarter)
-SPLITS_LOOKBACK_DAYS = 4 * 365    # splits this recent are applied to filed EPS (covers every
-                                  # filing the twelve months can come from)
+SPLITS_LOOKBACK_DAYS = 7 * 365    # splits this recent are applied to filed EPS (covers every
+                                  # filing a HISTORY_YEARS history can come from)
 SPLITS_REFRESH_HOURS = 6          # re-check Alpaca for new splits after this long
 
 
@@ -188,6 +208,13 @@ COLUMN_GUIDES = {
         ("stage", "Stage", "Where the price is against the zone: bouncing, at the level, and so on."),
         ("support", "Support", "Other reasons the price might hold at the level."),
         ("signal", "Signal", "YES or NO, and every reason a stock gets a NO."),
+    ],
+    "pe_ratio": [
+        ("rating", "Rating", "How cheap the stock is for itself, from 1 to 5 stars."),
+        ("pe", "P/E", "Today's price over the last twelve months' earnings per share."),
+        ("pe_range", "vs own 5y", "Where today's P/E falls among the stock's own last five years."),
+        ("growth", "EPS growth", "Twelve-month earnings now against a year ago, and the PEG."),
+        ("signal", "Signal", "YES or NO, and every reason a stock gets a NO or is left out."),
     ],
 }
 
@@ -220,6 +247,10 @@ METHOD_SOURCES = {
          "https://www.sec.gov/os/accessing-edgar-data"),
         ("Trailing twelve months = last fiscal year + this year-to-date - last year's same "
          "year-to-date (or the last four quarters)", ""),
+        ("P/E relative: today's P/E against the company's own five-year range, AAII",
+         "https://www.aaii.com/stockideas/article/87473-pe-relative-screening-approach"),
+        ("Value traps: cheap stocks whose earnings keep falling, Stockopedia",
+         "https://www.stockopedia.com/academy/articles/value-traps-how-to-avoid-bargain-stocks-that-might-never-recover"),
     ],
 }
 
