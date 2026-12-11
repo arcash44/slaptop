@@ -47,7 +47,7 @@
   display: flex; flex-direction: column; align-items: center; gap: var(--space-4);
   padding: var(--space-12) 0; color: var(--algo-muted);
 }
-.algos__loading[hidden], [data-algo-output][hidden], .algos__group[hidden] { display: none; }
+.algos__loading[hidden], [data-algo-output][hidden], .algos__top[hidden] { display: none; }
 .spinner {
   width: var(--spinner-size); height: var(--spinner-size); border-radius: 50%;
   border: var(--spinner-width) solid var(--color-surface-2); border-top-color: var(--algo-spinner);
@@ -60,8 +60,7 @@
 /* ==== 3. Results tables (shared by every algorithm) ====================== */
 [data-algo-output] { display: flex; flex-direction: column; gap: var(--space-6); }
 .algos__summary { font-size: var(--text-sm); }
-.algos__group-title { font-size: var(--text-lg); }
-.algos__group-empty { margin: var(--space-3) 0 0; }
+.algos__top-title { font-size: var(--text-lg); }
 .algos__table td, .algos__table th { vertical-align: middle; }
 
 /* Column headers: the one place blue is used. A header that links to its guide keeps the color. */
@@ -86,7 +85,6 @@
   font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--algo-muted);
 }
 
-.algos__table .algo-rank { color: var(--algo-muted); text-align: right; }
 .algo-sub { font-size: var(--text-xs); }
 
 .algo-badge {

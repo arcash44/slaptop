@@ -12,11 +12,11 @@ from backend.core.errors import InvalidParam, NotFound
 from backend.features.algorithms import config
 from backend.features.algorithms.algorithms import ALGORITHMS, Param
 from backend.features.algorithms.algorithms import fibonacci as fib
+from backend.features.algorithms.algorithms import rated
 from backend.features.algorithms.catalog_service import CatalogService, catalog
 from fakes import copy_config
 
 TEMPLATES = Path(__file__).resolve().parents[1] / "frontend/features/algorithms/templates/algorithms"
-STATIC = Path(__file__).resolve().parents[1] / "frontend/features/algorithms/static"
 
 
 @pytest.mark.parametrize("key", list(ALGORITHMS))
@@ -24,12 +24,12 @@ def test_every_algorithm_follows_the_contract(key):
     """Each registered algorithm has everything the run service, the API and the page rely on."""
     algo = catalog.get(key)
     m = algo.module
-    for name in ("LAYOUT", "GROUPS", "NEEDS", "TEXTS", "RATED", "Settings", "Report", "check_watchlist", "report"):
+    for name in ("NEEDS", "TEXTS", "Settings", "check_watchlist", "report"):
         assert hasattr(m, name), (key, name)
-    assert "reasons" in m.TEXTS and json.loads(json.dumps(m.TEXTS)) == m.TEXTS   # JSON-ready as is
+    assert m.Report is rated.Report                                          # one results list for all
+    assert {"reasons", "excluded", "ratings"} <= set(m.TEXTS)
+    assert json.loads(json.dumps(m.TEXTS)) == m.TEXTS                        # JSON-ready as is
     assert (TEMPLATES / "methods" / f"{key}.html").exists()                  # its explanation
-    assert (TEMPLATES / "layouts" / f"{algo.layout}.html").exists()          # its result tables
-    assert (STATIC / f"{algo.layout}.js").exists()                           # their renderer
     assert catalog.setting(algo, "LOOKBACK_DAYS") > 0 and catalog.setting(algo, "CHART_RANGE")
     assert key in config.METHOD_SOURCES
     for cls in (m.Settings, m.Report):                                       # every knob is in config.py
@@ -48,9 +48,8 @@ def test_registry_and_api_list(client):
     assert data["default"] == config.DEFAULT_ALGORITHM in ALGORITHMS
     assert [a["key"] for a in data["algorithms"]] == list(ALGORITHMS)
     assert list(ALGORITHMS)[0] == config.DEFAULT_ALGORITHM == "pe_ratio"          # P/E is the first choice
-    assert [a["layout"] for a in data["algorithms"]] == ["rated", "rated", "screen", "rated"]
     assert data["algorithms"][1]["params"] == ["ratio"]
-    assert [a["needs"] for a in data["algorithms"]] == [["earnings", "weekly_prices"], [], [], []]
+    assert [a["needs"] for a in data["algorithms"]] == [["earnings", "weekly_prices"], [], ["rs_reference"], []]
 
 
 def test_get_raises_for_an_unknown_algorithm():
@@ -88,6 +87,7 @@ def test_check_catches_config_mistakes():
         ({"FIB_RATIO": 0.7}, "FIB_RATIO must be one of FIB_RATIO_CHOICES"),               # default not a button
         ({"FIB_TOUCH_DAYS": 0}, "touch_days"),                                           # its Settings refuse it
         ({"DEFAULT_ALGORITHM": "nope"}, "DEFAULT_ALGORITHM"),
+        ({"COLUMN_GUIDES": {**config.COLUMN_GUIDES, "trend_template": []}}, "COLUMN_GUIDES has nothing for trend_template"),
     ]:
         with pytest.raises(ValueError, match=error):
             CatalogService(cfg=copy_config(config, **changes)).check()
@@ -112,11 +112,11 @@ def test_every_setting_has_one_home_in_config():
 
 def test_settings_come_from_config_with_shared_fallback():
     """Field <name> is read from <PREFIX>_<NAME>, else the shared <NAME>, so new knobs flow through."""
-    cfg = copy_config(config, FIB_MIN_GAIN_PCT=40.0, FIB_MAX_RALLY_DIP=None, CLOSEST_COUNT=4)
+    cfg = copy_config(config, FIB_MIN_GAIN_PCT=40.0, FIB_MAX_RALLY_DIP=None, MAX_SHOWN=4)
     tuned = CatalogService(cfg=cfg)
     s = tuned.settings(tuned.get("fibonacci"), fib.Settings, ratio=0.5)
     assert (s.min_gain_pct, s.max_rally_dip, s.ratio) == (40.0, None, 0.5)
-    screen = tuned.get("trend_template")
-    assert tuned.settings(screen, screen.module.Report).closest_count == 4        # shared default
-    cfg.TT_CLOSEST_COUNT = 2                                                      # per-algorithm override
-    assert tuned.settings(screen, screen.module.Report).closest_count == 2
+    tt = tuned.get("trend_template")
+    assert tuned.settings(tt, rated.Report).max_shown == 4                        # shared default
+    cfg.TT_MAX_SHOWN = 2                                                          # per-algorithm override
+    assert tuned.settings(tt, rated.Report).max_shown == 2

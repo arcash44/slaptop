@@ -1,4 +1,4 @@
-// RSI(2)'s own cell in the rated results table (templates/algorithms/layouts/rated.html,
+// RSI(2)'s own cell in the results table (templates/algorithms/page.html,
 // columns: methods/rsi2_pullback.html): the price it was rated on, marked "intraday" while the
 // market is open, since the rating can change by the close (backend: algorithms/rsi2_pullback.py).
 (function () {

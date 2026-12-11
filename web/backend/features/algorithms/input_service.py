@@ -2,7 +2,8 @@
 The data an algorithm lists in NEEDS besides daily prices, loaded for the companies of a run.
 Outside data comes from backend/sources/ (named in config.py, e.g. EARNINGS_SOURCE).
 
-To add an input: write its loader here (symbols, bars) -> {symbol: data} and name it in
+To add an input: write its loader here, (symbols, bars) -> a JSON-ready value passed to
+check_watchlist by name ({symbol: data} for per-company data such as earnings), and name it in
 _loaders. An algorithm whose NEEDS has no loader stops the app at startup (check()).
 """
 from __future__ import annotations
@@ -21,24 +22,28 @@ from . import config
 from .algorithms import Algorithm, Bar
 from .algorithms.earnings import EpsFact, Split, adjust_for_splits, is_current, ttm_eps
 from .price_service import WEEKLY_SPLIT, PriceService, prices
+from .strength_service import StrengthService, strength
 
-Loader = Callable[[List[str], Mapping[str, List[Bar]]], Dict[str, list]]
+Loader = Callable[[List[str], Mapping[str, List[Bar]]], object]   # -> a JSON-ready value
 
 
 class InputService:
     """Loads each NEEDS entry (earnings, weekly_prices, ...) for a run."""
 
     def __init__(self, source: Callable[[str], Optional[object]] = source, market: MarketData = market,
-                 prices: PriceService = prices, cfg=config):
-        self.source, self.market, self.prices, self.cfg = source, market, prices, cfg
-        self._loaders: Dict[str, Loader] = {"earnings": self.earnings, "weekly_prices": self.weekly_prices}
+                 prices: PriceService = prices, strength: StrengthService = strength, cfg=config):
+        self.source, self.market, self.prices, self.strength, self.cfg = source, market, prices, strength, cfg
+        self._loaders: Dict[str, Loader] = {"earnings": self.earnings, "weekly_prices": self.weekly_prices,
+                                            "rs_reference": lambda symbols, bars: self.strength.reference()}
 
-    def load(self, need: str, symbols: List[str], bars: Mapping[str, List[Bar]]) -> Dict[str, list]:
-        """One NEEDS entry's data: {symbol: data}."""
+    def load(self, need: str, symbols: List[str], bars: Mapping[str, List[Bar]]) -> object:
+        """One NEEDS entry's data, passed to check_watchlist by name: {symbol: data} for most,
+        one value for the run (the RS reference)."""
         return self._loaders[need](symbols, bars)
 
     def check(self, algorithms: List[Algorithm]) -> None:
-        """Every NEEDS entry has a loader (called at startup)."""
+        """Every NEEDS entry has a loader, and the RS reference fund exists (called at startup)."""
+        self.strength.check()
         for algo in algorithms:
             for need in algo.module.NEEDS:
                 if need not in self._loaders:

@@ -12,7 +12,7 @@ Algorithms HTML pages. One route serves every algorithm (algorithms/ALGORITHMS).
     /algorithms/<algo>/info/<column>          one column's guide, every signal it can show
                                               (config.COLUMN_GUIDES; templates/algorithms/guides/)
 
-The page loads instantly with a spinner; static/<layout>.js fetches the results from the API.
+The page loads instantly with a spinner; static/algorithms.js fetches the results from the API.
 URLs are canonical (?fund=dia -> ?fund=DIA, ?stock=SPY -> ?fund=SPY, ?fund=AAPL -> ?stock=AAPL,
 a default param is left out, one that isn't a choice dropped); an unknown ticker or a search
 with no match shows a message (404) instead of quietly showing another fund. What each page

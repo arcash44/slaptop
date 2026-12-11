@@ -54,7 +54,8 @@ PRECOMPUTE_FUNDS = None           # the scheduled precompute (`python -m server.
                                   # SCAN_FUNDS button
 RATINGS_KEEP_DAYS = 400           # saved 1-5 ratings (algorithm_ratings) older than this are
                                   # deleted: up to ~1,600 stocks x (4 Fibonacci ratios + P/E +
-                                  # RSI(2)) a day add up (~9,600 rows a day, ~3.8M rows kept)
+                                  # RSI(2) + Trend Template) a day add up (~11,200 rows a day,
+                                  # ~4.5M rows kept)
 
 
 # ---------------------------------------------------------------- how settings are named
@@ -71,12 +72,11 @@ RATINGS_KEEP_DAYS = 400           # saved 1-5 ratings (algorithm_ratings) older 
 
 
 # ---------------------------------------------------------------- results (every algorithm)
-# A rated algorithm shows one list, best rating first. Every stock rated ALWAYS_SHOW_RATING or
+# An algorithm shows one list, best rating first. Every stock rated ALWAYS_SHOW_RATING or
 # more is shown, however many; lower-rated stocks fill the list only while it's shorter than
 # MAX_SHOWN. An algorithm can set its own (<PREFIX>_ALWAYS_SHOW_RATING, <PREFIX>_MAX_SHOWN).
 ALWAYS_SHOW_RATING = 3            # 3 = every 3, 4 and 5 star setup is always on the page
 MAX_SHOWN = 30                    # the list's length, unless there are more 3+ star setups than this
-CLOSEST_COUNT = 10                # a screen, below the hits: the N closest to qualifying
 
 
 # ---------------------------------------------------------------- Fibonacci golden ratio
@@ -129,13 +129,27 @@ FIB_RATING_MAX_ATR = 1.5          # and the price still within this many ATRs of
 
 
 # ---------------------------------------------------------------- Trend Template (Minervini)
-# Strong, established uptrends. The 8 rules: algorithms/trend_template.py (top of the file).
-TT_LOOKBACK_DAYS = 400            # a year of trading days plus the 200-day average's warm-up
+# Strong, established uptrends, rated 1-5 (the 8 rules and the rating: algorithms/trend_template.py,
+# top of the file). Each stock is rated on its own; 4 = a YES (all 8 rules).
+TT_LOOKBACK_DAYS = 460            # a year for the 52-week range, and the 200-day average's last
+                                  # TT_LEADER_RISING_DAYS (~305 trading days)
 TT_CHART_RANGE = "1y"
 TT_MIN_ABOVE_LOW_PCT = 30.0       # price at least this % above its 52-week low (Minervini: 30)
 TT_MAX_BELOW_HIGH_PCT = 25.0      # price within this % of its 52-week high (Minervini: 25)
 TT_RISING_DAYS = 21               # 200-day average higher than this many trading days ago (1 month)
-TT_MIN_RS = 70                    # RS rating (1-99, vs the fund's other companies) at least this
+TT_MIN_RS = 70                    # RS rating (1-99, vs the RS_REFERENCE_FUND companies) at least this
+TT_LEADER_RS = 85                 # 5 stars: RS at least this ...
+TT_LEADER_MAX_BELOW_HIGH_PCT = 15.0   # ... within this % of the 52-week high ...
+TT_LEADER_RISING_DAYS = 105       # ... 200-day higher than this many trading days ago (~5 months) ...
+TT_MAX_EXTENDED_PCT = 25.0        # ... close at most this % above the 50-day (not extended) ...
+TT_TIGHT_ATR_RATIO = 0.8          # ... ATR(10) / ATR(50) at most this (volatility contracting) ...
+TT_DRY_VOLUME_RATIO = 0.9         # ... and 10-day / 50-day average volume at most this (drying up).
+                                  # Both ratios are community conventions, not Minervini's numbers
+TT_NEAR_MISS_RULES = ("near_52w_high", "relative_strength", "ma200_rising")   # 3 stars: 7 of 8, missing one of these
+# The RS rating's reference (strength_service.py: not a Trend Template setting, so not TT_).
+RS_REFERENCE_FUND = "SPY"         # RS ratings rank each stock against this fund's companies
+                                  # (any fund with a holdings source; SPY = the S&P 500)
+RS_REFERENCE_SECONDS = 3600       # rebuild the reference this often (kept in storage, shared)
 
 
 # ---------------------------------------------------------------- RSI(2) pullback (Connors)
@@ -226,6 +240,13 @@ COLUMN_GUIDES = {
         ("exit", "Exit at", "The 5-day average a bounce usually reaches, and the price against it."),
         ("signal", "Signal", "YES or NO, and every reason a stock gets a NO or is left out."),
     ],
+    "trend_template": [
+        ("rating", "Rating", "How strong the uptrend is, and whether it's a leader in a tight base, from 1 to 5 stars."),
+        ("rs", "RS", "12-month strength, ranked 1-99 against one fixed set of stocks."),
+        ("base", "Base", "Whether the latest days are tight and quiet: volatility contracting, volume drying up."),
+        ("rules", "Rules", "How many of Minervini's eight rules the stock passes, and which it fails."),
+        ("signal", "Signal", "YES or NO, and every reason a stock gets a NO or is left out."),
+    ],
     "pe_ratio": [
         ("rating", "Rating", "How cheap the stock is for itself, from 1 to 5 stars."),
         ("pe", "P/E", "Today's price over the last twelve months' earnings per share."),
@@ -251,8 +272,13 @@ METHOD_SOURCES = {
     ],
     "trend_template": [
         ("Mark Minervini, Trade Like a Stock Market Wizard (McGraw-Hill, 2013), chapter 5", ""),
-        ("The RS rating here is an open stand-in for IBD's proprietary one: weighted 3-, 6-, 9- and "
-         "12-month performance, ranked within the fund", ""),
+        (f"The RS rating here is an open stand-in for IBD's proprietary one: weighted 3-, 6-, 9- and "
+         f"12-month performance, ranked against the {RS_REFERENCE_FUND} companies", ""),
+        ("IBD-style RS rating (a percentile against a whole market, not one fund), TradingView",
+         "https://www.tradingview.com/script/SHE1xOMC-Relative-Strength-IBD-Style"),
+        ("The base: volatility contracting and volume drying up (community definitions of Minervini's "
+         "VCP, not his own numbers), TradingView",
+         "https://www.tradingview.com/script/22JWROvE-Mark-Minervini-s-Trend-Template"),
     ],
     "rsi2_pullback": [
         ("Larry Connors & Cesar Alvarez, Short Term Trading Strategies That Work (2008)", ""),

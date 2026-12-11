@@ -91,3 +91,17 @@ def test_no_recent_splits(fake_market, monkeypatch):
     monkeypatch.setattr(fake_market.corporate_actions, "market_splits", [])
     assert inputs.recent_splits() == {}
     assert inputs.earnings(["AAPL"], {})["AAPL"]                            # filed figures as they are
+
+
+def test_the_rs_reference_is_one_value_for_the_run():
+    """Not per symbol: the same sorted scores, whatever the run checks."""
+    class Strength:
+        def reference(self):
+            return [1.0, 2.0]
+
+        def check(self):
+            raise ValueError("no such fund")
+    service = InputService(strength=Strength())
+    assert service.load("rs_reference", ["AAPL"], {}) == service.load("rs_reference", [], {}) == [1.0, 2.0]
+    with pytest.raises(ValueError, match="no such fund"):                 # checked with the rest at startup
+        service.check(catalog.all())

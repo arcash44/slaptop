@@ -22,14 +22,13 @@ Algorithms feature: run signals (Fibonacci, Trend Template, RSI(2), P/E) across 
         pages.py, api.py    the routes, which only call `views` and `runs`: HTML pages
                             (results, column guides) and one JSON route (/api/v1/algorithms/<key>)
     frontend/features/algorithms/
-        templates/algorithms/page.html     the page for every algorithm, which includes
-            methods/<key>.html             its explanation and table columns
-            layouts/<layout>.html          its result tables
+        templates/algorithms/page.html     the page for every algorithm, with its results table,
+            methods/<key>.html             which includes its explanation and table columns
         templates/algorithms/guides/       the column guides: one info page per results column
             _layout.html, _sketches.html   their shared frame (breadcrumb, tabs, prev/next) and pictures
             index.html, <key>/<column>.html   the list, and each page (config.COLUMN_GUIDES)
-        static/ algorithms.js (shared), <layout>.js (rated.js, screen.js), an algorithm's
-                own cell renderers (fibonacci.js, pe_ratio.js, rsi2_pullback.js), algorithms.css,
+        static/ algorithms.js (the results table, shared), an algorithm's own cell renderers
+                (fibonacci.js, pe_ratio.js, rsi2_pullback.js, trend_template.js), algorithms.css,
                 icon.svg
 
 Uses the Funds feature's service for funds, labels, stand-ins and holdings.
@@ -49,8 +48,8 @@ feature = Feature(
     api_router=api_router,
     order=config.TILE_ORDER,
     styles=["algorithms.css"],
-    scripts=["algorithms.js", "rated.js", "screen.js",     # shared helpers, one per layout,
-             "fibonacci.js", "pe_ratio.js", "rsi2_pullback.js"],   # then each algorithm's own cells
+    scripts=["algorithms.js",                                   # the results table, then each
+             "fibonacci.js", "pe_ratio.js", "rsi2_pullback.js", "trend_template.js"],  # algorithm's own cells
     accent=config.TILE_ACCENT,
     img_sources=[config.LOGO_URL] if config.LOGO_URL else [],   # company logos (page CSP)
     jobs=[runs.precompute],                                     # python -m server.warm

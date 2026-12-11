@@ -4,58 +4,52 @@ THE ALGORITHM LIBRARY. One file per algorithm; pure logic, no data fetching.
     bars.py             Bar: the price data every algorithm takes (prices and volume)
     earnings.py         EpsFact (filed earnings per share) and trailing-twelve-month EPS
     indicators.py       moving averages, RSI, % change, volume, ... (TA-Lib) shared by all of them
-    rated.py            what every rated algorithm shares (RatedResult, report, Report)
-    screen.py           what every rule-based screen shares (ScreenResult, report, Report)
+    rated.py            what every algorithm shares: the 1-5 rating (RatedResult, report, Report)
     fibonacci.py        bounce off the golden-ratio retracement of the latest big rally
     trend_template.py   Minervini Trend Template: strong, established uptrends
     rsi2_pullback.py    Connors RSI(2): a short dip inside a long-term uptrend, rated by depth
     pe_ratio.py         P/E ratio (trailing twelve months), rated against its own history
 
-Every algorithm module provides the same things, so the service, API and page run any
-of them the same way (one route, one run function, one page):
+Every algorithm rates each stock that fits its pattern 1-5, and provides the same things, so
+the service, API and page run any of them the same way (one route, one run function, one page,
+one results table):
 
-    LAYOUT          how its results are shown: "rated" (one list, best rating first),
-                    or "screen" (passed / closest to passing). Picks the result tables
-                    (frontend templates/algorithms/layouts/<LAYOUT>.html, static/<LAYOUT>.js)
-    GROUPS          names of the result lists report() returns, in page order
     NEEDS           data it takes besides daily prices, e.g. ("earnings", "weekly_prices");
                     () for none.
                     The service loads each one and passes it by name to check_watchlist()
                     (inputs it can load: ../input_service.py)
     TEXTS           every text the page, the results and the column guides show for this
                     algorithm, JSON-ready (string keys, lists). Must include "reasons"
-                    ({key: text} for each reason a company is left out or gets a NO);
-                    anything else is the module's own
-    RATED           True if results carry a 1-5 `rating` (None when left out), `rating_label`,
-                    `signal` and `price`, which the service saves (../rating_service.py).
-                    Rated algorithms import RATED = True from rated.py; screens RATED = False
-                    from screen.py
+                    ({key: text} for each reason a company is left out or gets a NO),
+                    "excluded" and "ratings"; anything else is the module's own
     Settings        dataclass: the knobs check_watchlist() runs with
-    Report          dataclass: how results are grouped into those lists
+    Report          dataclass: which stocks the list shows (rated.Report)
                     (neither has defaults: every value is set in ../config.py)
-    check_watchlist(bars_by_symbol, settings, **needs) -> results
-    report(results, options: Report) -> {"counts": {...}, <group>: [row, ...], ...}
+    check_watchlist(bars_by_symbol, settings, **needs) -> results, each a rated.RatedResult:
+                    a 1-5 `rating` (None when left out), `rating_label`, `signal` and `price`,
+                    which the service saves (../rating_service.py)
+    report(results, options: Report) -> {"counts": {...}, "top": [row, ...]}
 
 The bars are clean (the price service cleans them as they're loaded: bars.clean_bars): oldest
-first, one per date, valid prices. A rated algorithm gets LAYOUT, GROUPS, RATED, Report and
-report() from rated.py, a rule-based screen from screen.py.
+first, one per date, valid prices.
 
 Adding an algorithm:
-    1. Write algorithms/<name>.py with the pieces above (rated: a RatedResult subclass, REASONS,
-       RATINGS, EXCLUDED, TEXTS, Settings, check_watchlist, `report = rated.reporter(EXCLUDED,
-       tiebreak=...)`, see fibonacci.py, rsi2_pullback.py and pe_ratio.py; a screen: RULES,
-       TEXTS, Settings, check_watchlist, `report = screen.reporter(RULES)`, see
-       trend_template.py). Needs new outside data? Add a loader to ../input_service.py (and a
-       source in backend/sources/).
+    1. Write algorithms/<name>.py with the pieces above: a RatedResult subclass, REASONS,
+       RATINGS, EXCLUDED, TEXTS, Settings, check_watchlist and `report = rated.reporter(EXCLUDED,
+       tiebreak=...)`, importing Report from rated.py (see rated.py, and fibonacci.py,
+       rsi2_pullback.py, pe_ratio.py, trend_template.py). Needs new outside data? Add a loader
+       to ../input_service.py (and a source in backend/sources/).
     2. Register it in ALGORITHMS below (adds it to the picker, its page and its API).
-    3. Add its settings to ../config.py as <PREFIX>_<FIELD> for each Settings/Report field,
-       plus <PREFIX>_LOOKBACK_DAYS and <PREFIX>_CHART_RANGE (and <PREFIX>_<NAME>_CHOICES for
+    3. Add its settings to ../config.py as <PREFIX>_<FIELD> for each Settings field, plus
+       <PREFIX>_LOOKBACK_DAYS and <PREFIX>_CHART_RANGE (and <PREFIX>_<NAME>_CHOICES for
        each Param). A missing or unknown <PREFIX>_ name stops the app at startup
        (catalog_service.check).
     4. Explain it and pick its table columns (explain(), columns()) in
        frontend/features/algorithms/templates/algorithms/methods/<name>.html. A column showing
        one number needs no JS; one with more (data-cell) gets a renderer in static/<name>.js.
-    5. Cite its sources in METHOD_SOURCES (../config.py): its page lists them.
+    5. Write its column guides (COLUMN_GUIDES in ../config.py, one page each in
+       frontend/.../templates/algorithms/guides/<name>/) and cite its sources in
+       METHOD_SOURCES (../config.py): its page lists them.
     6. Tests with made-up Bars in web/tests/test_<name>.py.
 """
 from __future__ import annotations
@@ -103,13 +97,9 @@ class Algorithm:
     module: ModuleType        # the algorithm itself (see the contract above)
     params: Tuple[Param, ...] = ()
 
-    @property
-    def layout(self) -> str:
-        return self.module.LAYOUT
-
     def to_dict(self) -> dict:
         return {"key": self.key, "title": self.title, "summary": self.summary,
-                "layout": self.layout, "params": [p.name for p in self.params],
+                "params": [p.name for p in self.params],
                 "needs": list(self.module.NEEDS)}
 
 

@@ -15,8 +15,8 @@ algorithm_ratings: every stock's 1-5 rating from every scan, so other code (e.g.
         select(AlgorithmRating).where(AlgorithmRating.algorithm == "fibonacci",
                                       AlgorithmRating.scanned_on == <day>)
 
-Every algorithm marked RATED (algorithms/__init__.py) is stored here
-(rating_service.py); today that's fibonacci (rules: algorithms/fibonacci.py, step 10).
+Every algorithm's ratings are stored here (rating_service.py; each algorithm's rules are in
+its own algorithms/<key>.py).
 """
 from __future__ import annotations
 

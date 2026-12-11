@@ -1,6 +1,6 @@
 {# P/E ratio (backend: algorithms/pe_ratio.py, settings: PE_* and EARNINGS_* in config.py).
    explain(): the method in a few sentences, with the settings it runs with.
-   columns(): its result columns (layouts/rated.html, _column.html): numbers, and the pe_range
+   columns(): its result columns (page.html, _column.html): numbers, and the pe_range
    cell drawn by static/pe_ratio.js. #}
 {% macro explain() -%}
   Price to earnings: today's price divided by the last twelve months' earnings per share

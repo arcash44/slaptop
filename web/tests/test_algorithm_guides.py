@@ -10,6 +10,7 @@ import pytest
 from backend.features.algorithms import config
 from backend.features.algorithms.algorithms import pe_ratio as pe
 from backend.features.algorithms.algorithms import rsi2_pullback as rsi2
+from backend.features.algorithms.algorithms import trend_template as tt
 from backend.features.algorithms.algorithms.fibonacci import (CONFLUENCE, CONFLUENCE_LABELS, EXCLUDED, RATINGS,
                                                                REASONS, STAGE_LABELS, STAGES)
 
@@ -17,6 +18,7 @@ GUIDES = Path(__file__).resolve().parents[1] / "frontend/features/algorithms/tem
 FIB = [column for column, _, _ in config.COLUMN_GUIDES["fibonacci"]]
 PE = [column for column, _, _ in config.COLUMN_GUIDES["pe_ratio"]]
 RSI2 = [column for column, _, _ in config.COLUMN_GUIDES["rsi2_pullback"]]
+TT = [column for column, _, _ in config.COLUMN_GUIDES["trend_template"]]
 
 
 def page(client, url):
@@ -70,8 +72,6 @@ def test_guides_keep_the_fund_and_settings_of_the_results(client):
 def test_unknown_guides_are_404(client):
     assert client.get("/algorithms/fibonacci/info/nope").status_code == 404
     assert client.get("/algorithms/pe_ratio/info/nope").status_code == 404
-    assert client.get("/algorithms/trend_template/info").status_code == 404    # no guides
-    assert client.get("/algorithms/trend_template/info/rating").status_code == 404
     assert client.get("/algorithms/nope/info").status_code == 404
     assert client.get("/algorithms/fibonacci/info?ratio=0.1").status_code == 422      # not a choice
 
@@ -83,12 +83,6 @@ def test_results_headers_link_to_their_guides(client):
     assert 'data-ratings-url="/algorithms/fibonacci/info/rating?fund=DIA&ratio=0.5"' in html   # each row's rating
     assert 'href="/algorithms/fibonacci/info?fund=DIA&ratio=0.5"' in html     # the "how it works" panel
     assert "<th scope=\"col\">Company</th>" in html                         # no guide: plain header
-
-
-def test_headers_of_algorithms_without_guides_are_plain(client):
-    html = page(client, "/algorithms/trend_template?fund=DIA")
-    assert '<th scope="col" data-metric="price" data-format="money">Price</th>' in html
-    assert "/trend_template/info" not in html
 
 
 # ---------------------------------------------------------------- each page explains every signal
@@ -200,3 +194,32 @@ def test_rsi2_rating_and_signal_guides(client):
     signal = page(client, "/algorithms/rsi2_pullback/info/signal")
     assert all(text in signal for text in rsi2.REASONS.values())
     assert f"under ${config.RSI2_MIN_PRICE:g}" in signal and f"Under ${config.RSI2_MIN_DOLLAR_VOLUME / 1e6:.0f}M" in signal
+
+
+# ---------------------------------------------------------------- Trend Template's guides
+@pytest.mark.parametrize("column", TT)
+def test_every_trend_template_guide_renders_and_links_from_the_results(client, column):
+    html = page(client, f"/algorithms/trend_template/info/{column}?fund=DIA")
+    assert all(f'href="/algorithms/trend_template/info/{other}?fund=DIA"' in html for other in TT)
+    results = page(client, "/algorithms/trend_template?fund=DIA")
+    assert f'href="/algorithms/trend_template/info/{column}?fund=DIA"' in results or column == "rating"
+
+
+def test_trend_template_rating_guide(client):
+    html = page(client, "/algorithms/trend_template/info/rating")
+    for n, (name, meaning) in tt.RATINGS.items():
+        assert f'id="rating-{n}"' in html and f"{n} · {name}" in html and meaning in html
+    assert "; ".join(tt.RULES[k] for k in config.TT_NEAR_MISS_RULES) in html          # the near misses
+    assert f"an RS rating of {config.TT_LEADER_RS} or more" in html
+
+
+def test_trend_template_rs_rules_base_and_signal_guides(client):
+    rs = page(client, "/algorithms/trend_template/info/rs")
+    assert config.RS_REFERENCE_FUND in rs and str(config.TT_MIN_RS) in rs
+    rules = page(client, "/algorithms/trend_template/info/rules")
+    assert all(text in rules for text in tt.RULES.values())
+    base = page(client, "/algorithms/trend_template/info/base")
+    assert f"{config.TT_TIGHT_ATR_RATIO:g}" in base and f"{config.TT_DRY_VOLUME_RATIO:g}" in base
+    assert all(word in base for word in tt.TEXTS["base"].values())
+    signal = page(client, "/algorithms/trend_template/info/signal")
+    assert all(text in signal for text in tt.REASONS.values())

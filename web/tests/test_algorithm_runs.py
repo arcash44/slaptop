@@ -16,9 +16,6 @@ from backend.features.algorithms.service import RunService, runs
 from backend.features.algorithms.target_service import targets
 from fakes import copy_config
 
-SCREEN_KEYS = [k for k, a in ALGORITHMS.items() if a.layout == "screen"]
-
-
 def loose_fibonacci(**changes) -> RunService:
     """Runs with Fibonacci's filters relaxed: the fake market's swings are mild."""
     cfg = copy_config(config, FIB_MIN_GAIN_PCT=20.0, FIB_MIN_RETRACE=None, FIB_MAX_RALLY_DIP=None,
@@ -56,23 +53,20 @@ def test_make_reads_a_request():
 def test_results_share_one_shape(client, key):
     algo = ALGORITHMS[key]
     data = client.get(f"/api/v1/algorithms/{key}?fund=spy").json()
-    assert data["algorithm"] == key and data["layout"] == algo.layout and data["fund"]["symbol"] == "SPY"
+    assert data["algorithm"] == key and data["fund"]["symbol"] == "SPY"
     assert data["counts"]["checked"] == len(targets.members(targets.find("SPY"))) <= config.MAX_TICKERS
     assert data["settings"]["lookback_days"] == catalog.setting(algo, "LOOKBACK_DAYS")
     assert data["texts"] == algo.module.TEXTS and data["stale"] is False and data["generated_at"]
-    for group in algo.module.GROUPS:                                     # rows carry name + weight
-        assert all({"symbol", "name", "weight", "reason_text"} <= set(r) for r in data[group])
+    assert all({"symbol", "name", "weight", "reason_text", "rating"} <= set(r) for r in data["top"])   # + name, weight
 
 
 @pytest.mark.parametrize("key", list(ALGORITHMS))
 def test_run_on_one_stock(client, key):
-    """?stock= runs the same algorithm on just that company; it lands in the same lists."""
-    algo = ALGORITHMS[key]
+    """?stock= runs the same algorithm on just that company; it lands in the same list."""
     data = client.get(f"/api/v1/algorithms/{key}?stock=aapl").json()
     assert data["kind"] == "stock" and data["stock"] == {"symbol": "AAPL", "name": "Apple Inc."}
     assert "fund" not in data and data["counts"]["checked"] == 1
-    rows = [r for g in algo.module.GROUPS for r in data[g]]
-    assert all(r["symbol"] == "AAPL" and r["name"] == "Apple Inc." and r["weight"] is None for r in rows)
+    assert all(r["symbol"] == "AAPL" and r["name"] == "Apple Inc." and r["weight"] is None for r in data["top"])
     fund = client.get(f"/api/v1/algorithms/{key}?fund=SPY").json()
     assert fund["kind"] == "fund" and fund["fund"]["issuer"]
 
@@ -138,25 +132,21 @@ def test_fibonacci_list_length_comes_from_config(always_show, shown):
     assert data["counts"]["measured"] > 2 and len(data["top"]) == (shown or data["counts"]["measured"])
 
 
-# ---------------------------------------------------------------- screens and rankings
-@pytest.mark.parametrize("key", SCREEN_KEYS)
-def test_screen_results(client, key):
-    data = client.get(f"/api/v1/algorithms/{key}?fund=SPY").json()
-    c = data["counts"]
-    assert c["checked"] == c["judged"] + c["not_enough_data"] and c["passed"] == len(data["passed"])
-    assert all(r["signal"] == "YES" and not r["failed"] for r in data["passed"])
-    assert all(r["signal"] == "NO" and r["failed"] for r in data["closest"])
-    assert len(data["closest"]) <= config.CLOSEST_COUNT
-    fails = [len(r["failed"]) for r in data["closest"]]
-    assert fails == sorted(fails)                                     # closest to passing first
-    assert all(r["rules_total"] == len(data["texts"]["rules"]) for r in data["passed"] + data["closest"])
+# ---------------------------------------------------------------- each algorithm's own settings
+def test_trend_template_rates_against_the_reference_fund(client):
+    data = client.get("/api/v1/algorithms/trend_template?fund=DIA").json()
+    c, top = data["counts"], data["top"]
+    assert c["checked"] == c["measured"] + c["not_enough_data"] + c["below_200_day"]
+    assert top and all(sorted(r["passed"] + r["failed"]) == sorted(data["texts"]["rules"]) for r in top)
+    assert all((r["signal"] == "YES") == (r["rating"] >= 4) == (not r["failed"]) for r in top)
+    assert all(r["rs_rating"] is None or 1 <= r["rs_rating"] <= 99 for r in top)
 
 
-def test_screen_settings_follow_config():
+def test_trend_template_settings_follow_config():
     anyone = RunService(catalog=CatalogService(cfg=copy_config(config, TT_MIN_RS=1)))
     data = anyone.results(runs.make("trend_template", "DIA"))         # every RS rating is enough
-    assert data["settings"]["min_rs"] == 1
-    assert all("relative_strength" not in r["failed"] for r in data["passed"] + data["closest"])
+    assert data["settings"]["min_rs"] == 1 and data["top"]
+    assert all("relative_strength" not in r["failed"] for r in data["top"] if r["rs_rating"] is not None)
 
 
 def test_rsi2_settings_follow_config():

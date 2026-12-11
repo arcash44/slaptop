@@ -166,12 +166,12 @@ class ViewService:
             "link": link,
             "algo_url": lambda other: self.page_url(request, other, on),
             "guide_url": lambda column=None: self.guide_url(request, algo, column, on, params),
-            "guide_columns": {column for column, _, _ in self.cfg.COLUMN_GUIDES.get(algo.key, ())},
+            "guide_columns": {column for column, _, _ in self.cfg.COLUMN_GUIDES[algo.key]},
         }
 
     def guide_list(self, request: Request, algo: Algorithm, target: Optional[Target],
                    params: Mapping[str, float]) -> dict:
-        """algorithms/guides/index.html's context. Raises NotFound (no guides)."""
+        """algorithms/guides/index.html's context."""
         on = target.query if target else None
         return {
             "algo": algo,
@@ -196,11 +196,8 @@ class ViewService:
                 "next": guides[at + 1] if at + 1 < len(guides) else None}
 
     def _guides(self, algo: Algorithm) -> List[dict]:
-        """The algorithm's column guides, in table order. Raises NotFound if it has none."""
-        guides = self.cfg.COLUMN_GUIDES.get(algo.key)
-        if not guides:
-            raise NotFound("This algorithm has no column guides.")
-        return [{"column": c, "title": t, "summary": s} for c, t, s in guides]
+        """The algorithm's column guides, in table order (every algorithm has them: catalog.check)."""
+        return [{"column": c, "title": t, "summary": s} for c, t, s in self.cfg.COLUMN_GUIDES[algo.key]]
 
     # ---------------------------------------------------------------- pieces of the results page
     def run_on_tabs(self, target: Optional[Target], landing: bool) -> List[dict]:

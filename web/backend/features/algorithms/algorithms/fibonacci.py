@@ -83,7 +83,7 @@ from typing import Dict, List, Mapping, Optional, Sequence
 from . import rated
 from .bars import Bar
 from .indicators import atr, rsi, slope, sma
-from .rated import GROUPS, LAYOUT, RATED, RatedResult, Report
+from .rated import RatedResult, Report
 
 NEEDS = ()                        # prices only
 
@@ -457,7 +457,7 @@ def stage_counts(ranked: List[FibResult]) -> Dict[str, Dict[str, int]]:
 report = rated.reporter(EXCLUDED, tiebreak=lambda r: abs(r.distance_atr), extra_counts=stage_counts)
 
 
-__all__ = ["LAYOUT", "GROUPS", "NEEDS", "RATED", "TEXTS", "Settings", "Report", "FibResult", "Rally",
+__all__ = ["NEEDS", "TEXTS", "Settings", "Report", "FibResult", "Rally",
            "REASONS", "EXCLUDED", "STAGES", "STAGE_LABELS", "CONFLUENCE", "CONFLUENCE_LABELS", "RATINGS",
            "LEVELS", "CLUSTER_RATIOS", "swing_low", "find_rally", "rally_dip", "invalidation_ratio",
            "fib_level", "retracement", "pivots", "confluence", "check", "check_watchlist", "is_strong",

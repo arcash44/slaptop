@@ -1,21 +1,28 @@
-{# Minervini Trend Template (backend: algorithms/trend_template.py, settings: TT_* in config.py).
+{# Minervini Trend Template (backend: algorithms/trend_template.py, settings: TT_* and RS_* in
+   config.py).
    explain(): the method in a few sentences, with the settings it runs with.
-   columns(): one header per number shown (layouts/screen.html, _column.html): a key in the
-   result's metrics and its format. static/screen.js fills the cells from these. #}
+   columns(): its result columns (page.html, _column.html): numbers, and the base and rules
+   cells drawn by static/trend_template.js. #}
 {% macro explain() -%}
-  Mark Minervini's Trend Template: price above its rising 200-day average, with the
-  50-day above the 150-day above the 200-day; at least {{ cfg.TT_MIN_ABOVE_LOW_PCT | round | int }}%
-  above its 52-week low and within {{ cfg.TT_MAX_BELOW_HIGH_PCT | round | int }}% of its 52-week high;
-  and an RS rating of {{ cfg.TT_MIN_RS }}+ (its 12-month performance ranked 1-99 against the
-  fund's other companies).
-  <strong>YES</strong> = passes every rule.
+  Mark Minervini's Trend Template: eight rules for a strong, established (Stage 2) uptrend. Price
+  above its rising 200-day average, with the 50-day above the 150-day above the 200-day; at least
+  {{ cfg.TT_MIN_ABOVE_LOW_PCT | round | int }}% above its 52-week low and within
+  {{ cfg.TT_MAX_BELOW_HIGH_PCT | round | int }}% of its 52-week high; and an RS rating of
+  {{ cfg.TT_MIN_RS }}+ (its 12-month performance ranked 1-99 against the {{ cfg.RS_REFERENCE_FUND }}
+  companies, the same in every scan). Stocks below their 200-day average are left out.
+  <strong>YES</strong> = all eight rules. Each stock is rated 1&ndash;5 on its own: 4 is a YES, 5 a leader
+  (RS {{ cfg.TT_LEADER_RS }}+, within {{ cfg.TT_LEADER_MAX_BELOW_HIGH_PCT | round | int }}% of its high, not
+  extended, in a tight base on drying volume); 3 misses one rule that a base often fails,
+  2 is still forming, 1 has its averages out of order
+  (<a href="{{ guide_url() }}">what each column means</a>).
 {%- endmacro %}
 
 {% from "algorithms/_column.html" import column with context %}
 {% macro columns() -%}
-  {{ column("price", "Price", metric="price", format="money") }}
-  {{ column("ma200", "200-day avg", metric="ma200", format="money", wide=True) }}
+  {{ column("rs", "RS", metric="rs_rating", format="rank") }}
   {{ column("below_high_pct", "Below high", metric="below_high_pct", format="pct") }}
   {{ column("above_low_pct", "Above low", metric="above_low_pct", format="pct", wide=True) }}
-  {{ column("rs_rating", "RS", metric="rs_rating", format="rank") }}
+  {{ column("extended_pct", "vs 50-day", metric="extended_pct", format="pct", wide=True) }}
+  {{ column("base", "Base", cell="base", wide=True) }}
+  {{ column("rules", "Rules", cell="rules") }}
 {%- endmacro %}

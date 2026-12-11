@@ -31,8 +31,6 @@ class RatingService:
         earlier one from today, and dropping ratings older than RATINGS_KEEP_DAYS. Returns how
         many were saved. Never raises: a broken database must not fail a scan.
         """
-        if not run.algo.module.RATED:
-            return 0
         day, now = clock.market_today(), clock.utc_now()
         rows = [{"algorithm": run.algo_key, "params": run.params_text, "symbol": r.symbol,
                  "scanned_on": day, "rating": r.rating, "label": r.rating_label, "signal": r.signal,

@@ -7,7 +7,7 @@ import pytest
 
 from backend.features.algorithms.algorithms import Bar
 from backend.features.algorithms.algorithms.indicators import (
-    atr, avg_volume, down_streak, pct_change, percentile, percentile_ranks, rsi, rsi_series, slope, sma)
+    atr, avg_volume, down_streak, pct_change, percentile, rsi, rsi_series, slope, sma)
 
 PRICES = [44.3, 44.1, 44.2, 43.6, 44.3, 44.8, 45.1, 45.4, 45.8, 46.1, 45.9, 46.0, 45.6, 46.3, 46.3,
           46.0, 46.4, 46.2, 45.6, 46.2]
@@ -99,9 +99,3 @@ def test_percentile_is_the_share_at_or_below():
     assert percentile(99.0, values) == 100.0
     assert percentile(7.0, [7.0, 7.0, 7.0]) == 100.0 and percentile(6.9, [7.0, 7.0, 7.0]) == 0.0   # all equal
     assert percentile(1.0, []) is None
-
-
-def test_percentile_ranks():
-    assert percentile_ranks({"A": 5.0}) == {"A": 99}
-    ranks = percentile_ranks({"low": -10, "mid": 3, "high": 40})
-    assert ranks == {"low": 1, "mid": 50, "high": 99}

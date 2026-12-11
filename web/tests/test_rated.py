@@ -1,11 +1,10 @@
 """
-What every rated algorithm shares (backend/features/algorithms/algorithms/rated.py): the result
+What every algorithm shares (backend/features/algorithms/algorithms/rated.py): the result
 fields, the one results list (best rating first, every 3+ shown, then filled to the max) and its
 counts. Each algorithm's own tiebreak is tested in its own file.
 """
 from dataclasses import dataclass
 
-from backend.features.algorithms.algorithms import rated
 from backend.features.algorithms.algorithms.rated import RatedResult, Report, rank, reporter, shown
 
 
@@ -81,7 +80,3 @@ def test_an_algorithm_can_add_its_own_counts():
                     extra_counts=lambda ranked: {"near": sum(abs(r.distance) < 1 for r in ranked)})
     out = near([fit("A", 3, 0.2), fit("B", 3, 2.0), left_out("C")], Report(always_show_rating=3, max_shown=30))
     assert out["near"] == 1 and out["counts"]["measured"] == 2
-
-
-def test_it_completes_the_algorithm_contract():
-    assert (rated.LAYOUT, rated.GROUPS, rated.RATED) == ("rated", ("top",), True)

@@ -39,7 +39,7 @@ from typing import List, Mapping, Optional, Sequence
 from . import rated
 from .bars import Bar
 from .indicators import avg_volume, down_streak, rsi_series, sma
-from .rated import GROUPS, LAYOUT, RATED, RatedResult, Report
+from .rated import RatedResult, Report
 
 NEEDS = ()                        # prices only
 
@@ -182,5 +182,5 @@ def check_watchlist(bars_by_symbol: Mapping[str, Sequence[Bar]], settings: Setti
 
 report = rated.reporter(EXCLUDED, tiebreak=lambda r: r.rsi)
 
-__all__ = ["LAYOUT", "GROUPS", "NEEDS", "RATED", "REASONS", "EXCLUDED", "RATINGS", "TEXTS", "Settings",
+__all__ = ["NEEDS", "REASONS", "EXCLUDED", "RATINGS", "TEXTS", "Settings",
            "Report", "Rsi2Result", "rate", "reason", "check", "check_watchlist", "report"]

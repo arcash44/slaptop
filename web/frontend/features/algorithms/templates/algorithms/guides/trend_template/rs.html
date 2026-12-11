@@ -1,0 +1,34 @@
+{% extends "algorithms/guides/_layout.html" %}
+{# The RS column: rs_rating, 1-99 against the RS_REFERENCE_FUND companies (backend
+   algorithms/trend_template.py rs_score, rs_rating; strength_service.py). #}
+
+{% block guide %}
+<section class="card">
+  <h2 class="guide__heading">What the cell shows</h2>
+  <div class="guide__card">
+    <div class="guide__sample guide__cell"><span>87</span></div>
+    <div class="guide__body">
+      <p class="guide__text"><strong>Relative strength, 1 to 99.</strong> The stock's last 12 months, weighted toward
+        the latest quarter (2 × the 3-month return + the 6-, 9- and 12-month returns), ranked against every
+        {{ cfg.RS_REFERENCE_FUND }} company. 87 = stronger than 87% of them.</p>
+      <p class="guide__text">It's an open stand-in for Investor's Business Daily's RS rating, which is proprietary
+        but built the same way: a percentile against a whole market.</p>
+    </div>
+  </div>
+</section>
+
+<section class="card">
+  <h2 class="guide__heading">One fixed reference</h2>
+  <p class="guide__text">Every stock is ranked against the same {{ cfg.RS_REFERENCE_FUND }} companies, whichever fund
+    you scan, so a stock's RS is the same in a sector fund, in the S&amp;P 500 and on its own. A stock run by
+    itself shows its real RS, not a 99 for being first of one. Small companies are ranked against
+    {{ cfg.RS_REFERENCE_FUND }} too: that's the point of one reference. It's rebuilt every
+    {{ (cfg.RS_REFERENCE_SECONDS / 60) | round | int }} minutes.</p>
+  <dl class="guide__list">
+    <dt>{{ cfg.TT_MIN_RS }} or more</dt>
+    <dd>Passes rule 8.</dd>
+    <dt>{{ cfg.TT_LEADER_RS }} or more</dt>
+    <dd>Strong enough for 5 stars.</dd>
+  </dl>
+</section>
+{% endblock %}

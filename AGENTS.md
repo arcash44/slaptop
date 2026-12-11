@@ -159,7 +159,7 @@ secrets come from Secrets Manager, never baked into the image.
 | `SEC_USER_AGENT` | **required** for P/E | `"slaptop <contact email>"`; the SEC refuses requests without it. Locally in `slaptop/.env` |
 | `DATABASE_URL` | RDS Postgres URL (**secret**) | `postgres://...` works; driver installed from `cloud/requirements.txt` |
 | `CACHE_URL` | `redis://<elasticache>:6379/0` once there are 2+ copies (and on the precompute task) | shared cache so copies don't repeat Alpaca/SEC calls, and the shared call budgets (Alpaca, SEC, per-visitor scans; `web/backend/core/budget.py`). Redis 5+ |
-| `STORAGE_URL` | `s3://<bucket>/cache` | fund holdings, SEC earnings (frames, and one EPS index a day: `sec/eps-index/<day>.json`), scan results and earlier days' prices (`algorithms/prices/<series>/`, one file per company and series, rewritten daily); IAM role needs read/write on that prefix |
+| `STORAGE_URL` | `s3://<bucket>/cache` | fund holdings, SEC earnings (frames, and one EPS index a day: `sec/eps-index/<day>.json`), scan results, the RS reference (`algorithms/strength/<fund>.json`) and earlier days' prices (`algorithms/prices/<series>/`, one file per company and series, rewritten daily); IAM role needs read/write on that prefix |
 | `STATIC_URL` | `https://<cloudfront>/static` (optional) | after `cloud/scripts/collect_static.py` + `aws s3 sync` |
 | `DATA_STREAM_CACHE_DIR` | Dockerfile: `/tmp/slaptop-cache` | daily symbol list; per container, rebuilt on start |
 | `ENVIRONMENT` | `production` (Dockerfile) | shown by `/healthz` |
@@ -196,7 +196,9 @@ secrets come from Secrets Manager, never baked into the image.
 - Several copies: with `CACHE_URL=redis://` a background scan runs once for the whole site (a
   copy that starts one leaves a marker; a poll reaching another copy answers 202 without
   starting it again), and earlier days' prices are shared through S3, so a new copy doesn't
-  download 5 years of prices again. Without Redis each copy runs its own.
+  download 5 years of prices again. So is the Trend Template's RS reference (every
+  `RS_REFERENCE_FUND` company's 12-month strength, `algorithms/strength/<fund>.json`, rebuilt
+  hourly), so each copy doesn't score the S&P 500 again. Without Redis each copy runs its own.
 - Threads and health: sync routes share a pool of `REQUEST_THREADS` (80, `web/backend/main.py`);
   a scan request holds one for at most `RUN_WAIT_SECONDS` (2s). `/healthz` and `/readyz` are
   async, so a full pool never fails a health check (App Runner would restart a busy copy).
@@ -207,8 +209,8 @@ secrets come from Secrets Manager, never baked into the image.
   `algorithm_ratings` (`web/backend/features/algorithms/models.py`): every scan, including the
   precompute task, writes each stock's 1-5 rating, so the precompute task needs the same
   `DATABASE_URL` as the web service, and on AWS that must be RDS (each container's SQLite file is
-  lost on restart). It grows by up to about 9,600 rows per market day (Fibonacci's 4 ratios, P/E
-  and RSI(2), ~1,600 companies each); ratings older than
+  lost on restart). It grows by up to about 11,200 rows per market day (Fibonacci's 4 ratios, P/E,
+  RSI(2) and Trend Template, ~1,600 companies each); ratings older than
   `RATINGS_KEEP_DAYS` (400) are deleted as new ones are saved. Add Alembic migrations before
   the first change to a table that already holds real data, and run them as a deploy step, not
   at startup (see `web/backend/core/db.py`).

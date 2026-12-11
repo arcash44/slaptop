@@ -1,4 +1,4 @@
-// Fibonacci's own cells in the rated results table (templates/algorithms/layouts/rated.html,
+// Fibonacci's own cells in the results table (templates/algorithms/page.html,
 // columns: methods/fibonacci.html). Each row: where the price is against the level's zone (its
 // stage), the rally it's measured on, and the other support lined up with the level
 // (confluence) (backend: algorithms/fibonacci.py). Labels come from the results (data.texts).

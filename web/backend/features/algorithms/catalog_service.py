@@ -83,7 +83,8 @@ class CatalogService:
 
     def check(self) -> None:
         """Fail loudly at startup on a settings mistake: a misspelled <PREFIX>_ name, a missing
-        one, a default that isn't a choice, or a value its Settings rejects."""
+        one, a default that isn't a choice, a value its Settings rejects, or an algorithm with
+        no COLUMN_GUIDES."""
         if self.cfg.DEFAULT_ALGORITHM not in self.algorithms:
             raise ValueError(f"algorithms config: DEFAULT_ALGORITHM {self.cfg.DEFAULT_ALGORITHM!r} "
                              f"isn't one of {', '.join(self.algorithms)}")
@@ -94,6 +95,8 @@ class CatalogService:
                 raise ValueError(f"algorithms config: {name} isn't a setting of {algo.key} "
                                  f"(known: {', '.join(self.config_names(algo))})")
         for algo in self.all():
+            if not self.cfg.COLUMN_GUIDES.get(algo.key):
+                raise ValueError(f"algorithms config: COLUMN_GUIDES has nothing for {algo.key}")
             for required in ("LOOKBACK_DAYS", "CHART_RANGE"):
                 if not hasattr(self.cfg, f"{algo.prefix}_{required}"):
                     raise ValueError(f"algorithms config: {algo.prefix}_{required} is missing")

@@ -14,7 +14,7 @@ from backend.features.algorithms.algorithms import ALGORITHMS
 def test_every_algorithm_page(client, key):
     algo = ALGORITHMS[key]
     page = client.get(f"/algorithms/{key}?fund=SPY")
-    assert page.status_code == 200 and f'data-algo-layout="{algo.layout}"' in page.text
+    assert page.status_code == 200 and "data-algo-table" in page.text           # the one results table
     assert 'aria-current="page">' + algo.title in page.text             # picker shows it selected
     assert 'aria-current="page">Algorithms' in page.text                 # top-bar section
     assert f'href="/algorithms/{key}?fund=DIA"' in page.text            # fund buttons stay on this page
@@ -52,7 +52,7 @@ def test_pe_page(client):
                    'data-metric="growth_pct" data-format="pct">', 'data-metric="peg" data-format="num">',
                    'data-metric="price" data-format="money">', 'data-metric="period_end" data-format="text">'):
         assert header in page, header                                    # its columns, in the rated table
-    assert 'data-group="top"' in page and "data-ratings-url=" in page
+    assert "data-algo-table" in page and "data-ratings-url=" in page
     assert f"more than {config.EARNINGS_MAX_AGE_DAYS}" in page          # explanation follows config
     assert f"last {config.HISTORY_YEARS} years" in page and "aaii.com" in page
     assert "sec.gov" in page                                             # cites where EPS comes from
@@ -155,3 +155,12 @@ def test_page_without_the_default_fund_explains_instead_of_failing(client, monke
 def test_unknown_algorithm_page_is_404(client):
     assert client.get("/algorithms/nope").status_code == 404
     assert client.get("/algorithms/nope/search?q=x").status_code == 404
+
+
+def test_trend_template_page(client):
+    page = client.get("/algorithms/trend_template?fund=DIA").text
+    for header in ('data-metric="rs_rating" data-format="rank">', 'data-metric="below_high_pct" data-format="pct">',
+                   'data-cell="base">', 'data-cell="rules">'):
+        assert header in page, header                                    # its columns, in the rated table
+    assert f"{config.TT_MIN_RS}+" in page and f"against the {config.RS_REFERENCE_FUND}" in page   # follows config
+    assert "tradingview.com" in page                                      # cites its sources

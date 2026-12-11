@@ -63,7 +63,7 @@ from . import rated
 from .bars import Bar
 from .earnings import EpsFact, TtmEps, is_current, ttm_eps, ttm_history
 from .indicators import percentile
-from .rated import GROUPS, LAYOUT, RATED, RatedResult, Report
+from .rated import RatedResult, Report
 
 NEEDS = ("earnings", "weekly_prices")     # besides daily prices (see __init__.py)
 
@@ -271,6 +271,6 @@ def check_watchlist(bars_by_symbol: Mapping[str, Sequence[Bar]], settings: Setti
 
 report = rated.reporter(EXCLUDED, tiebreak=lambda r: (r.pe_pct is None, r.pe_pct or 0))
 
-__all__ = ["LAYOUT", "GROUPS", "NEEDS", "RATED", "REASONS", "EXCLUDED", "RATINGS", "TEXTS", "Settings",
+__all__ = ["NEEDS", "REASONS", "EXCLUDED", "RATINGS", "TEXTS", "Settings",
            "Report", "PeResult", "pe_history", "growth", "suspect", "rate", "reason", "check",
            "check_watchlist", "report"]

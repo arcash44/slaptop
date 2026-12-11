@@ -13,10 +13,9 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_right
-from typing import Dict, Optional, Sequence
+from typing import Optional, Sequence
 
 import numpy as np
-import pandas as pd
 import talib
 
 from .bars import Bar
@@ -101,11 +100,3 @@ def percentile(value: float, sorted_values: Sequence[float]) -> Optional[float]:
         return None
     return bisect_right(sorted_values, value) / len(sorted_values) * 100
 
-
-def percentile_ranks(scores: Dict[str, float]) -> Dict[str, int]:
-    """{key: score} -> {key: 1-99}, higher score = higher rank (like IBD's RS rating; pandas rank)."""
-    if len(scores) == 1:
-        return {k: 99 for k in scores}
-    s = pd.Series(scores, dtype=float)
-    ranks = (s.rank(method="first") - 1) / (len(s) - 1)
-    return {k: int(round(1 + 98 * r)) for k, r in ranks.items()}

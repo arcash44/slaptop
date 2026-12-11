@@ -1,9 +1,9 @@
 """
-What every RATED algorithm shares: each stock that fits the algorithm's pattern gets a 1-5
+What every algorithm shares: each stock that fits the algorithm's pattern gets a 1-5
 rating, decided by rules that look at that stock alone, never at the others in the scan. So a
 4 means the same on every fund and every day, and saved ratings compare across scans.
 
-A rated algorithm module (fibonacci.py, ...) writes:
+An algorithm module (fibonacci.py, ...) writes:
     REASONS, RATINGS           {key: text} for every NO and left-out reason; {stars: (label, meaning)}
     EXCLUDED                   the REASONS keys of stocks that don't fit the pattern (left out)
     <Name>Result(RatedResult)  its own flat fields, with REASONS and RATINGS as class attributes
@@ -11,18 +11,15 @@ A rated algorithm module (fibonacci.py, ...) writes:
     check_watchlist(...)       sets eligible, signal ("YES" = a 4 or a 5), reasons and rating
     report = reporter(EXCLUDED, tiebreak=lambda r: ...)
 
-and imports LAYOUT, GROUPS, RATED and Report from here, which completes the algorithm contract
-in __init__.py. The page shows one list, "top": every stock rated always_show_rating or more,
-however many, then the next best until the list has max_shown rows.
+and imports Report from here, which completes the algorithm contract in __init__.py. The page
+shows one list, "top": every stock rated always_show_rating or more, however many, then the
+next best until the list has max_shown rows.
 """
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
-LAYOUT = "rated"
-GROUPS = ("top",)
-RATED = True                      # results carry a 1-5 rating, saved by ../rating_service.py
 STARS = (5, 4, 3, 2, 1)           # every rating, best first
 
 
@@ -82,7 +79,7 @@ def reporter(excluded: Sequence[str], tiebreak: Tiebreak,
              extra_counts: Optional[Callable[[List[RatedResult]], Dict[str, Any]]] = None
              ) -> Callable[[List[RatedResult], Report], dict]:
     """
-    The report() of a rated algorithm: the page's one list, "top" (shown(), best first), and
+    An algorithm's report(): the page's one list, "top" (shown(), best first), and
     counts. Stocks left out are only counted, by their EXCLUDED reason; those that fit, by
     rating. extra_counts(ranked) adds an algorithm's own numbers (Fibonacci's stages).
     """
@@ -105,4 +102,4 @@ def reporter(excluded: Sequence[str], tiebreak: Tiebreak,
     return report
 
 
-__all__ = ["LAYOUT", "GROUPS", "RATED", "STARS", "Report", "RatedResult", "rank", "shown", "reporter"]
+__all__ = ["STARS", "Report", "RatedResult", "rank", "shown", "reporter"]

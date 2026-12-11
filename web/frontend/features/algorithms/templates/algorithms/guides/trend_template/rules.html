@@ -1,0 +1,36 @@
+{% extends "algorithms/guides/_layout.html" %}
+{# The Rules column: passed / failed of the eight RULES (backend algorithms/trend_template.py),
+   drawn by static/trend_template.js; texts.rules. #}
+
+{% set help = {
+  "price_above_150_200": "The close is above both long-term averages.",
+  "ma150_above_200": "The 150-day average is above the 200-day.",
+  "ma200_rising": "The 200-day average is higher than " ~ cfg.TT_RISING_DAYS ~ " trading days ago (Minervini: at least a month, ideally 4-5).",
+  "ma50_above_150_200": "The 50-day average is above the 150-day and the 200-day.",
+  "price_above_50": "The close is above the 50-day average.",
+  "above_52w_low": "At least " ~ cfg.TT_MIN_ABOVE_LOW_PCT | round | int ~ "% above its 52-week low.",
+  "near_52w_high": "Within " ~ cfg.TT_MAX_BELOW_HIGH_PCT | round | int ~ "% of its 52-week high.",
+  "relative_strength": "An RS rating of " ~ cfg.TT_MIN_RS ~ " or more (against the " ~ cfg.RS_REFERENCE_FUND ~ " companies).",
+} %}
+
+{% block guide %}
+<section class="card">
+  <h2 class="guide__heading">What the cell shows</h2>
+  <div class="guide__card">
+    <div class="guide__sample guide__cell"><span>7/{{ texts.rules | length }}</span></div>
+    <div class="guide__body">
+      <p class="guide__text">How many of the eight rules the stock passes. Hover it to see the ones it fails.</p>
+    </div>
+  </div>
+</section>
+
+<section class="card">
+  <h2 class="guide__heading">The eight rules</h2>
+  <dl class="guide__list">
+    {% for key, text in texts.rules.items() %}
+    <dt>{{ loop.index }}. {{ text }}</dt>
+    <dd>{{ help[key] }}</dd>
+    {% endfor %}
+  </dl>
+</section>
+{% endblock %}

@@ -1,4 +1,4 @@
-// P/E's own cell in the rated results table (templates/algorithms/layouts/rated.html, columns:
+// P/E's own cell in the results table (templates/algorithms/page.html, columns:
 // methods/pe_ratio.html): where today's P/E falls in the stock's own history, and that history's
 // median (backend: algorithms/pe_ratio.py). Words come from the results (data.texts.pe_range).
 (function () {
