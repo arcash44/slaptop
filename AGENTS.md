@@ -180,7 +180,9 @@ secrets come from Secrets Manager, never baked into the image.
   (9 requests/s; it counts per user, not per machine) and new scans per visitor
   (`NEW_RUNS_PER_MINUTE`). Without Redis, or while Redis is down, each process counts on its
   own (split `ALPACA_RATE_BUDGET` by hand then); Alpaca's own rate headers and 429 retries are
-  the last guard. To launch for many visitors, do all of these:
+  the last guard. The funds page's "today's move" card costs 2 Alpaca calls (one snapshot batch,
+  1 on a paid plan) per fund every `MOVERS_CACHE_SECONDS` (60), however many visitors look.
+  To launch for many visitors, do all of these:
   - [ ] Set `CACHE_URL=redis://<elasticache>:6379/0` on **both** the web service and the
         precompute task (ElastiCache Redis 5 or newer: the shared counting uses a Lua script
         with `TIME`). Without it, budgets are per process and `ALPACA_RATE_BUDGET` must be

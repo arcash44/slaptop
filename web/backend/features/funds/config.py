@@ -65,12 +65,26 @@ LINK_TEXT = "See what's in {symbol}"     # other pages' link to a fund's holding
 SHOW_WEIGHT_BARS = True   # the bar next to each weight
 MAX_ROWS = 0              # holdings listed per fund; 0 = all of them
 TOP_N_SUMMARY = 10        # the "Top 10 = 36%" figure above the table
+OTHER_SECTOR = "Other"    # sector name for companies the issuer gives none
+OTHER_LABEL = "Cash and other holdings"   # heading above cash, futures and holdings not listed in the US
+CONCENTRATION_HINT = ("How many equal-weight stocks the fund behaves like (1 / the sum of "
+                      "squared weights). Far below the number of companies = concentrated.")
+
+
+# ---------------------------------------------------------------- today's move
+# The card above the table: the fund's approximate move today, and the holdings that moved it
+# most. Prices for all of them come in one snapshot request (2 Alpaca calls on the free plan).
+MOVERS_HOLDINGS = 100     # checked over this many largest companies (most of any fund's weight)
+MOVERS_SHOWN = 5          # holdings listed as pushing up, and as pulling down
+MOVERS_CACHE_SECONDS = 60   # reuse a fund's prices this long, for every visitor and copy
 
 
 # ---------------------------------------------------------------- fund search
 SEARCH_SUGGESTIONS = 8    # suggestions in the dropdown
 FEATURED_BOOST = 3        # score bonus so ties go to the funds in FUNDS
 SEARCH_CACHE_SECONDS = 300   # reuse the suggestions for a query this long
+SEARCH_POOL = 200         # matches ranked before the top ones are picked (wide, so FEATURED_BOOST
+                          # can lift the toggle-bar funds)
 
 
 # ---------------------------------------------------------------- data sources

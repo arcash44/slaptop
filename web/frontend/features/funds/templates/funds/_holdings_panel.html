@@ -1,12 +1,33 @@
-{# Holdings panel, filled by funds.js from /api/v1/funds/<FUND>/holdings.
-   Table options come from config.py (cfg). Used by the main funds page (inside the toggle) and the single-fund page. #}
+{# Holdings panel, filled by funds.js from /api/v1/funds/<FUND>/holdings and .../movers.
+   Variables: fund, on_toggle, toggle (page.html); table options from config.py (cfg). In order:
+   other features' links for each toggle fund (only the selected one shown), today's move,
+   the sectors (each a filter), the summary and text filter, the companies, and the rest
+   (cash and other holdings). #}
 <div class="card funds__panel" id="fund-panel"
      data-weight-bars="{{ 'true' if cfg.SHOW_WEIGHT_BARS else 'false' }}" data-max-rows="{{ cfg.MAX_ROWS }}"
-     {% if tabbed %}role="tabpanel" aria-labelledby="fund-tab-{{ symbol }}"{% endif %}>
+     {% if on_toggle %}role="tabpanel" aria-labelledby="fund-tab-{{ fund.symbol }}"{% endif %}>
+  {% if on_toggle %}
+  {% for f in toggle %}
+  {% set links = links_for(f.symbol) %}
+  <p class="page-header__links funds__links" data-fund-links="{{ f.symbol }}"{% if f.symbol != fund.symbol %} hidden{% endif %}>
+    {% for href, label in links %}<a href="{{ href }}">{{ label }} →</a>{% endfor %}
+  </p>
+  {% endfor %}
+  {% endif %}
+
+  <section class="funds__movers" data-fund-movers hidden aria-live="polite">
+    <h2 class="funds__movers-title" data-movers-title></h2>
+    <dl class="funds__movers-list">
+      <dt>Pushing up</dt><dd data-movers-up></dd>
+      <dt>Pulling down</dt><dd data-movers-down></dd>
+    </dl>
+    <p class="funds__movers-note muted" data-movers-note></p>
+  </section>
+
   <div class="funds__summary">
     <div>
-      <h2 class="funds__fund-name" data-fund-name>{{ symbol }}</h2>
-      <div class="funds__meta muted" data-fund-meta></div>
+      <h2 class="funds__fund-name" data-fund-name>{{ fund.symbol }}</h2>
+      <div class="funds__meta muted" data-fund-meta data-concentration-hint="{{ cfg.CONCENTRATION_HINT }}"></div>
     </div>
     <label class="funds__filter">
       <span class="visually-hidden">Filter holdings</span>
@@ -14,17 +35,26 @@
     </label>
   </div>
 
+  <div class="funds__sectors" data-fund-sectors role="group" aria-label="Filter by sector" hidden></div>
+
   <div class="funds__state" data-fund-state>Loading holdings…</div>
 
   <table class="data-table funds__table" data-fund-table hidden>
     <thead>
       <tr>
         <th scope="col" class="funds__col-rank">#</th>
-        <th scope="col">Company</th>
+        <th scope="col" class="funds__col-company">Company</th>
         <th scope="col" class="funds__col-symbol">Ticker</th>
         <th scope="col" class="funds__col-weight">Weight</th>
       </tr>
     </thead>
     <tbody data-fund-rows></tbody>
   </table>
+
+  <section class="funds__other" data-fund-other hidden>
+    <h3 class="funds__other-title">{{ cfg.OTHER_LABEL }} <span class="muted" data-other-weight></span></h3>
+    <table class="data-table funds__table">
+      <tbody data-other-rows></tbody>
+    </table>
+  </section>
 </div>

@@ -32,8 +32,9 @@ def test_ssga_parse():
     snap = Ssga().parse(_ssga_xlsx(GOOD), "dia", "https://x")
     assert snap.fund_symbol == "DIA" and snap.as_of == "2026-12-03" and snap.source_url == "https://x"
     gs, cat, cash = snap.holdings
-    assert (gs.symbol, gs.name, gs.weight, gs.shares, gs.sector) == ("GS", "Goldman Sachs Group Inc", 9.77, 5000, "Financials")
-    assert cat.shares is None and cash.symbol == "" and cash.sector is None
+    assert (gs.symbol, gs.name, gs.weight, gs.sector) == ("GS", "Goldman Sachs Group Inc", 9.77, "Financials")
+    assert cat.sector == "Industrials" and cash.symbol == "" and cash.sector is None
+    assert not hasattr(gs, "shares")                                    # read by nothing: not kept
 
 
 def test_ssga_parse_problems():
@@ -61,7 +62,7 @@ def test_ssga_download_and_storage(monkeypatch):
     assert seen[0].endswith("holdings-daily-us-en-dia.xlsx") and len(snap.holdings) == 3
     assert "slaptop" in source.session.headers["User-Agent"] and not snap.stale
     assert source.fetch("dia", max_age=3600).holdings == snap.holdings and len(seen) == 1   # kept in storage
-    assert storage().read_text("funds/DIA.json")
+    assert storage().read_text("funds/v2/DIA.json") and storage().read_text("funds/DIA.json") is None
 
     def down(url, **kw):
         raise requests.ConnectionError("no route")

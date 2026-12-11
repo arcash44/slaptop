@@ -1,11 +1,9 @@
 {# Algorithms header: the shared page header (partials/page_header.html), then the algorithm
    picker. Each pill keeps the current fund or stock (algo_url); the info button at the end
-   explains the selected one (_about.html).
+   explains the selected one (_about.html). Under the title: other features' pages for the
+   target (links_for: its chart, a fund's holdings).
    Variables: cfg, algorithms, algo, target, algo_url, message, method #}
-{% set links = [(path_for("stock_page", symbol=target.symbol), "See " ~ target.symbol ~ "'s chart")] if target and target.kind == "stock"
-          else [(path_for("fund_page", symbol=target.symbol), "See what's in " ~ target.symbol)] if target and has_feature("funds")
-          else [] %}
-{% with title=cfg.PAGE_TITLE, subtitle=cfg.PAGE_SUBTITLE, links=links %}
+{% with title=cfg.PAGE_TITLE, subtitle=cfg.PAGE_SUBTITLE, links=(links_for(target.symbol) if target else []) %}
   {% include "partials/page_header.html" %}
 {% endwith %}
 

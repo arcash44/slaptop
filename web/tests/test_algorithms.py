@@ -92,7 +92,9 @@ def test_one_stock_page(client):
 
 def test_fund_page_links_to_its_holdings(client):
     page = client.get("/algorithms/fibonacci?fund=DIA").text
-    assert 'href="/funds/DIA"' in page and "Running on up to" in page
+    stock = client.get("/algorithms/fibonacci?stock=AAPL").text            # a stock: its chart, no holdings
+    assert 'href="/stock/AAPL"' in stock and 'href="/funds' not in stock.split("<main>")[1]
+    assert 'href="/funds?fund=DIA"' in page and "Running on up to" in page
     assert 'href="/algorithms/pe_ratio?fund=DIA"' in page                 # picker keeps the fund
 
 

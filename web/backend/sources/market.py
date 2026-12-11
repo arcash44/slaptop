@@ -75,6 +75,17 @@ class MarketData:
         with _alpaca_call():
             return self.ds.get_snapshot(symbol)
 
+    def snapshots(self, symbols: List[str]) -> pd.DataFrame:
+        """Every symbol's latest price and change since the previous close, one row each (index:
+        symbol; columns price, change_pct, price_time, ...). 2 Alpaca calls whatever the count."""
+        with _alpaca_call():
+            return self.ds.get_snapshots(symbols)
+
+    @property
+    def delayed(self) -> bool:
+        """Whether prices may be delayed (up to 15 minutes) on this Alpaca plan."""
+        return not self.ds.config.IS_PAID
+
     def clock(self) -> dict:
         with _alpaca_call():
             return self.ds.get_clock()

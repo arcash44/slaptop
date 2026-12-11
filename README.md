@@ -4,7 +4,8 @@ Stock research website for US stocks and ETFs:
 
 - **Stocks**: search any ticker or company name, see its latest price and an interactive chart.
 - **Funds**: what's inside the big index and sector funds (SPY, DIA, XLK, ...), from the issuer's
-  daily holdings file, with links to every company.
+  daily holdings file: how concentrated the fund is, its sector weights, today's biggest movers
+  and what drove the fund's move, and links to every company.
 - **Algorithms**: run a signal over every company in a fund, or on one stock: P/E ratio from SEC
   filings, a Fibonacci retracement of a big rally, Minervini's Trend Template, Connors' RSI(2)
   pullback. Each one explains its method and cites its sources.
@@ -104,7 +105,7 @@ changes. Turn a feature off with `DISABLED_FEATURES=<name>`.
 | Change how search matches tickers | `alpaca/data_stream/symbols.py` (scoring documented at the top) |
 | Change what counts as a "fund" | `is_fund` in `alpaca/data_stream/symbols.py` |
 | Add a nickname ("google" → GOOGL) | `alpaca/data_stream/symbol_aliases.json` |
-| Change the funds in the toggle, page text, table options | `web/backend/features/funds/config.py` |
+| Change the funds in the toggle, page text, table options, the movers card (`MOVERS_*`) | `web/backend/features/funds/config.py` |
 | Add a holdings source (Vanguard, iShares, ...) | a file in `web/backend/sources/` + a line in `SOURCES` there + a line in `ISSUER_SOURCES` (funds/config.py) |
 | Add any other outside service | a file in `web/backend/sources/` (rules in `sources/__init__.py`), called from a feature's `service.py` |
 | Change which fund stands in for VOO, QQQ, SOXX, ... (on every page) | `STAND_INS` in `web/backend/features/funds/config.py` |

@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{# The one funds page (backend view_service.py context): a toggle-bar fund (on_toggle: the bar,
+   the funds title), any other fund (its name, a back link, other features' links), or a message
+   (an unknown fund, a search with no match). A fund with no holdings source shows `unavailable`
+   and a link to its stand-in instead of the holdings panel, so no API request is made. #}
+
+{% block title %}{{ fund.symbol ~ " · " if fund else "" }}{{ cfg.PAGE_TITLE }} · {{ app_name }}{% endblock %}
+
+{% block content %}
+<section class="funds" {% if fund and fund.available %}data-funds data-selected="{{ fund.symbol }}"
+         data-holdings-api="{{ api('/funds/{symbol}/holdings') }}" data-movers-api="{{ api('/funds/{symbol}/movers') }}"
+         data-stock-base="{{ path_prefix('stock_page') }}"{% endif %}>
+  {% if on_toggle %}
+    {% with title=cfg.PAGE_TITLE, subtitle=cfg.PAGE_SUBTITLE, back=False %}{% include "funds/_header.html" %}{% endwith %}
+
+    {# Toggle bar: one option per fund. Styles: components/toggle.css #}
+    <div class="toggle funds__toggle" role="tablist" aria-label="Choose a fund" data-funds-toggle
+         data-toggle-count="{{ toggle | length }}" data-toggle-index="{{ selected_index }}">
+      <span class="toggle__thumb" aria-hidden="true"></span>
+      {% for f in toggle %}
+      <button class="toggle__option" role="tab" type="button" id="fund-tab-{{ f.symbol }}"
+              aria-selected="{{ 'true' if f.symbol == fund.symbol else 'false' }}"
+              aria-controls="fund-panel" tabindex="{{ '0' if f.symbol == fund.symbol else '-1' }}"
+              data-fund="{{ f.symbol }}">
+        <span class="toggle__label">{{ f.label }}</span>
+        <span class="toggle__sublabel">{{ f.symbol }}</span>
+      </button>
+      {% endfor %}
+    </div>
+  {% else %}
+    {% with title=(fund.name if fund else "Fund search"),
+            subtitle=((fund.symbol ~ (" · " ~ fund.issuer if fund.issuer else "")) if fund else None),
+            back=True, links=(links_for(fund.symbol) if fund and fund.available else []) %}
+      {% include "funds/_header.html" %}
+    {% endwith %}
+  {% endif %}
+
+  {% if fund and fund.available %}
+    {% include "funds/_holdings_panel.html" %}
+  {% elif fund %}
+    <div class="notice" role="status">
+      <strong>{{ unavailable }}</strong>
+      {% if stand_in %}<p class="notice__hint"><a href="{{ stand_in_url }}">See {{ stand_in.symbol }} ({{ stand_in.label }}) →</a></p>{% endif %}
+    </div>
+  {% elif message %}
+    <div class="notice" role="status">
+      <strong>{{ message }}</strong>
+      <p class="notice__hint muted">{{ cfg.SEARCH_HINT }}</p>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

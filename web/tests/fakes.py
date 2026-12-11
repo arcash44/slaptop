@@ -14,11 +14,16 @@ HOLDINGS = {
             ("GOOG", "Alphabet Inc C", 1.8), ("BRK.B", "Berkshire Hathaway B", 1.7), ("TSLA", "Tesla Inc", 1.6),
             ("JPM", "Jpmorgan Chase", 1.4), ("GS", "Goldman Sachs", 0.7), ("CAT", "Caterpillar", 0.6),
             ("ROST", "Ross Stores", 0.2), ("XOM", "Exxon Mobil", 0.9), ("IPO", "Brand New Listing", 0.05),
-            ("ZZZZ", "Not Listed Co", 0.01), ("", "Us Dollar", 0.1)],
+            ("ZZZZ", "Not Listed Co", 0.01), ("", "Us Dollar", 0.1), ("ESZ6", "S&P500 Emini Fut Dec26", 0.3)],
     "DIA": [("GS", "Goldman Sachs", 9.8), ("CAT", "Caterpillar", 6.9), ("MSFT", "Microsoft Corp", 5.4),
             ("AAPL", "Apple Inc.", 3.8), ("JPM", "Jpmorgan Chase", 3.0)],
     "XLK": [("NVDA", "Nvidia Corp", 14.0), ("AAPL", "Apple Inc.", 13.0), ("MSFT", "Microsoft Corp", 12.0)],
 }
+# GICS sectors as the issuer gives them; IPO has none (shown as OTHER_SECTOR).
+SECTORS = {"AAPL": "Information Technology", "MSFT": "Information Technology", "NVDA": "Information Technology",
+           "AMZN": "Consumer Discretionary", "TSLA": "Consumer Discretionary", "ROST": "Consumer Discretionary",
+           "META": "Communication Services", "GOOGL": "Communication Services", "GOOG": "Communication Services",
+           "BRK.B": "Financials", "JPM": "Financials", "GS": "Financials", "CAT": "Industrials", "XOM": "Energy"}
 
 
 class FakeHoldingsSource:
@@ -30,7 +35,7 @@ class FakeHoldingsSource:
         self.failing = set()          # funds whose download fails (the stored copy, if any, is used)
 
     def fetch(self, fund_symbol: str, max_age: float) -> HoldingsSnapshot:
-        got = cached_download(f"funds/{fund_symbol.upper()}.json", max_age,
+        got = cached_download(f"funds/v2/{fund_symbol.upper()}.json", max_age,
                               lambda: self.download(fund_symbol).to_dict())
         return HoldingsSnapshot.from_dict(got.value, stale=got.stale)
 
@@ -41,7 +46,7 @@ class FakeHoldingsSource:
         return HoldingsSnapshot(
             fund_symbol=fund_symbol, as_of="2026-12-03", source=self.name,
             source_url=f"https://issuer.example/{fund_symbol}.xlsx",
-            holdings=[Holding(sym, name, w, shares=1000.0) for sym, name, w in HOLDINGS[fund_symbol]])
+            holdings=[Holding(sym, name, w, SECTORS.get(sym)) for sym, name, w in HOLDINGS[fund_symbol]])
 
 
 # ---------------------------------------------------------------- SEC earnings

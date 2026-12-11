@@ -103,6 +103,8 @@
   --algo-muted:             var(--color-text-muted);
   --algo-good:              var(--color-up);          /* a good sign: YES, bouncing, 4-5 stars */
   --algo-bad:               var(--color-down);        /* a broken setup: fell through */
+  --funds-up:               var(--color-up);          /* funds page: holdings pushing the fund up */
+  --funds-down:             var(--color-down);        /* ... and pulling it down */
   --algo-link-hover:        var(--color-text);        /* company names and in-text links, on hover */
   --algo-selected-bg:       var(--color-accent);      /* the chosen fund / ratio button */
   --algo-selected-text:     var(--color-accent-contrast);
@@ -199,6 +201,9 @@
   --number-col-width:         4.5em;   /* right-aligned numbers (weights) */
   --col-rank-width:           3.5rem;
   --col-symbol-width:         6rem;
+  --funds-weight-col-width:   40%;     /* funds table: the weight column (bar + %) */
+  --funds-weight-col-width-narrow: 45%;   /* ... on phones (no bar) */
+  --funds-sector-name-width:  14em;    /* funds page: sector names beside their bars */
   --stat-min-width:           140px;   /* stock page stat boxes */
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 16px rgb(0 0 0 / 0.04);
   --shadow-popover: 0 8px 28px rgb(0 0 0 / 0.12);

@@ -75,15 +75,15 @@ class TargetService:
         return self._fund(fund) if fund else None
 
     def members(self, target: Target) -> Dict[str, dict]:
-        """The companies a run checks: {symbol: {"name", "weight"}}. A fund's largest holdings
-        that are listed stocks, up to MAX_TICKERS, by weight (weight None for a stock)."""
+        """The companies a run checks: {symbol: {"name", "weight"}}. The fund's companies, up to
+        MAX_TICKERS, by weight (weight None for a stock)."""
         if target.kind == "stock":
             return {target.symbol: {"name": target.name, "weight": None}}
         out: Dict[str, dict] = {}
         for h in self.funds.holdings(target.symbol)["holdings"]:
             if len(out) >= self.cfg.MAX_TICKERS:
                 break
-            if h["has_page"] and h["symbol"] not in out:
+            if h["symbol"] not in out:
                 out[h["symbol"]] = {"name": h["name"], "weight": h["weight"]}
         return out
 
