@@ -54,7 +54,17 @@
   };
 
   // ---------------------------------------------------------------- Stage, Support
-  cells.stage = (r, data) => el("td", `algo-stage algo-stage--${r.stage}`, data.texts.stage_labels[r.stage]);
+  // The stage, and under it what confirms the setup: the price a bounce closed above (the touch
+  // day's high), and a quiet pullback.
+  cells.stage = (r, data) => {
+    const td = el("td", `algo-stage algo-stage--${r.stage}`, data.texts.stage_labels[r.stage]);
+    const words = data.texts.confirmations;
+    const notes = [];
+    if (r.stage === "bouncing") notes.push(`${words.closed_above} ${format.money(r.touch_high)}`);
+    if (r.quiet_pullback) notes.push(words.quiet_pullback);
+    if (notes.length) td.appendChild(el("div", "algo-sub muted", notes.join(" · ")));
+    return td;
+  };
 
   // Short labels for each kind of support at the level; the full sentences on hover.
   cells.support = (r, data) => {

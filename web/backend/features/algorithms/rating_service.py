@@ -1,14 +1,15 @@
 """
-Each scan's 1-5 ratings, saved to the algorithm_ratings table (models.py) for other code to read.
+Each scan's 1-5 ratings, saved to the algorithm_ratings table (models.py), and read back to show
+how a stock's rating changed since the last scan.
 """
 from __future__ import annotations
 
 import logging
 from contextlib import AbstractContextManager
 from datetime import timedelta
-from typing import Callable, Iterable
+from typing import Callable, Dict, Iterable, Optional, Sequence
 
-from sqlalchemy import delete
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from ...core import clock, db
@@ -45,6 +46,26 @@ class RatingService:
             log.exception("Could not save %s ratings (the scan itself is fine)", run.algo_key)
             return 0
         return len(rows)
+
+    def previous(self, run: Run, symbols: Sequence[str]) -> Optional[Dict[str, int]]:
+        """
+        Each of these stocks' rating on the latest day before today that this algorithm and
+        settings were scanned ({} for a stock not rated then). None when there's no earlier
+        scan, or the database can't be read: then nothing can be compared. Never raises.
+        """
+        r = AlgorithmRating
+        same_run = (r.algorithm == run.algo_key, r.params == run.params_text)
+        try:
+            with self.session() as s:
+                day = s.scalar(select(func.max(r.scanned_on)).where(*same_run, r.scanned_on < clock.market_today()))
+                if day is None:
+                    return None
+                rows = s.execute(select(r.symbol, r.rating).where(*same_run, r.scanned_on == day,
+                                                                  r.symbol.in_(symbols)))
+                return {symbol: rating for symbol, rating in rows}
+        except Exception:
+            log.exception("Could not read earlier %s ratings (the scan itself is fine)", run.algo_key)
+            return None
 
 
 ratings = RatingService()

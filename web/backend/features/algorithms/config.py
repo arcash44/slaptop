@@ -106,8 +106,9 @@ FIB_MAX_TIME_RATIO = 1.0          # the pullback may last at most this many time
 # so a jumpy stock and a calm one get the same treatment.
 FIB_ATR_DAYS = 14                 # ATR length (Wilder: 14)
 FIB_TOLERANCE_ATR = 1.0           # the zone: the level +- this many ATRs
-FIB_TOUCH_DAYS = 5                # a daily low inside the zone this recently, then rising closes,
-FIB_TREND_DAYS = 5                # ...over this many days = bouncing off the level
+FIB_TOUCH_DAYS = 5                # the touch: the lowest low of this many days, inside the zone;
+                                  # a later close above that day's high = bouncing off the level
+FIB_TREND_DAYS = 5                # the toward/away trend that separates "approaching" from "above"
 FIB_MIN_DAYS = 50                 # fewer trading days than this = "not enough data"
 
 # Confluence: other support at the same price. YES = bouncing + at least FIB_MIN_CONFLUENCE.
@@ -125,7 +126,10 @@ FIB_CLUSTER_SWINGS = 3            # Fibonacci levels of the latest N smaller swi
 # Each stock is rated on its own, never against the others. 4 = a YES; a 5 also needs:
 FIB_RATING_MIN_SUPPORT = 2        # at least this many kinds of support at the level,
 FIB_RATING_MAX_DIP = 0.25         # a rally with no dip deeper than this share of it,
-FIB_RATING_MAX_ATR = 1.5          # and the price still within this many ATRs of the level
+FIB_RATING_MAX_ATR = 1.5          # the price still within this many ATRs of the level,
+FIB_QUIET_PULLBACK_RATIO = 0.8    # average volume since the peak at most this share of the
+                                  # rally's average volume (a quiet pullback; unknown: no 5),
+FIB_RATING_TREND_DAYS = 21        # and the FIB_SMA_DAYS average higher than this many days ago
 
 
 # ---------------------------------------------------------------- Trend Template (Minervini)

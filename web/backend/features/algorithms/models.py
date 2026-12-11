@@ -1,7 +1,8 @@
 """
 Database tables of the algorithms feature (backend/core/db.py: SQLite locally, RDS on AWS).
 
-algorithm_ratings: every stock's 1-5 rating from every scan, so other code (e.g. a future
+algorithm_ratings: every stock's 1-5 rating from every scan, so the results can show how a
+rating changed since the last scan (rating_service.previous), and other code (e.g. a future
 "strongest stock across all algorithms" page) can read them without re-running a scan.
 
     One row per algorithm, settings, stock and market day (KEY). A later scan the same day

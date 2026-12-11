@@ -25,4 +25,3 @@ Improvements to make as separate changes, in order:
    open/high/low/close/volume arrays) instead; `Bar` stays for building test data.
 2. **HTTP caching** of finished API results (`Cache-Control: private`), never of a 202.
 3. **In-page ratio switching**: the ratio chips use `slaptop.urlState` and a results cache.
-4. **A ratings reader** (`RatingService.latest()`) once a page needs saved ratings.

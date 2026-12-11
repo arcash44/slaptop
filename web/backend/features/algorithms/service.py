@@ -80,7 +80,8 @@ class RunService:
                wait=lambda self: self.cfg.RUN_TIMEOUT_SECONDS)
     def results(self, run: Run) -> dict:
         """
-        The run's results: the "top" list, each row with the company's name and fund weight
+        The run's results: the "top" list, each row with the company's name, fund weight and
+        rating on the last earlier scan (previous_rating; "compared" False when there's none)
         added, its TEXTS, and "stale" (True when the latest re-run failed and these are
         the last results kept). Raises HoldingsUnavailable, SourceError, UpstreamError or an
         input's own error (e.g. the SEC unreachable for earnings) when nothing is kept.
@@ -129,13 +130,16 @@ class RunService:
         results = module.check_watchlist(bars, settings, **needs)
         self.ratings.save(run, results)
         body = module.report(results, options)
-        body["top"] = [{**row, **members[row["symbol"]]} for row in body["top"]]
+        before = self.ratings.previous(run, [row["symbol"] for row in body["top"]])
+        body["top"] = [{**row, **members[row["symbol"]], "previous_rating": (before or {}).get(row["symbol"])}
+                       for row in body["top"]]
         return {
             "algorithm": algo.key,
             **run.target.to_dict(),
             "settings": {**asdict(settings), **asdict(options),
                          "max_tickers": self.cfg.MAX_TICKERS, "lookback_days": lookback},
             "texts": module.TEXTS,
+            "compared": before is not None,      # previous_rating is from an earlier scan
             "generated_at": clock.market_now().isoformat(timespec="seconds"),
             **body,
         }

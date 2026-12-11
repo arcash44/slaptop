@@ -120,6 +120,9 @@
 .algo-rating--3 { color: var(--algo-rating-3); }
 .algo-rating--2 { color: var(--algo-rating-2); }
 .algo-rating--1 { color: var(--algo-rating-1); }
+.algo-rating__change { color: var(--algo-muted); white-space: nowrap; }
+.algo-rating__change--up { color: var(--algo-rating-up); }
+.algo-rating__change--down { color: var(--algo-rating-down); }
 
 
 /* ==== 5. Column guides (templates/algorithms/guides/) ==================== */

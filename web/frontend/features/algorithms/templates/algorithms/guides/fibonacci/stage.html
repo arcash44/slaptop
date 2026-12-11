@@ -1,14 +1,15 @@
 {% extends "algorithms/guides/_layout.html" %}
 {# The Stage column: the five stages (backend algorithms/fibonacci.py, step 7; their labels:
-   texts.stage_labels). Settings: FIB_TOUCH_DAYS, FIB_TREND_DAYS, FIB_TOLERANCE_ATR. #}
+   texts.stage_labels; what confirms a setup: texts.confirmations). Settings: FIB_TOUCH_DAYS,
+   FIB_TREND_DAYS, FIB_TOLERANCE_ATR, FIB_QUIET_PULLBACK_RATIO. #}
 {% import "algorithms/guides/_sketches.html" as sketch %}
 
 {% set stages = [
   ("bouncing", "Touched the level and turned back up.",
-   "A daily low reached the zone in the last " ~ cfg.FIB_TOUCH_DAYS ~ " trading days, and closes over the last " ~ cfg.FIB_TREND_DAYS ~ " days are rising. This is the only stage that can be a YES.",
-   "The setup the method is looking for."),
-  ("testing", "Sitting in the zone, not turning up yet.",
-   "Today's close is inside the zone, but closes haven't started rising.",
+   "The touch day is the day with the lowest low of the last " ~ cfg.FIB_TOUCH_DAYS ~ " trading days, and that low reached the zone. Bouncing = a later close above the touch day's high (the price is shown under the stage). This is the only stage that can be a YES.",
+   "The setup the method is looking for: sellers ran out on the touch day, and buyers have since taken the price past it."),
+  ("testing", "Sitting in the zone, not turned up yet.",
+   "Today's close is inside the zone, but no close since the touch day has cleared its high (or the touch is today).",
    "It could hold and bounce, or keep sliding: wait and see."),
   ("approaching", "Coming down toward the level.",
    "Above the zone, and the gap to the level has been shrinking over the last " ~ cfg.FIB_TREND_DAYS ~ " days.",
@@ -26,6 +27,20 @@
   shaded band below: the level ± {{ "%g" | format(cfg.FIB_TOLERANCE_ATR) }} average daily range). The stage decides
   the <a href="{{ guide_url('signal') }}">Signal</a> and most of the
   <a href="{{ guide_url('rating') }}">Rating</a>.</p>
+
+<section class="card guide__card" id="trigger">
+  <div class="guide__sample">{{ sketch.trigger() }}</div>
+  <div class="guide__body">
+    <p class="guide__meaning">A bounce is a close above the touch day's high.</p>
+    <p class="guide__text">A rising price alone isn't enough: one strong day in the middle of a few can
+      lift the trend while the latest close is falling again. The day with the lowest low is where sellers
+      ran out; once a close clears that day's high, the level has held. Under the stage the cell shows
+      “{{ texts.confirmations.closed_above }} $…”, the high it cleared.</p>
+    <p class="guide__plain">“{{ texts.confirmations.quiet_pullback }}” means the pullback traded lighter than
+      the rally: average volume since the peak at most {{ "%g" | format(cfg.FIB_QUIET_PULLBACK_RATIO * 100) }}% of
+      the rally's. Heavy selling into the level is a warning; a quiet pullback is needed for a 5.</p>
+  </div>
+</section>
 
 <section class="guide__cards" aria-label="The stages">
   {% for key, meaning, how, plain in stages %}

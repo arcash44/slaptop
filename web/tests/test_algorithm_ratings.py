@@ -107,3 +107,45 @@ def test_ratings_older_than_the_retention_are_dropped_as_new_ones_are_saved(rati
         s.query(AlgorithmRating).update({"scanned_on": edge})     # exactly RATINGS_KEEP_DAYS old: kept
     ratings.save(fib_run(ratio=0.5), [rated])
     assert len(stored()) == 2
+
+
+# ---------------------------------------------------------------- the last scan's ratings
+def saved_days_ago(days, run, **ratings_by_symbol):
+    """Save these ratings for `run`, then date them `days` market days back."""
+    ratings.save(run, [fib.FibResult(s, eligible=True, rating=n) for s, n in ratings_by_symbol.items()])
+    with db.session() as s:
+        s.query(AlgorithmRating).where(AlgorithmRating.scanned_on == clock.market_today()).update(
+            {"scanned_on": clock.market_today() - timedelta(days=days)})
+
+
+def test_previous_is_the_latest_earlier_day_of_the_same_run_only(ratings_db):
+    run = fib_run(ratio=0.5)
+    assert ratings.previous(run, ["AAPL"]) is None                          # never scanned before
+    saved_days_ago(5, run, AAPL=1, MSFT=2)
+    saved_days_ago(2, run, AAPL=3)                                          # the latest earlier day
+    saved_days_ago(1, fib_run(ratio=0.618), AAPL=5)                         # other settings
+    saved_days_ago(1, Run.of(catalog.get("rsi2_pullback"), targets.find("SPY"), {}), AAPL=4)   # other algorithm
+    ratings.save(run, [fib.FibResult("AAPL", eligible=True, rating=4)])     # today's: not "before"
+    assert ratings.previous(run, ["AAPL", "MSFT", "GS"]) == {"AAPL": 3}     # MSFT wasn't rated that day
+    assert ratings.previous(run, ["GS"]) == {}
+
+
+def test_previous_never_fails_a_scan(temp_db, caplog):
+    assert ratings.previous(fib_run(), ["AAPL"]) is None                    # no table
+    assert "Could not read earlier fibonacci ratings" in caplog.text
+
+
+def test_rows_carry_the_rating_from_the_last_scan(ratings_db):
+    run = Run.of(catalog.get("rsi2_pullback"), targets.find("SPY"), {})
+    first = RunService().results(run)
+    assert first["compared"] is False and all(r["previous_rating"] is None for r in first["top"])
+    moved = first["top"][0]
+    with db.session() as s:                                   # today's scan becomes yesterday's ...
+        s.query(AlgorithmRating).update({"scanned_on": clock.market_today() - timedelta(days=1)})
+        s.query(AlgorithmRating).where(AlgorithmRating.symbol == moved["symbol"]).update(
+            {"rating": moved["rating"] % 5 + 1})              # ... with one stock rated differently
+    RunService.results.cache_clear()                          # a new scan: nothing kept in memory ...
+    again = RunService(cfg=copy_config(config, RESULTS_CACHE_SECONDS=0)).results(run)   # ... or storage
+    assert again["compared"] is True
+    assert {r["symbol"]: r["previous_rating"] for r in again["top"]} == {
+        r["symbol"]: (moved["rating"] % 5 + 1 if r["symbol"] == moved["symbol"] else r["rating"]) for r in first["top"]}

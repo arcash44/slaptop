@@ -12,8 +12,8 @@
   {{ "%.1f" | format(params.ratio * 100) }}% retracement is measured on a
   {{ "log" if cfg.FIB_LOG_SCALE else "straight-line" }} scale, with a zone of
   {{ cfg.FIB_TOLERANCE_ATR }} average true range either side.
-  <strong>YES</strong> = a daily low reached the zone in the last {{ cfg.FIB_TOUCH_DAYS }} days, closes are
-  now rising, and {% if cfg.FIB_MIN_CONFLUENCE > 1 %}{{ cfg.FIB_MIN_CONFLUENCE }} other kinds of{% else %}other{% endif %}
+  <strong>YES</strong> = the lowest low of the last {{ cfg.FIB_TOUCH_DAYS }} days reached the zone, a later
+  close has cleared the high of that day, and {% if cfg.FIB_MIN_CONFLUENCE > 1 %}{{ cfg.FIB_MIN_CONFLUENCE }} other kinds of{% else %}other{% endif %}
   support line up with the level (the {{ cfg.FIB_SMA_DAYS }}-day average, an old high, a smaller swing's
   Fibonacci level, or an RSI washout).
   Each stock that fits is rated 1&ndash;5 on its own: 4 is a YES, 5 a YES with

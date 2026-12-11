@@ -7,7 +7,7 @@ import pytest
 
 from backend.features.algorithms.algorithms import Bar
 from backend.features.algorithms.algorithms.indicators import (
-    atr, avg_volume, down_streak, pct_change, percentile, rsi, rsi_series, slope, sma)
+    atr, avg_volume, down_streak, pct_change, percentile, rsi_series, slope, sma)
 
 PRICES = [44.3, 44.1, 44.2, 43.6, 44.3, 44.8, 45.1, 45.4, 45.8, 46.1, 45.9, 46.0, 45.6, 46.3, 46.3,
           46.0, 46.4, 46.2, 45.6, 46.2]
@@ -31,16 +31,18 @@ def wilder_rsi(prices, n):
 
 
 @pytest.mark.parametrize("period", [2, 5, 14])
-def test_rsi_is_wilders_definition(period):
-    assert rsi(PRICES, period) == pytest.approx(wilder_rsi(PRICES, period))
+def test_rsi_series_is_wilders_definition_at_every_day(period):
+    series = rsi_series(PRICES, period)
+    assert len(series) == len(PRICES) and math.isnan(series[period - 1]) and not math.isnan(series[period])
+    assert all(series[i] == pytest.approx(wilder_rsi(PRICES[:i + 1], period)) for i in range(period, len(PRICES)))
 
 
-def test_rsi_edges():
-    assert rsi([1, 2, 3], 3) is None and rsi([1, 2], 0) is None       # not enough data / bad period
-    assert rsi([1, 2, 3, 4], 2) == 100.0                              # only gains
-    assert rsi([4, 3, 2, 1], 2) == 0.0                                # only losses
-    assert rsi(PRICES, 14, ago=1) == pytest.approx(wilder_rsi(PRICES[:-1], 14))   # a day earlier
-    assert rsi(PRICES, 14, ago=99) is None
+def test_rsi_series_edges():
+    assert rsi_series([1, 2, 3, 4], 2)[-1] == 100.0                   # only gains
+    assert rsi_series([4, 3, 2, 1], 2)[-1] == 0.0                     # only losses
+    assert all(math.isnan(x) for x in rsi_series([1, 2, 3], 3))       # not enough data
+    assert all(math.isnan(x) for x in rsi_series(PRICES[:2], 2)) and len(rsi_series([], 2)) == 0
+    assert all(math.isnan(x) for x in rsi_series(PRICES, 1))          # a 1-day RSI isn't one
 
 
 def wilder_atr(highs, lows, closes, n):
@@ -58,14 +60,6 @@ def test_atr_is_wilders_definition():
     assert atr(highs, lows, PRICES, 5) == pytest.approx(wilder_atr(highs, lows, PRICES, 5))
     assert atr(highs, lows, PRICES, 14) == pytest.approx(wilder_atr(highs, lows, PRICES, 14))
     assert atr([2, 2], [1, 1], [1.5, 1.5], 2) is None and atr(highs, lows, PRICES, 0) is None
-
-
-def test_rsi_series_is_rsi_at_every_day():
-    series = rsi_series(PRICES, 2)
-    assert len(series) == len(PRICES) and math.isnan(series[1]) and not math.isnan(series[2])
-    assert all(series[-1 - ago] == pytest.approx(rsi(PRICES, 2, ago)) for ago in range(len(PRICES) - 2))
-    assert all(math.isnan(x) for x in rsi_series(PRICES[:2], 2)) and len(rsi_series([], 2)) == 0
-    assert all(math.isnan(x) for x in rsi_series(PRICES, 1))                # a 1-day RSI isn't one
 
 
 def test_down_streak_counts_lower_closes_in_a_row():

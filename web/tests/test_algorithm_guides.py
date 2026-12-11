@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from backend.features.algorithms import config
+from backend.features.algorithms.algorithms import fibonacci as fib
 from backend.features.algorithms.algorithms import pe_ratio as pe
 from backend.features.algorithms.algorithms import rsi2_pullback as rsi2
 from backend.features.algorithms.algorithms import trend_template as tt
@@ -96,6 +97,9 @@ def test_rating_guide(client):
     assert 'id="ranking"' in html and f"{config.ALWAYS_SHOW_RATING} stars and up" in html  # how the list
     assert f"until the list has {config.MAX_SHOWN} stocks" in html                         # is chosen
     assert "for the same rating, the stock closest to its level first" in html
+    assert f"at most {config.FIB_QUIET_PULLBACK_RATIO * 100:.0f}% of the rally's" in html               # the 5's
+    assert f"higher than {config.FIB_RATING_TREND_DAYS} trading days ago" in html                      # confirmations
+    assert "↑ from 3" in html and "↓ from 4" in html and "algo-rating__change--up" in html   # the change badge
 
 
 def test_stage_guide(client):
@@ -103,6 +107,9 @@ def test_stage_guide(client):
     for stage in STAGES:
         assert f'id="stage-{stage}"' in html and f"algo-stage--{stage}" in html and STAGE_LABELS[stage] in html
     assert html.count('class="sketch sketch--mini"') == len(STAGES)          # a sketch of each
+    assert 'id="trigger"' in html and "close above the touch day's high" in html   # the bounce trigger
+    assert all(f"“{word}" in html for word in fib.CONFIRMATIONS.values())
+    assert f"at most {config.FIB_QUIET_PULLBACK_RATIO * 100:g}% of" in html
 
 
 def test_support_guide(client):

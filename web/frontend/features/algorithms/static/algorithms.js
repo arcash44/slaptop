@@ -86,8 +86,18 @@ window.slaptop.algos = (function () {
       .map(([key, text]) => ({ text, count: data.counts[key] }));
   }
 
+  // How the rating changed since the last scan: "↑ from 3", "↓ from 4", or "new" (not rated
+  // then); nothing when unchanged, or when there's no earlier scan to compare with.
+  function changeBadge(r, data) {
+    if (!data.compared || r.previous_rating === r.rating) return null;
+    if (r.previous_rating === null) return el("span", "algo-rating__change", "new");
+    const up = r.rating > r.previous_rating;
+    return el("span", `algo-rating__change algo-rating__change--${up ? "up" : "down"}`,
+              `${up ? "↑" : "↓"} from ${r.previous_rating}`);
+  }
+
   // ★★★★☆ and the rating's name, linked to its card in the Rating column guide
-  // (templates/algorithms/guides/<key>/rating.html); what it means on hover.
+  // (templates/algorithms/guides/<key>/rating.html), and how it changed; what it means on hover.
   function ratingCell(r, table, data) {
     const td = el("td", `algo-rating algo-rating--${r.rating}`);
     const stars = el("span", "algo-rating__stars", "★".repeat(r.rating) + "☆".repeat(5 - r.rating));
@@ -96,6 +106,8 @@ window.slaptop.algos = (function () {
     name.href = `${table.dataset.ratingsUrl}#rating-${r.rating}`;
     const line = el("div", "algo-sub");
     line.appendChild(name);
+    const change = changeBadge(r, data);
+    if (change) line.append(" ", change);
     td.append(stars, line);
     td.title = data.texts.ratings[r.rating].text;
     return td;

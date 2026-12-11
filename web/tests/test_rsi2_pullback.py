@@ -8,7 +8,7 @@ import pytest
 
 from backend.features.algorithms.algorithms import Bar
 from backend.features.algorithms.algorithms import rsi2_pullback as rsi2
-from backend.features.algorithms.algorithms.indicators import rsi, sma
+from backend.features.algorithms.algorithms.indicators import rsi_series, sma
 from backend.features.algorithms.algorithms.rated import Report
 from fakes import site_settings
 
@@ -56,8 +56,8 @@ def test_price_shapes_get_their_rating(closes, stars, reasons):
 
 def test_the_measures_of_a_deep_dip():
     r = check(DEEP)
-    assert r.rsi == pytest.approx(rsi(DEEP, 2)) and r.rsi < S.deep_rsi and r.down_days == 3
-    assert r.cum_rsi == pytest.approx(rsi(DEEP, 2) + rsi(DEEP[:-1], 2)) and r.cum_rsi < S.deep_cum_rsi
+    assert r.rsi == pytest.approx(rsi_series(DEEP, 2)[-1]) and r.rsi < S.deep_rsi and r.down_days == 3
+    assert r.cum_rsi == pytest.approx(sum(rsi_series(DEEP, 2)[-2:])) and r.cum_rsi < S.deep_cum_rsi
     assert r.below_exit and r.trend_rising and r.recently_oversold          # yesterday was oversold too
     assert r.price == 187 and r.exit_sma == round(sma(DEEP, 5), 2) and r.trend_sma == round(sma(DEEP, 200), 2)
     assert r.above_trend_pct == round((187 / sma(DEEP, 200) - 1) * 100, 2)
@@ -153,7 +153,7 @@ def test_with_no_price_or_volume_limits_yes_is_exactly_the_old_three_rules():
     results = rsi2.check_watchlist({sym: bars_from(c) for sym, c in stocks.items()}, no_limits)
     yes = {r.symbol for r in results if r.is_yes}
     rules = {sym for sym, c in stocks.items()
-             if c[-1] > sma(c, S.trend_sma) and rsi(c, S.rsi_period) <= S.max_rsi and c[-1] < sma(c, S.exit_sma)}
+             if c[-1] > sma(c, S.trend_sma) and rsi_series(c, S.rsi_period)[-1] <= S.max_rsi and c[-1] < sma(c, S.exit_sma)}
     assert yes == rules and 0 < len(yes) < sum(r.eligible for r in results)
 
 

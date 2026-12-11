@@ -8,11 +8,13 @@ Rules under test, in order:
                at least min_retrace given back, and a pullback no longer than the rally.
                Anything else is left out (not eligible).
   the scale    levels on a log scale by default (straight-line as a setting).
-  the stage    where the price is against the level's ATR zone: breached, bouncing,
-               testing, approaching, above.
+  the stage    where the price is against the level's ATR zone: breached, bouncing (the touch
+               bar reached the zone and a later close cleared its high), testing,
+               approaching, above.
   the signal   YES = bouncing, with at least min_confluence kinds of support at the level.
   the rating   1-5, each stock on its own result, top rule first:
                  5 strong   YES + enough support + clean rally + still near the level
+                            + a quiet pullback + the long-term average rising
                  4 good     YES
                  3 building bouncing without enough support, or testing with support
                  2 watch    testing without support, or approaching
@@ -26,7 +28,7 @@ from backend.features.algorithms.algorithms import Bar
 from backend.features.algorithms.algorithms import fibonacci as fib
 from backend.features.algorithms.algorithms.fibonacci import (
     EXCLUDED, RATINGS, REASONS, STAGES, FibResult, Rally, confluence, invalidation_ratio, is_strong,
-    pivots, rate)
+    pivots, quiet_pullback, rate, touch_bar)
 from fakes import site_settings
 
 # The rally rules and scale the step tests below are written for (the site's own values are
@@ -77,9 +79,13 @@ def rally_dip(bars, rally, log=LOG):
 START = date(2025, 1, 2)
 
 
-def bars_from(closes, spread=1.0):
-    """Daily bars from a list of closes; high/low sit `spread` around the close."""
-    return [Bar(START + timedelta(days=i), c, c + spread, c - spread, c, 1e6) for i, c in enumerate(closes)]
+def bars_from(closes, spread=1.0, volume=1e6, pullback_volume=None):
+    """Daily bars from a list of closes; high/low sit `spread` around the close. Volume is
+    `volume` a day, or pullback_volume after the peak (the last highest close)."""
+    peak = max(range(len(closes)), key=lambda i: (closes[i], i)) if closes else 0
+    return [Bar(START + timedelta(days=i), c, c + spread, c - spread, c,
+                pullback_volume if pullback_volume is not None and i > peak else volume)
+            for i, c in enumerate(closes)]
 
 
 def line(a, b, n):
@@ -91,7 +97,7 @@ def line(a, b, n):
 RALLY = line(100, 200, 100) + [200]
 APPROACH = RALLY + line(200, 140, 40) + [139, 138, 137, 136, 135]        # above the zone, closing in
 TESTING = RALLY + line(200, 133, 40) + [132, 131.5, 131, 130.7, 130.5]   # in the zone, still falling
-BOUNCE = RALLY + line(200, 131, 40) + [130.5, 130, 130.5, 131.5, 132.5]  # touched it, closes rising
+BOUNCE = RALLY + line(200, 131, 40) + [130.5, 130, 130.5, 131.5, 132.5]  # touched it, closed above that day's high
 BREACHED = RALLY + line(200, 124, 40) + [123.5, 123, 122.5, 122, 121.5]  # below the zone, above 78.6%
 ABOVE = RALLY + line(200, 140, 40) + [140, 140.5, 141, 141.5, 142]       # above the zone, rising
 NO_RSI = Settings(rsi_max=1)            # turns off the RSI washout, to test the other supports alone
@@ -291,6 +297,57 @@ def test_bounce_is_yes_with_its_numbers():
     assert d["reason_text"] == [] and d["confluence"] == ["rsi_washout"]
 
 
+# ---------------------------------------------------------------- the bounce trigger
+def test_the_touch_bar_is_the_lowest_low_of_the_last_touch_days():
+    bars = bars_from([10, 8, 9, 8, 11, 12])
+    assert touch_bar(bars, 5) == 3                                # equal lows: the latest
+    assert touch_bar(bars, 2) == 4 and touch_bar(bars, 99) == 3
+
+
+@pytest.mark.parametrize("tail,stage", [
+    ([130.5, 130, 130.5, 131.5, 132.5], "bouncing"),   # closed above the touch day's high (131)
+    ([130, 130.4, 130.6, 130.8, 130.9], "testing"),    # closes rising, but not above 131: no trigger
+    ([131, 130.8, 130.9, 131, 130], "testing"),        # the touch is today: never a bounce yet
+    ([131, 131, 131, 130, 133], "bouncing"),           # one sharp reversal day
+])
+def test_a_bounce_is_a_close_above_the_touch_bars_high(tail, stage):
+    r = check("X", bars_from(RALLY + line(200, 131, 40) + tail))
+    assert r.stage == stage and r.touch_high == min(tail) + 1
+
+
+def test_no_touch_no_touch_high():
+    r = check("X", bars_from(ABOVE))
+    assert r.stage == "above" and r.touch_high is None
+
+
+# ---------------------------------------------------------------- the 5-star confirmations
+@pytest.mark.parametrize("pullback_volume,quiet", [(5e5, True), (8e5, True), (8.1e5, False), (2e6, False)])
+def test_a_quiet_pullback_trades_lighter_than_the_rally(pullback_volume, quiet):
+    bars = bars_from(BOUNCE, pullback_volume=pullback_volume)
+    assert quiet_pullback(bars, fib.find_rally(bars, GAIN_PCT, FALL_PCT), 0.8) is quiet
+    assert check("X", bars).quiet_pullback is quiet
+
+
+def test_unknown_volume_is_no_quiet_pullback():
+    bars = bars_from(BOUNCE, volume=None)
+    assert quiet_pullback(bars, fib.find_rally(bars, GAIN_PCT, FALL_PCT), 0.8) is None
+    since_peak_unknown = bars_from(BOUNCE, pullback_volume=None)[:len(RALLY)] + bars_from(BOUNCE, volume=None)[len(RALLY):]
+    assert check("X", since_peak_unknown).quiet_pullback is None
+
+
+def test_the_long_term_trend_is_the_average_against_rating_trend_days_ago():
+    climb = [100.0] * 150 + BOUNCE                                   # the 200-day average rising
+    assert check("X", bars_from(climb)).trend_rising
+    assert not check("X", bars_from(climb), Settings(rating_trend_days=len(climb))).trend_rising   # can't tell
+    assert not check("X", bars_from(BOUNCE)).trend_rising             # too short for a 200-day average
+
+
+def test_a_strong_yes_on_real_bars_is_a_5():
+    r = check("X", bars_from([100.0] * 150 + BOUNCE, pullback_volume=5e5),
+              Settings(rating_min_support=1))
+    assert r.is_yes and r.quiet_pullback and r.trend_rising and r.rating == 5
+
+
 def test_zone_width_is_a_setting():
     assert check("T", bars_from(APPROACH), Settings(tolerance_atr=3)).stage == "testing"
 
@@ -402,8 +459,8 @@ def test_every_reason_has_text():
 # ---------------------------------------------------------------- step 10: the 1-5 rating
 def result(**kw):
     """A stock that fits the pattern; a strong YES unless told otherwise."""
-    base = dict(symbol="X", eligible=True, signal="YES", stage="bouncing",
-                confluence=["sma", "prior_high"], rally_dip=0.1, distance_atr=0.5)
+    base = dict(symbol="X", eligible=True, signal="YES", stage="bouncing", confluence=["sma", "prior_high"],
+                rally_dip=0.1, distance_atr=0.5, quiet_pullback=True, trend_rising=True)
     return FibResult(**{**base, **kw})
 
 
@@ -416,6 +473,9 @@ def test_a_yes_with_everything_going_for_it_is_5():
     dict(confluence=["sma"]),                     # only one kind of support
     dict(rally_dip=0.3),                          # a rally with a deep dip in it
     dict(distance_atr=2.0),                       # already run well away from the level
+    dict(quiet_pullback=False),                   # heavy selling into the level
+    dict(quiet_pullback=None),                    # volume unknown: never promote on missing data
+    dict(trend_rising=False),                     # the long-term average isn't rising
 ])
 def test_a_yes_missing_one_strong_mark_is_4(missing):
     assert rate(result(**missing), Settings()) == 4

@@ -50,11 +50,6 @@ def rsi_series(values: Sequence[float], period: int = 14) -> np.ndarray:
     return talib.RSI(_array(values), timeperiod=period)
 
 
-def rsi(values: Sequence[float], period: int = 14, ago: int = 0) -> Optional[float]:
-    """Wilder's RSI `ago` values back from the latest; None without enough data."""
-    return _last(rsi_series(values, period), ago)
-
-
 def atr(highs: Sequence[float], lows: Sequence[float], closes: Sequence[float],
         period: int = 14) -> Optional[float]:
     """Wilder's Average True Range of the latest bar, in price units (TA-Lib ATR)."""

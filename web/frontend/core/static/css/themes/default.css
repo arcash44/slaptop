@@ -118,6 +118,9 @@
   --algo-rating-3:          var(--color-accent);    /* Building: blue */
   --algo-rating-2:          var(--algo-muted);
   --algo-rating-1:          var(--algo-muted);
+  /* ... and how it changed since the last scan (↑ from 3, ↓ from 4) */
+  --algo-rating-up:         var(--algo-good);
+  --algo-rating-down:       var(--algo-bad);
   /* the Stage column, by stage */
   --algo-stage-bouncing:    var(--algo-good);
   --algo-stage-testing:     var(--algo-text);

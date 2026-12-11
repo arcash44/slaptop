@@ -18,8 +18,8 @@ How each choice follows the sources:
     (equal percentage moves count the same, as on a log chart).
   - "At the level" is a zone one ATR (average true range) either side of it, so a jumpy
     stock and a calm one are held to the same standard, not a fixed 2%.
-  - YES needs a confirmed bounce (price reached the zone and closes are now rising), not
-    just a stock still falling toward the level.
+  - YES needs a confirmed bounce (a rejection day in the zone, then a close above that day's
+    high), not just a stock still falling toward the level.
   - YES also needs confluence: another reason for support at the same price.
 
 The rally ("the pattern") must pass every gate, or the stock is left out entirely:
@@ -43,9 +43,10 @@ Then, for stocks that passed (all distances on the chosen scale):
 
     Step 6  fib_level()       level = high - (high - low) x ratio; the zone is level +- tolerance_atr ATRs
     Step 7  the stage         breached     closed below the zone
-                              bouncing     a low reached the zone in the last touch_days, and
-                                           closes over the last trend_days are rising
-                              testing      closing inside the zone, not turning up yet
+                              bouncing     the touch bar (touch_bar(): the lowest low of the last
+                                           touch_days) reached the zone, it isn't today, and
+                                           today's close is above its high (touch_high)
+                              testing      closing inside the zone, not turned up yet
                               approaching  above the zone, distance shrinking
                               above        above the zone, not heading toward it
     Step 8  confluence()      other support within confluence_atr ATRs of the level:
@@ -59,7 +60,11 @@ Then, for stocks that passed (all distances on the chosen scale):
                               on every scan, fund and day. The first rule that matches wins:
                               5 Strong    YES, with at least rating_min_support kinds of support,
                                           no dip inside the rally deeper than rating_max_dip of
-                                          it, and within rating_max_atr ATRs of the level
+                                          it, within rating_max_atr ATRs of the level, a quiet
+                                          pullback (quiet_pullback(): volume since the peak at
+                                          most quiet_pullback_ratio of the rally's; unknown
+                                          volume: no 5) and the sma_days average higher than
+                                          rating_trend_days ago (trend_rising)
                               4 Good      YES
                               3 Building  bouncing without enough support for a YES, or at
                                           the level (testing) with at least one kind of support
@@ -82,7 +87,7 @@ from typing import Dict, List, Mapping, Optional, Sequence
 
 from . import rated
 from .bars import Bar
-from .indicators import atr, rsi, slope, sma
+from .indicators import atr, avg_volume, rsi_series, slope, sma
 from .rated import RatedResult, Report
 
 NEEDS = ()                        # prices only
@@ -122,9 +127,12 @@ CONFLUENCE = {
 # Each kind's short name in the results table.
 CONFLUENCE_LABELS = {"sma": "avg", "prior_high": "old high", "fib_cluster": "cluster", "rsi_washout": "RSI"}
 
+# What confirms a setup, shown under its stage: the bounce's trigger, and a quiet pullback.
+CONFIRMATIONS = {"closed_above": "closed above", "quiet_pullback": "quiet pullback"}
+
 # Each rating's name and what it means, shown to people (step 10).
 RATINGS = {
-    5: ("Strong", "Bounced off the level with plenty of support, after a clean rally"),
+    5: ("Strong", "Bounced off the level with plenty of support, after a clean rally, on a quiet pullback in a rising trend"),
     4: ("Good", "Bounced off the level, with support"),
     3: ("Building", "Bouncing without enough support yet, or at the level with support"),
     2: ("Watch", "At the level without support, or coming down toward it"),
@@ -142,6 +150,7 @@ TEXTS = {
     "stage_labels": STAGE_LABELS,
     "confluence": CONFLUENCE,
     "confluence_labels": CONFLUENCE_LABELS,
+    "confirmations": CONFIRMATIONS,
     "ratings": {str(n): {"label": label, "text": text} for n, (label, text) in RATINGS.items()},
 }
 
@@ -157,8 +166,8 @@ class Settings:
     max_time_ratio: Optional[float]  # pullback days / rally days at most this (None = off)
     atr_days: int                    # average true range length
     tolerance_atr: float             # the zone: the level +- this many ATRs
-    touch_days: int                  # a low in the zone this recently starts a bounce
-    trend_days: int                  # recent trading days used to judge direction
+    touch_days: int                  # the touch bar: the lowest low of this many recent days
+    trend_days: int                  # recent trading days used to judge toward / away
     confluence_atr: float            # other support counts within this many ATRs
     min_confluence: int              # YES needs at least this many kinds of support
     sma_days: int                    # the moving average checked for confluence
@@ -168,7 +177,9 @@ class Settings:
     cluster_swings: int              # the latest N smaller swings checked for a cluster
     rating_min_support: int          # a 5 rating needs this many kinds of support ...
     rating_max_dip: float            # ... a rally with no dip deeper than this share of it ...
-    rating_max_atr: float            # ... and the price within this many ATRs of the level
+    rating_max_atr: float            # ... the price within this many ATRs of the level ...
+    quiet_pullback_ratio: float      # ... volume since the peak at most this share of the rally's ...
+    rating_trend_days: int           # ... and the sma_days average higher than this many days ago
     min_days: int                    # fewer trading days than this = "not enough data"
 
     def __post_init__(self):
@@ -214,6 +225,9 @@ class FibResult(RatedResult):
     distance_pct: Optional[float] = None  # |price - level| / level * 100
     distance_atr: Optional[float] = None  # (price - level) / ATR: negative = below the level
     stage: Optional[str] = None           # one of STAGES
+    touch_high: Optional[float] = None    # the touch bar's high: a close above it is the bounce
+    quiet_pullback: Optional[bool] = None # lighter volume since the peak than in the rally (None = unknown)
+    trend_rising: bool = False            # the sma_days average higher than rating_trend_days ago
     trend: Optional[str] = None           # distance to the level: "toward", "away", or "flat"
     trend_slope: Optional[float] = None   # change in distance per day (negative = closing in)
     confluence: List[str] = field(default_factory=list)   # keys of CONFLUENCE found
@@ -332,26 +346,44 @@ def confluence(bars: Sequence[Bar], rally: Rally, level: float, reach: float,
     inner = [Rally(bars[i].low, bars[i].date, rally.high, rally.high_date) for i in lows]
     if any(near(fib_level(r, ratio, settings.log_scale)) for r in inner for ratio in CLUSTER_RATIOS):
         found.append("fib_cluster")
-    momentum = [rsi(closes, settings.rsi_days, ago) for ago in range(settings.touch_days)]
-    if any(m is not None and m <= settings.rsi_max for m in momentum):
+    momentum = rsi_series(closes, settings.rsi_days)[-settings.touch_days:]
+    if any(m <= settings.rsi_max for m in momentum):                 # NaN (too early) is never <=
         found.append("rsi_washout")
     return found
 
 
-# ---------------------------------------------------------------- the check
-def _stage(bars: Sequence[Bar], zone_low: float, zone_high: float, trend: str,
-           settings: Settings) -> str:
-    """Where the price is relative to the zone (step 7)."""
+# ---------------------------------------------------------------- step 7
+def touch_bar(bars: Sequence[Bar], touch_days: int) -> int:
+    """The index of the lowest low of the last touch_days bars (the latest, of equal lows):
+    the rejection day, when sellers ran out."""
+    start = max(len(bars) - touch_days, 0)
+    return min(range(len(bars) - 1, start - 1, -1), key=lambda i: bars[i].low)
+
+
+def _stage(bars: Sequence[Bar], touch: Optional[int], zone_low: float, zone_high: float, trend: str) -> str:
+    """Where the price is relative to the zone; touch is the touch bar if it reached the zone."""
     price = bars[-1].close
-    touched = min(b.low for b in bars[-settings.touch_days:]) <= zone_high
-    rising = slope([b.close for b in bars[-settings.trend_days:]]) > 0
     if price < zone_low:
         return "breached"
-    if touched and rising:
+    if touch is not None and touch != len(bars) - 1 and price > bars[touch].high:
         return "bouncing"
     if price <= zone_high:
         return "testing"
     return "approaching" if trend == "toward" else "above"
+
+
+def quiet_pullback(bars: Sequence[Bar], rally: Rally, ratio: float) -> Optional[bool]:
+    """Average volume since the peak at most `ratio` x the rally's (completed days only);
+    None if either is unknown."""
+    since = bars[rally.high_index + 1:]
+    during = bars[rally.low_index:rally.high_index + 1]
+    after, before = avg_volume(since, len(since)), avg_volume(during, len(during))
+    if after is None or not before:
+        return None
+    return after <= ratio * before
+
+
+# ---------------------------------------------------------------- the check
 
 
 def check(symbol: str, bars: Sequence[Bar], settings: Settings) -> FibResult:
@@ -397,8 +429,8 @@ def check(symbol: str, bars: Sequence[Bar], settings: Settings) -> FibResult:
     res.eligible = True
 
     level = fib_level(rally, settings.ratio, log)
-    true_range = atr([b.high for b in bars], [b.low for b in bars], [b.close for b in bars],
-                     settings.atr_days)
+    closes = [b.close for b in bars]
+    true_range = atr([b.high for b in bars], [b.low for b in bars], closes, settings.atr_days)
     band = true_range * settings.tolerance_atr
     price = last.close
     res.level, res.atr = round(level, 4), round(true_range, 4)
@@ -411,7 +443,13 @@ def check(symbol: str, bars: Sequence[Bar], settings: Settings) -> FibResult:
     s = slope([abs(b.close - level) for b in bars[-settings.trend_days:]])
     res.trend_slope = round(s, 4)
     res.trend = "toward" if s < 0 else ("away" if s > 0 else "flat")
-    res.stage = _stage(bars, level - band, level + band, res.trend, settings)
+    touch = touch_bar(bars, settings.touch_days)
+    touched = bars[touch].low <= level + band
+    res.touch_high = bars[touch].high if touched else None
+    res.stage = _stage(bars, touch if touched else None, level - band, level + band, res.trend)
+    res.quiet_pullback = quiet_pullback(bars, rally, settings.quiet_pullback_ratio)
+    average, before = sma(closes, settings.sma_days), sma(closes, settings.sma_days, ago=settings.rating_trend_days)
+    res.trend_rising = before is not None and average > before
     res.confluence = confluence(bars, rally, level, true_range * settings.confluence_atr, settings)
 
     if res.stage != "bouncing":
@@ -434,7 +472,9 @@ def is_strong(r: FibResult, s: Settings) -> bool:
     """The extra bar a YES must clear to be rated 5."""
     return (len(r.confluence) >= s.rating_min_support
             and r.rally_dip <= s.rating_max_dip
-            and abs(r.distance_atr) <= s.rating_max_atr)
+            and abs(r.distance_atr) <= s.rating_max_atr
+            and r.quiet_pullback is True
+            and r.trend_rising)
 
 
 def rate(r: FibResult, s: Settings) -> int:
@@ -458,7 +498,7 @@ report = rated.reporter(EXCLUDED, tiebreak=lambda r: abs(r.distance_atr), extra_
 
 
 __all__ = ["NEEDS", "TEXTS", "Settings", "Report", "FibResult", "Rally",
-           "REASONS", "EXCLUDED", "STAGES", "STAGE_LABELS", "CONFLUENCE", "CONFLUENCE_LABELS", "RATINGS",
+           "REASONS", "EXCLUDED", "STAGES", "STAGE_LABELS", "CONFLUENCE", "CONFLUENCE_LABELS", "CONFIRMATIONS", "RATINGS",
            "LEVELS", "CLUSTER_RATIOS", "swing_low", "find_rally", "rally_dip", "invalidation_ratio",
-           "fib_level", "retracement", "pivots", "confluence", "check", "check_watchlist", "is_strong",
+           "fib_level", "retracement", "pivots", "confluence", "touch_bar", "quiet_pullback", "check", "check_watchlist", "is_strong",
            "rate", "stage_counts", "report"]
