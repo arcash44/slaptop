@@ -40,7 +40,7 @@ class ScreenResult:
     symbol: str
     passed: List[str] = field(default_factory=list)     # rule keys that passed
     failed: List[str] = field(default_factory=list)     # rule keys that failed, in RULES order
-    metrics: Dict[str, Optional[float]] = field(default_factory=dict)   # numbers to show
+    metrics: Dict[str, Optional[float]] = field(default_factory=dict)   # numbers to show, flat in the row
     score: float = 0.0                # ranks stocks: higher = stronger setup
     eligible: bool = True             # False = not enough data to judge
 
@@ -53,7 +53,7 @@ class ScreenResult:
         text = {**{k: f"Fails: {v}" for k, v in rules.items()}, NOT_ENOUGH_DATA: NOT_ENOUGH_DATA_TEXT}
         return {"symbol": self.symbol, "signal": self.signal, "eligible": self.eligible,
                 "passed": self.passed, "failed": self.failed, "rules_passed": len(self.passed),
-                "rules_total": len(rules), "metrics": self.metrics, "score": round(self.score, 4),
+                "rules_total": len(rules), **self.metrics, "score": round(self.score, 4),
                 "reasons": reasons, "reason_text": [text[r] for r in reasons]}
 
 

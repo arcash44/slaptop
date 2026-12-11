@@ -1,5 +1,5 @@
 // Shared by every algorithm page. Each result layout has its own script, <layout>.js
-// (fibonacci.js, screen.js, ranking.js), which gives start() what only it knows:
+// (rated.js, screen.js, ranking.js), which gives start() what only it knows:
 //   slaptop.algos.start(layout, {
 //     groups: { top: row },                  // each result list and its row builder, row(r, section, data)
 //     summary: (data) => ["...", "..."],     // the summary line's parts, joined with " · "
@@ -54,10 +54,20 @@ window.slaptop.algos = (function () {
     return td;
   }
 
-  // One cell per number column: <th data-metric="pe" data-format="num"> (templates/algorithms/_column.html).
-  function metricCells(r, section) {
-    return [...section.querySelectorAll("th[data-metric]")].map((th) =>
-      el("td", th.className, (format[th.dataset.format] || format.num)(r.metrics[th.dataset.metric])));
+  // Renderers for cells with more than one value, registered by each algorithm's own script
+  // (fibonacci.js, ...): cells.rally = (r, data) => td, for <th data-cell="rally">.
+  const cells = {};
+
+  // One cell per column header of the algorithm's own (templates/algorithms/_column.html), in
+  // order: <th data-metric="pe" data-format="num"> is the number r.pe; <th data-cell="rally">
+  // is drawn by cells.rally. A header's classes (a wide column's) go on its cells too.
+  function columnCells(r, section, data) {
+    return [...section.querySelectorAll("th[data-metric], th[data-cell]")].map((th) => {
+      const td = th.dataset.cell ? cells[th.dataset.cell](r, data)
+        : el("td", "", (format[th.dataset.format] || format.num)(r[th.dataset.metric]));
+      td.classList.add(...th.classList);
+      return td;
+    });
   }
 
   // "1 company", "500 companies"
@@ -138,5 +148,5 @@ window.slaptop.algos = (function () {
     }
   }
 
-  return { companyCell, signalCell, metricCells, companies, start };
+  return { companyCell, signalCell, cells, columnCells, companies, start };
 })();

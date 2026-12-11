@@ -4,11 +4,11 @@
 // The number columns come from the table headers (methods/<key>.html columns()).
 (function () {
   const { el, format } = window.slaptop;
-  const { companyCell, metricCells, companies, start } = window.slaptop.algos;
+  const { companyCell, columnCells, companies, start } = window.slaptop.algos;
 
-  function rankedRow(r, section) {
+  function rankedRow(r, section, data) {
     const tr = el("tr");
-    tr.append(el("td", "algo-rank", String(r.rank)), companyCell(r), ...metricCells(r, section));
+    tr.append(el("td", "algo-rank", String(r.rank)), companyCell(r), ...columnCells(r, section, data));
     return tr;
   }
 

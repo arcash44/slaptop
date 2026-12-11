@@ -8,12 +8,15 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import date
 from typing import List, Optional
 
 import pandas as pd
 
 import data_stream as ds
 
+from ..core import clock
+from ..core.cache import ttl_cache
 from ..core.errors import ServiceError, UnknownSymbol, UpstreamError
 
 MARKET_DATA_ERROR = "Market data provider error. Try again shortly."
@@ -76,13 +79,25 @@ class MarketData:
         with _alpaca_call():
             return self.ds.get_clock()
 
+    @ttl_cache(seconds=60)
+    def session_closed(self, day: date) -> bool:
+        """Whether the trading session of `day` (a market date, New York) is over, from Alpaca's
+        market clock, so early closes and holidays are right too. An earlier day is closed; today
+        is closed once the market isn't open and its next open is on a later day (before the open,
+        it's today: a pre-market bar counts as open). Asked once a minute at most."""
+        if day < clock.market_today():
+            return True
+        now = self.clock()
+        return not now["is_open"] and now["next_open"].date() > day
+
     def trading_days(self, start, end) -> pd.DataFrame:
         with _alpaca_call():
             return self.ds.get_trading_days(start=start, end=end)
 
-    def bars(self, symbols, timeframe: str, start, end=None) -> pd.DataFrame:
+    def bars(self, symbols, timeframe: str, start, end=None, adjust: str = "all") -> pd.DataFrame:
+        """OHLCV bars; adjust: "all" (splits and dividends, what charts show) or "split" (splits only)."""
         with _alpaca_call():
-            return self.ds.get_bars(symbols, timeframe, start=start, end=end)
+            return self.ds.get_bars(symbols, timeframe, start=start, end=end, adjust=adjust)
 
     def splits(self, start) -> pd.DataFrame:
         """Every company's stock splits since `start`."""

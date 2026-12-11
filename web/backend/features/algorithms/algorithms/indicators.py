@@ -5,6 +5,9 @@ TA-Lib is the standard open-source technical-analysis library (BSD license, in u
 2001); its definitions match the textbook ones (e.g. Wilder's RSI). This file only adapts
 it to plain lists of closes (oldest first) and returns None when there isn't enough data,
 so callers can treat "not enough history" explicitly. Credited on the site's /credits page.
+
+Volume is read only through avg_volume(), which skips today's bar while the session is open
+(its volume is None: bars.Bar), so no rule compares a partial day with full ones.
 """
 from __future__ import annotations
 
@@ -14,6 +17,8 @@ from typing import Dict, Optional, Sequence
 import numpy as np
 import pandas as pd
 import talib
+
+from .bars import Bar
 
 
 def _last(values: np.ndarray, ago: int = 0) -> Optional[float]:
@@ -64,6 +69,14 @@ def slope(values: Sequence[float]) -> float:
     if len(values) < 2:
         return 0.0
     return _last(talib.LINEARREG_SLOPE(_array(values), timeperiod=len(values)))
+
+
+def avg_volume(bars: Sequence[Bar], days: int) -> Optional[float]:
+    """Average shares traded a day over the last `days` bars whose volume is known (completed
+    days); None if no bar's volume is known."""
+    known = [b.volume for b in bars if b.volume is not None]
+    known = known[max(len(known) - days, 0):]
+    return sum(known) / len(known) if known else None
 
 
 def percentile_ranks(scores: Dict[str, float]) -> Dict[str, int]:

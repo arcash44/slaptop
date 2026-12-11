@@ -25,7 +25,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Dict, List, Mapping, Optional, Sequence
 
-from .bars import Bar, clean_bars
+from .bars import Bar
 from .indicators import pct_change, percentile_ranks, sma
 from .screen import GROUPS, LAYOUT, RATED, Report, ScreenResult, judge, rank, reporter, texts
 
@@ -64,8 +64,7 @@ def rs_score(closes: Sequence[float]) -> Optional[float]:
 
 
 def check(symbol: str, bars: Sequence[Bar], rs_rating: Optional[int], settings: Settings) -> ScreenResult:
-    """The eight rules for one stock, on clean bars (bars.clean_bars). rs_rating comes from
-    check_watchlist (None = unknown)."""
+    """The eight rules for one stock. rs_rating comes from check_watchlist (None = unknown)."""
     closes = [b.close for b in bars]
     res = ScreenResult(symbol)
     if len(bars) < YEAR + 1:
@@ -99,14 +98,13 @@ def check(symbol: str, bars: Sequence[Bar], rs_rating: Optional[int], settings: 
 def check_watchlist(bars_by_symbol: Mapping[str, Sequence[Bar]],
                     settings: Settings) -> List[ScreenResult]:
     """Rank RS across all the stocks given, then check each one. Passing first."""
-    cleaned = {s: clean_bars(b) for s, b in bars_by_symbol.items()}
     scores: Dict[str, float] = {}
-    for sym, bars in cleaned.items():
+    for sym, bars in bars_by_symbol.items():
         score = rs_score([b.close for b in bars])
         if score is not None:
             scores[sym] = score
     ratings = percentile_ranks(scores) if scores else {}
-    return rank([check(sym, bars, ratings.get(sym), settings) for sym, bars in cleaned.items()])
+    return rank([check(sym, bars, ratings.get(sym), settings) for sym, bars in bars_by_symbol.items()])
 
 
 report = reporter(RULES)

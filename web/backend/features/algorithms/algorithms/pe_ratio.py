@@ -25,7 +25,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import List, Mapping, Optional, Sequence
 
-from .bars import Bar, clean_bars
+from .bars import Bar
 from .earnings import EpsFact, is_current, ttm_eps
 from .ranking import GROUPS, LAYOUT, RATED, RankResult, Report, reporter
 
@@ -49,7 +49,6 @@ class Settings:
 def check(symbol: str, bars: Sequence[Bar], facts: Optional[Sequence[EpsFact]],
           settings: Settings) -> RankResult:
     res = RankResult(symbol)
-    bars = clean_bars(bars)
     if not bars:
         res.reason = "no_price"
         return res

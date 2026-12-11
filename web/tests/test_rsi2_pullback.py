@@ -22,7 +22,7 @@ START = date(2024, 1, 1)
 
 
 def bars_from(closes):
-    return [Bar(START + timedelta(days=i), c, c, c, c) for i, c in enumerate(closes)]
+    return [Bar(START + timedelta(days=i), c, c, c, c, 1e6) for i, c in enumerate(closes)]
 
 
 def line(a, b, n):

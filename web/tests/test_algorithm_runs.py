@@ -112,14 +112,14 @@ def test_fibonacci_results_are_one_ranked_list(client):
     data = client.get("/api/v1/algorithms/fibonacci?fund=SPY").json()
     c, s = data["counts"], data["settings"]
     assert s["min_gain_pct"] == config.FIB_MIN_GAIN_PCT and s["max_rally_dip"] == config.FIB_MAX_RALLY_DIP
-    assert s["always_show_rating"] == config.FIB_ALWAYS_SHOW_RATING and s["max_shown"] == config.FIB_MAX_SHOWN
+    assert s["always_show_rating"] == config.ALWAYS_SHOW_RATING and s["max_shown"] == config.MAX_SHOWN
     assert s["ratio"] == config.FIB_RATIO
     assert c["checked"] == c["measured"] + c["left_out"]
     assert c["left_out"] == sum(c[reason] for reason in fib.EXCLUDED)    # one reason each
     assert c["not_enough_data"] == 1                                     # the brand-new listing
     assert set(fib.EXCLUDED) <= set(data["texts"]["reasons"])            # the page can label them
     top = data["top"]
-    assert c["shown"] == len(top) <= max(config.FIB_MAX_SHOWN, sum(data["ratings"][str(n)] for n in (3, 4, 5)))
+    assert c["shown"] == len(top) <= max(config.MAX_SHOWN, sum(data["ratings"][str(n)] for n in (3, 4, 5)))
     assert all(r["eligible"] and r["gain_pct"] >= config.FIB_MIN_GAIN_PCT for r in top)
     order = [(-r["rating"], abs(r["distance_atr"])) for r in top]
     assert order == sorted(order)                                         # best rating, then closest
@@ -133,7 +133,7 @@ def test_fibonacci_ratio_param_reaches_the_algorithm(client):
 
 @pytest.mark.parametrize("always_show,shown", [(6, 2), (1, None)])        # None: every measured stock
 def test_fibonacci_list_length_comes_from_config(always_show, shown):
-    service = loose_fibonacci(FIB_ALWAYS_SHOW_RATING=always_show, FIB_MAX_SHOWN=2)
+    service = loose_fibonacci(ALWAYS_SHOW_RATING=always_show, MAX_SHOWN=2)
     data = service.results(runs.make("fibonacci", "SPY"))
     assert data["counts"]["measured"] > 2 and len(data["top"]) == (shown or data["counts"]["measured"])
 
@@ -166,10 +166,10 @@ def test_pe_ratio_ranks_every_company(client):
     pes = [r["value"] for r in ranked]
     assert pes == sorted(pes) and [r["rank"] for r in ranked] == list(range(1, len(ranked) + 1))
     by = {r["symbol"]: r for r in ranked + unranked}
-    aapl = by["AAPL"]["metrics"]                                         # price / filed 12-month EPS
-    assert aapl["eps"] == 6.0 and by["AAPL"]["value"] == round(aapl["price"] / 6.0, 2)
-    assert by["MSFT"]["metrics"]["eps"] == 11.0 and by["MSFT"]["metrics"]["method"] == "ytd"
-    assert by["NVDA"]["metrics"]["eps"] == 3.9 and by["NVDA"]["metrics"]["method"] == "quarters"
+    aapl = by["AAPL"]                                                    # price / filed 12-month EPS
+    assert aapl["eps"] == 6.0 and aapl["value"] == round(aapl["price"] / 6.0, 2)
+    assert by["MSFT"]["eps"] == 11.0 and by["MSFT"]["method"] == "ytd"
+    assert by["NVDA"]["eps"] == 3.9 and by["NVDA"]["method"] == "quarters"
     assert by["GS"]["value"] is not None                                 # found by the per-company lookup
     assert {s: by[s]["reasons"] for s in ("TSLA", "XOM", "BRK.B", "IPO")} == {
         "TSLA": ["losing_money"], "XOM": ["stale_earnings"], "BRK.B": ["no_earnings"], "IPO": ["no_earnings"]}

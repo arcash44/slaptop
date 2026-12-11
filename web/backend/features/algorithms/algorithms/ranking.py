@@ -32,7 +32,7 @@ class Report:
 class RankResult:
     symbol: str
     value: Optional[float] = None     # the number companies are ranked by (None = can't be ranked)
-    metrics: Dict[str, object] = field(default_factory=dict)   # numbers (and dates) to show
+    metrics: Dict[str, object] = field(default_factory=dict)   # numbers (and dates) to show, flat in the row
     reason: Optional[str] = None      # why it isn't ranked (a key in the module's REASONS)
 
     @property
@@ -47,7 +47,7 @@ def reporter(reasons: Mapping[str, str], ascending: bool = True) -> Callable[[Li
 
     def row(r: RankResult, rank: Optional[int] = None) -> dict:
         why = [r.reason] if r.reason else []
-        return {"symbol": r.symbol, "rank": rank, "value": r.value, "metrics": r.metrics,
+        return {"symbol": r.symbol, "rank": rank, "value": r.value, **r.metrics,
                 "reasons": why, "reason_text": [reasons.get(k, k) for k in why]}
 
     def report(results: List[RankResult], options: Report) -> dict:

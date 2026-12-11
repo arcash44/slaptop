@@ -13,7 +13,8 @@ Algorithms feature: run signals (Fibonacci, Trend Template, RSI(2), P/E) across 
                             the schedule
         catalog_service.py  catalog: which algorithms exist, and their settings
         target_service.py   targets: what a run checks (a fund's companies or one stock)
-        price_service.py    prices: daily prices (Alpaca), kept in memory and storage
+        price_service.py    prices: daily and weekly prices (Alpaca), cleaned once, kept in
+                            memory and storage
         input_service.py    inputs: anything else an algorithm NEEDS (earnings from
                             backend/sources/sec_edgar.py, per EARNINGS_SOURCE)
         rating_service.py   ratings: each scan's 1-5 ratings, saved to the database (models.py)
@@ -22,13 +23,13 @@ Algorithms feature: run signals (Fibonacci, Trend Template, RSI(2), P/E) across 
                             (results, column guides) and one JSON route (/api/v1/algorithms/<key>)
     frontend/features/algorithms/
         templates/algorithms/page.html     the page for every algorithm, which includes
-            methods/<key>.html             its explanation (+ a screen's table columns)
+            methods/<key>.html             its explanation and table columns
             layouts/<layout>.html          its result tables
         templates/algorithms/guides/       the column guides: one info page per results column
             _layout.html, _sketches.html   their shared frame (breadcrumb, tabs, prev/next) and pictures
             index.html, <key>/<column>.html   the list, and each page (config.COLUMN_GUIDES)
-        static/ algorithms.js (shared), <layout>.js (fibonacci.js, screen.js, ranking.js),
-                algorithms.css, icon.svg
+        static/ algorithms.js (shared), <layout>.js (rated.js, screen.js, ranking.js), an
+                algorithm's own cell renderers (fibonacci.js), algorithms.css, icon.svg
 
 Uses the Funds feature's service for funds, labels, stand-ins and holdings.
 """
@@ -47,7 +48,8 @@ feature = Feature(
     api_router=api_router,
     order=config.TILE_ORDER,
     styles=["algorithms.css"],
-    scripts=["algorithms.js", "fibonacci.js", "screen.js", "ranking.js"],   # shared helpers first, then one per layout
+    scripts=["algorithms.js", "rated.js", "screen.js", "ranking.js",   # shared helpers, one per layout,
+             "fibonacci.js"],                                         # then each algorithm's own cells
     accent=config.TILE_ACCENT,
     img_sources=[config.LOGO_URL] if config.LOGO_URL else [],   # company logos (page CSP)
     jobs=[runs.precompute],                                     # python -m server.warm

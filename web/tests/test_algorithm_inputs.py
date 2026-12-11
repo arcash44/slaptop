@@ -50,10 +50,10 @@ def test_recent_splits_are_applied_to_filed_eps(fake_market, monkeypatch):
     assert inputs.recent_splits()["AAPL"] == [[(date.today() - timedelta(days=10)).isoformat(), 4.0]]
     fake = source(config.EARNINGS_SOURCE)
     fake.company_calls.clear()
-    facts = inputs.earnings(["AAPL", "MSFT"], prices.daily_bars(["AAPL", "MSFT"], 10))
+    facts = inputs.earnings(["AAPL", "MSFT"], prices.bars(["AAPL", "MSFT"], 10))
     assert fake.company_calls == [["AAPL"]] and facts["AAPL"][0].value == 1.5   # 6.0 / 4
     [row] = runs.results(runs.make("pe_ratio", stock="AAPL"))["ranked"]
-    assert row["metrics"]["eps"] == 1.5
+    assert row["eps"] == 1.5
 
 
 def test_no_recent_splits(fake_market, monkeypatch):

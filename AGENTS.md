@@ -159,7 +159,7 @@ secrets come from Secrets Manager, never baked into the image.
 | `SEC_USER_AGENT` | **required** for P/E | `"slaptop <contact email>"`; the SEC refuses requests without it. Locally in `slaptop/.env` |
 | `DATABASE_URL` | RDS Postgres URL (**secret**) | `postgres://...` works; driver installed from `cloud/requirements.txt` |
 | `CACHE_URL` | `redis://<elasticache>:6379/0` once there are 2+ copies (and on the precompute task) | shared cache so copies don't repeat Alpaca/SEC calls, and the shared call budgets (Alpaca, SEC, per-visitor scans; `web/backend/core/budget.py`). Redis 5+ |
-| `STORAGE_URL` | `s3://<bucket>/cache` | fund holdings, SEC earnings, scan results and earlier days' prices (`algorithms/prices/`, one file per company, rewritten daily); IAM role needs read/write on that prefix |
+| `STORAGE_URL` | `s3://<bucket>/cache` | fund holdings, SEC earnings, scan results and earlier days' prices (`algorithms/prices/<series>/`, one file per company and series, rewritten daily); IAM role needs read/write on that prefix |
 | `STATIC_URL` | `https://<cloudfront>/static` (optional) | after `cloud/scripts/collect_static.py` + `aws s3 sync` |
 | `DATA_STREAM_CACHE_DIR` | Dockerfile: `/tmp/slaptop-cache` | daily symbol list; per container, rebuilt on start |
 | `ENVIRONMENT` | `production` (Dockerfile) | shown by `/healthz` |
@@ -200,7 +200,7 @@ secrets come from Secrets Manager, never baked into the image.
 - Threads and health: sync routes share a pool of `REQUEST_THREADS` (80, `web/backend/main.py`);
   a scan request holds one for at most `RUN_WAIT_SECONDS` (2s). `/healthz` and `/readyz` are
   async, so a full pool never fails a health check (App Runner would restart a busy copy).
-- Memory: a copy keeps up to 2,000 companies' prices (~100 MB), and a big scan briefly builds
+- Memory: a copy keeps up to 2,000 companies' prices and volume (~125 MB), and a big scan briefly builds
   about 2 million price objects (several hundred MB; `web/backend/features/algorithms/algorithms/README.md`, next step 1).
   Run 4 GB instances and add a CloudWatch memory alarm (e.g. at 80%) until that step is done.
 - Database: tables are created at startup (`init_db`). The first real table is

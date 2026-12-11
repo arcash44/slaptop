@@ -41,16 +41,19 @@ Switching to an AWS service is a setting, not a code change:
    Set `TRUSTED_PROXIES=1` (App Runner adds one `X-Forwarded-For` entry; `2` with CloudFront
    in front), or per-visitor limits count the proxy instead of the visitor.
    Use 4 GB instances and a CloudWatch memory alarm (e.g. at 80%): a big scan briefly needs
-   several hundred MB on top of the ~100 MB of kept prices (`web/backend/features/algorithms/algorithms/README.md`, next step 1).
+   several hundred MB on top of the ~125 MB of kept prices (`web/backend/features/algorithms/algorithms/README.md`, next step 1).
 4. **Schedule the precompute** so visitors find the big scans done: an EventBridge Scheduler rule
    (e.g. every 15 minutes, 9:00-16:30 New York, weekdays) that runs the same image as an ECS
    Fargate task with the command `python -m server.warm` and the same settings. It needs
    `STORAGE_URL=s3://...` so the web copies read what it computed, and the same `DATABASE_URL`
    (it saves ratings). It exits 1 if any run failed.
-   Earlier days' prices are kept in the bucket too (`<prefix>/algorithms/prices/<SYMBOL>.json`,
-   one file per company, rewritten each market day), so neither the task nor a new web copy
-   downloads 5 years of prices again. Add an S3 lifecycle rule expiring objects under
-   `<prefix>/algorithms/` after ~7 days, so companies that left every fund don't linger.
+   Earlier days' prices are kept in the bucket too (`<prefix>/algorithms/prices/<series>/<SYMBOL>.json`,
+   one file per company and series, `daily` or `weekly-split`, rewritten each market day), so
+   neither the task nor a new web copy downloads 5 years of prices again. Add an S3 lifecycle rule
+   expiring objects under `<prefix>/algorithms/` after ~7 days, so companies that left every fund
+   don't linger. The same rule removes price files of the older layout
+   (`<prefix>/algorithms/prices/<SYMBOL>.json`, without volume), which are never read again; or
+   delete them once: `aws s3 rm s3://<bucket>/<prefix>/algorithms/prices/ --recursive --exclude "*/*"`.
 5. **Custom domain** via Route 53 + App Runner's custom domain setting.
 6. **Rate limits** (shared call budgets, `web/backend/core/budget.py`):
    - Set `CACHE_URL=redis://<elasticache>:6379/0` on **both** the web service and the precompute

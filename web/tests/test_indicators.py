@@ -2,8 +2,11 @@
 checked against their textbook definitions."""
 import pytest
 
+from datetime import date, timedelta
+
+from backend.features.algorithms.algorithms import Bar
 from backend.features.algorithms.algorithms.indicators import (
-    atr, pct_change, percentile_ranks, rsi, slope, sma)
+    atr, avg_volume, pct_change, percentile_ranks, rsi, slope, sma)
 
 PRICES = [44.3, 44.1, 44.2, 43.6, 44.3, 44.8, 45.1, 45.4, 45.8, 46.1, 45.9, 46.0, 45.6, 46.3, 46.3,
           46.0, 46.4, 46.2, 45.6, 46.2]
@@ -60,6 +63,15 @@ def test_pct_change_and_slope():
     assert pct_change([100, 110, 121], 2) == pytest.approx(21)
     assert pct_change([100], 1) is None and pct_change([1, 2], 0) is None
     assert slope([10, 9, 8, 7, 10]) == pytest.approx(-0.2) and slope([5]) == 0
+
+
+def test_avg_volume_skips_unknown_volume():
+    """Today's bar has no volume while the market is open (bars.Bar): the average is over the
+    last N bars whose volume is known, so a partial day never makes a stock look quiet."""
+    day = date(2026, 12, 1)
+    bars = [Bar(day + timedelta(days=i), 10, 10, 10, 10, v) for i, v in enumerate([100, 200, 300, 400, None])]
+    assert avg_volume(bars, 2) == 350 and avg_volume(bars, 4) == 250 and avg_volume(bars, 50) == 250
+    assert avg_volume(bars[-1:], 5) is None and avg_volume([], 5) is None and avg_volume(bars, 0) is None
 
 
 def test_percentile_ranks():

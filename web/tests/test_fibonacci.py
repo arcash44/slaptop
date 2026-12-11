@@ -22,11 +22,11 @@ from datetime import date, timedelta
 
 import pytest
 
-from backend.features.algorithms.algorithms import Bar, clean_bars
+from backend.features.algorithms.algorithms import Bar
 from backend.features.algorithms.algorithms import fibonacci as fib
 from backend.features.algorithms.algorithms.fibonacci import (
     EXCLUDED, RATINGS, REASONS, STAGES, FibResult, Rally, confluence, invalidation_ratio, is_strong,
-    pivots, rank, rate)
+    pivots, rate)
 from fakes import site_settings
 
 # The rally rules and scale the step tests below are written for (the site's own values are
@@ -54,10 +54,6 @@ def report(results, options):
     return fib.report(results, options)
 
 
-def shown(ranked, options):
-    return fib.shown(ranked, options)
-
-
 def find_rally(bars, min_gain_pct=GAIN_PCT, fall_pct=FALL_PCT):
     return fib.find_rally(bars, min_gain_pct, fall_pct)
 
@@ -83,7 +79,7 @@ START = date(2025, 1, 2)
 
 def bars_from(closes, spread=1.0):
     """Daily bars from a list of closes; high/low sit `spread` around the close."""
-    return [Bar(START + timedelta(days=i), c, c + spread, c - spread, c) for i, c in enumerate(closes)]
+    return [Bar(START + timedelta(days=i), c, c + spread, c - spread, c, 1e6) for i, c in enumerate(closes)]
 
 
 def line(a, b, n):
@@ -360,11 +356,6 @@ def test_settings_that_cant_work_are_refused(bad):
 def test_missing_data():
     assert check("NONE", []).reasons == ["not_enough_data"]
     assert check("SHORT", bars_from([100 + i for i in range(30)])).reasons == ["not_enough_data"]
-    good = bars_from(line(100, 150, 45))
-    broken = [Bar(START + timedelta(days=200 + i), float("nan"), 0, -1, None) for i in range(40)]
-    assert len(clean_bars(good + broken)) == 45
-    assert clean_bars([None, Bar(None, 1, 1, 1, 1), Bar(START, 10, 9, 11, 10)]) == []
-    assert check("GAPS", good + broken).reasons == ["not_enough_data"]
     # The ATR needs atr_days + 1 bars even if min_days asks for fewer.
     assert check("TINY", bars_from(RALLY[:10]), Settings(min_days=5, atr_days=14)).reasons == ["not_enough_data"]
 
@@ -376,34 +367,11 @@ def test_watchlist_checks_every_stock_in_order():
 
 
 # ---------------------------------------------------------------- the page's list
-def fake(symbol, rating, atr=0.5, eligible=True):
-    """A checked stock with just what ranking looks at."""
-    return FibResult(symbol, eligible=eligible, rating=rating if eligible else None,
-                     distance_atr=atr if eligible else None)
-
-
-def test_rank_is_best_rating_first_then_closest_to_the_level():
-    results = [fake("FAR4", 4, atr=2.0), fake("ONE", 1), fake("NEAR4", 4, atr=-0.3), fake("FIVE", 5, atr=3),
-               fake("OUT", None, eligible=False), fake("A3", 3, atr=1), fake("B3", 3, atr=-1)]
-    assert [r.symbol for r in rank(results)] == ["FIVE", "NEAR4", "FAR4", "A3", "B3", "ONE"]
-
-
-def test_every_3_star_and_up_is_shown_then_fill_to_the_max():
-    ranked = rank([fake(f"G{i}", 4) for i in range(3)] + [fake(f"W{i}", 2) for i in range(10)])
-    assert len(shown(ranked, Report(always_show_rating=3, max_shown=5))) == 5       # 3 good + 2 watch
-    assert len(shown(ranked, Report(always_show_rating=3, max_shown=30))) == 13     # all of them
-
-
-def test_more_3_star_setups_than_the_max_are_all_shown():
-    ranked = rank([fake(f"G{i}", 3) for i in range(40)] + [fake("W", 2)])
-    top = shown(ranked, Report(always_show_rating=3, max_shown=30))
-    assert len(top) == 40 and all(r.rating >= 3 for r in top)          # every 3+, nothing lower
-
-
-def test_the_always_shown_rating_is_a_setting():
-    ranked = rank([fake("S", 5), fake("G", 4), fake("B", 3), fake("W", 2)])
-    assert [r.symbol for r in shown(ranked, Report(always_show_rating=5, max_shown=2))] == ["S", "G"]
-    assert [r.symbol for r in shown(ranked, Report(always_show_rating=5, max_shown=0))] == ["S"]
+def test_ties_go_to_the_stock_closest_to_the_level():
+    """Fibonacci's tiebreak in the shared list (rated.py): the same rating, closest in ATRs first."""
+    results = [FibResult(s, eligible=True, rating=4, distance_atr=atr)
+               for s, atr in [("FAR", 2.0), ("NEAR", -0.3), ("MID", 1.0)]]
+    assert [r["symbol"] for r in report(results, Report())["top"]] == ["NEAR", "MID", "FAR"]
 
 
 def test_one_stock_that_doesnt_fit_is_counted_like_any_other():

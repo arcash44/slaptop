@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import List, Mapping, Sequence
 
-from .bars import Bar, clean_bars
+from .bars import Bar
 from .indicators import rsi, sma
 from .screen import GROUPS, LAYOUT, RATED, Report, ScreenResult, judge, rank, reporter, texts
 
@@ -42,7 +42,6 @@ class Settings:
 
 
 def check(symbol: str, bars: Sequence[Bar], settings: Settings) -> ScreenResult:
-    bars = clean_bars(bars)
     closes = [b.close for b in bars]
     res = ScreenResult(symbol)
     if len(closes) < max(settings.trend_sma, settings.exit_sma, settings.rsi_period + 1):

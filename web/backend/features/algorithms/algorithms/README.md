@@ -19,15 +19,11 @@ Rules for files in this folder:
 
 ## Next steps
 Improvements to make as separate changes, in order:
-1. **Prices as arrays.** Cleaning prices (`clean_bars`) and turning them into `Bar`s is most of
-   a warm scan's CPU, and the `Bar` objects of a big scan are its memory peak. Clean once when
-   prices enter `../price_service.py` and hand algorithms a `PriceSeries` (dates +
-   open/high/low/close arrays); `Bar` stays for building test data.
-2. **Fibonacci speed.** One RSI call for the last `touch_days` values in `confluence()`, a
-   vectorized `pivots()`, and the price arrays built once per `check()`.
-3. **One measurement for every ratio** (only if the precompute's CPU still matters): split
-   `fibonacci.check()` into `measure()` and `judge(measurement, ratio)`.
-4. **HTTP caching** of finished API results (`Cache-Control: private`), never of a 202.
-5. **In-page ratio switching**: the ratio chips use `slaptop.urlState` and a results cache.
-6. **Column guides for the other algorithms**: a `COLUMN_GUIDES` entry plus one template each.
-7. **A ratings reader** (`RatingService.latest()`) once a page needs saved ratings.
+1. **Prices as arrays.** Prices are cleaned once, as they enter `../price_service.py`; turning
+   them into `Bar`s is now most of a warm scan's CPU, and the `Bar` objects of a big scan (about
+   1.9M for SPTM) are its memory peak. Hand algorithms a `PriceSeries` (dates +
+   open/high/low/close/volume arrays) instead; `Bar` stays for building test data.
+2. **HTTP caching** of finished API results (`Cache-Control: private`), never of a 202.
+3. **In-page ratio switching**: the ratio chips use `slaptop.urlState` and a results cache.
+4. **Column guides for the other algorithms**: a `COLUMN_GUIDES` entry plus one template each.
+5. **A ratings reader** (`RatingService.latest()`) once a page needs saved ratings.

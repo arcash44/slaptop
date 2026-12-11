@@ -16,7 +16,7 @@ TODAY = date(2026, 12, 4)
 
 
 def bars(price: float, days: int = 5):
-    return [Bar(TODAY - timedelta(days=i), price, price, price, price) for i in reversed(range(days))]
+    return [Bar(TODAY - timedelta(days=i), price, price, price, price, 1e6) for i in reversed(range(days))]
 
 
 def year(eps: float, ended_days_ago: int = 40):

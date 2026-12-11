@@ -1,10 +1,14 @@
 {# One results-table header cell, built the same way for every table. Links to the column's
    guide when config.COLUMN_GUIDES has one (guide_columns, guide_url from view_service).
-   metric / format: which number of each result fills the column, and how (static/<layout>.js:
-   format = money | pct | num | rank | text). #}
-{% macro column(key, label, metric=None, format=None, wide=False) -%}
+   What fills the column's cells (static/algorithms.js columnCells), one of:
+     metric / format   one number of each result, r[metric], shown as format
+                       (money | pct | num | rank | text): no JS needed
+     cell              a cell with more than one value, drawn by the renderer the algorithm's own
+                       script registers: slaptop.algos.cells[cell] = (r, data) => td #}
+{% macro column(key, label, metric=None, format=None, cell=None, wide=False) -%}
 <th scope="col"{% if wide %} class="algos__col-wide"{% endif %}
-    {%- if metric %} data-metric="{{ metric }}" data-format="{{ format or 'num' }}"{% endif %}>
+    {%- if metric %} data-metric="{{ metric }}" data-format="{{ format or 'num' }}"{% endif %}
+    {%- if cell %} data-cell="{{ cell }}"{% endif %}>
   {%- if key in guide_columns %}<a href="{{ guide_url(key) }}" title="What the {{ label }} column means">{{ label }}</a>
   {%- else %}{{ label }}{% endif -%}
 </th>

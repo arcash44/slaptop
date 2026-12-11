@@ -67,27 +67,25 @@ Then, for stocks that passed (all distances on the chosen scale):
                               1 Weak      above and not heading toward it, or breached
 
     check_watchlist()         check() over many stocks
-    report()                  the page's one list, best setups first (rank()): every stock rated
-                              always_show_rating or more, however many; then lower-rated ones,
-                              but only while the list is shorter than max_shown
+    report()                  the page's one list (rated.py): best rating first, then closest to
+                              the level in ATRs; counts by reason, stage and rating
 
-Settings (the check) and Report (the lists) are dataclasses with no defaults: every value is
-set in ../config.py. The algorithm contract this follows is in __init__.py.
+Settings (the check) is a dataclass with no defaults: every value is set in ../config.py, like
+the shared rated.Report (the list). The algorithm contract this follows is in __init__.py.
 """
 from __future__ import annotations
 
 import math
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import date
-from typing import List, Mapping, Optional, Sequence
+from typing import Dict, List, Mapping, Optional, Sequence
 
-from .bars import Bar, clean_bars
+from . import rated
+from .bars import Bar
 from .indicators import atr, rsi, slope, sma
+from .rated import GROUPS, LAYOUT, RATED, RatedResult, Report
 
-LAYOUT = "fibonacci"
-GROUPS = ("top",)
 NEEDS = ()                        # prices only
-RATED = True                      # every measured stock gets a 1-5 rating (step 10)
 
 # Reason codes for a NO, with the text shown to people.
 REASONS = {
@@ -179,12 +177,6 @@ class Settings:
 
 
 @dataclass(frozen=True)
-class Report:
-    always_show_rating: int       # every stock rated this or more is shown, however many
-    max_shown: int                # lower-rated stocks fill the list only up to this many
-
-
-@dataclass(frozen=True)
 class Rally:
     low: float
     low_date: date
@@ -199,11 +191,9 @@ class Rally:
 
 
 @dataclass
-class FibResult:
-    symbol: str
-    signal: str = "NO"                    # "YES" or "NO"
-    reasons: List[str] = field(default_factory=list)
-    eligible: bool = False                # fits the pattern (False = left out of the lists)
+class FibResult(RatedResult):
+    REASONS = REASONS
+    RATINGS = RATINGS
     scale: str = "log"                    # "log" or "linear"
     swing_low: Optional[float] = None
     swing_low_date: Optional[str] = None
@@ -221,30 +211,12 @@ class FibResult:
     zone_low: Optional[float] = None      # the level -+ tolerance_atr ATRs
     zone_high: Optional[float] = None
     atr: Optional[float] = None
-    price: Optional[float] = None
-    price_date: Optional[str] = None
     distance_pct: Optional[float] = None  # |price - level| / level * 100
     distance_atr: Optional[float] = None  # (price - level) / ATR: negative = below the level
     stage: Optional[str] = None           # one of STAGES
     trend: Optional[str] = None           # distance to the level: "toward", "away", or "flat"
     trend_slope: Optional[float] = None   # change in distance per day (negative = closing in)
     confluence: List[str] = field(default_factory=list)   # keys of CONFLUENCE found
-    rating: Optional[int] = None          # 1-5, how strong the setup is (None = left out)
-
-    @property
-    def is_yes(self) -> bool:
-        return self.signal == "YES"
-
-    @property
-    def rating_label(self) -> Optional[str]:
-        """The rating's name: "Strong", "Good", ... (RATINGS)."""
-        return RATINGS[self.rating][0] if self.rating else None
-
-    def to_dict(self) -> dict:
-        d = asdict(self)
-        d["rating_label"] = self.rating_label
-        d["reason_text"] = [REASONS[r] for r in self.reasons]
-        return d
 
 
 # ---------------------------------------------------------------- the scale
@@ -387,7 +359,6 @@ def check(symbol: str, bars: Sequence[Bar], settings: Settings) -> FibResult:
     bounced, with support lined up? See the module docstring."""
     log = settings.log_scale
     res = FibResult(symbol=symbol, ratio=settings.ratio, scale="log" if log else "linear")
-    bars = clean_bars(bars)
     if len(bars) < max(settings.min_days, settings.atr_days + 1):
         res.reasons = ["not_enough_data"]
         return res
@@ -478,45 +449,16 @@ def rate(r: FibResult, s: Settings) -> int:
 
 
 # ---------------------------------------------------------------- the page's list
-def rank(results: List[FibResult]) -> List[FibResult]:
-    """The stocks that fit the pattern, best setup first: highest rating, then (for the same
-    rating) closest to the level in average daily ranges, then by symbol."""
-    return sorted((r for r in results if r.eligible),
-                  key=lambda r: (-r.rating, abs(r.distance_atr), r.symbol))
+def stage_counts(ranked: List[FibResult]) -> Dict[str, Dict[str, int]]:
+    """How many of the stocks that fit the pattern are at each stage (the report's "stages")."""
+    return {"stages": {stage: sum(r.stage == stage for r in ranked) for stage in STAGES}}
 
 
-def shown(ranked: List[FibResult], options: Report) -> List[FibResult]:
-    """Which of the ranked stocks the page shows: every one rated always_show_rating or more,
-    however many; then the next best, only while the list is shorter than max_shown."""
-    must = [r for r in ranked if r.rating >= options.always_show_rating]
-    rest = [r for r in ranked if r.rating < options.always_show_rating]
-    return must + rest[:max(options.max_shown - len(must), 0)]
-
-
-def report(results: List[FibResult], options: Report) -> dict:
-    """
-    The page's one list, "top": the stocks shown (shown()), best first (rank()). Stocks that
-    don't fit the pattern are only counted, by reason; those that do, by stage and by rating.
-    """
-    ranked = rank(results)
-    top = shown(ranked, options)
-    return {
-        "counts": {
-            "checked": len(results),
-            "measured": len(ranked),
-            "shown": len(top),
-            "yes": sum(r.is_yes for r in results),
-            "left_out": len(results) - len(ranked),
-            **{reason: sum(reason in r.reasons for r in results) for reason in EXCLUDED},
-        },
-        "stages": {stage: sum(r.stage == stage for r in ranked) for stage in STAGES},
-        "ratings": {str(n): sum(r.rating == n for r in ranked) for n in sorted(RATINGS, reverse=True)},
-        "top": [r.to_dict() for r in top],
-    }
+report = rated.reporter(EXCLUDED, tiebreak=lambda r: abs(r.distance_atr), extra_counts=stage_counts)
 
 
 __all__ = ["LAYOUT", "GROUPS", "NEEDS", "RATED", "TEXTS", "Settings", "Report", "FibResult", "Rally",
            "REASONS", "EXCLUDED", "STAGES", "STAGE_LABELS", "CONFLUENCE", "CONFLUENCE_LABELS", "RATINGS",
            "LEVELS", "CLUSTER_RATIOS", "swing_low", "find_rally", "rally_dip", "invalidation_ratio",
            "fib_level", "retracement", "pivots", "confluence", "check", "check_watchlist", "is_strong",
-           "rate", "rank", "shown", "report"]
+           "rate", "stage_counts", "report"]

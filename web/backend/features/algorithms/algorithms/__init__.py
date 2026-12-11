@@ -1,9 +1,10 @@
 """
 THE ALGORITHM LIBRARY. One file per algorithm; pure logic, no data fetching.
 
-    bars.py             Bar: the daily price data every algorithm takes
+    bars.py             Bar: the price data every algorithm takes (prices and volume)
     earnings.py         EpsFact (filed earnings per share) and trailing-twelve-month EPS
-    indicators.py       moving averages, RSI, % change, ... (TA-Lib) shared by all of them
+    indicators.py       moving averages, RSI, % change, volume, ... (TA-Lib) shared by all of them
+    rated.py            what every rated algorithm shares (RatedResult, report, Report)
     screen.py           what every rule-based screen shares (ScreenResult, report, Report)
     ranking.py          what every ranking shares (RankResult, report, Report)
     fibonacci.py        bounce off the golden-ratio retracement of the latest big rally
@@ -14,9 +15,9 @@ THE ALGORITHM LIBRARY. One file per algorithm; pure logic, no data fetching.
 Every algorithm module provides the same things, so the service, API and page run any
 of them the same way (one route, one run function, one page):
 
-    LAYOUT          how its results are shown: "screen" (passed / closest to passing),
-                    "ranking" (every company in order) or "fibonacci" (near the level /
-                    closest). Picks the result tables
+    LAYOUT          how its results are shown: "rated" (one list, best rating first),
+                    "screen" (passed / closest to passing) or "ranking" (every company in
+                    order). Picks the result tables
                     (frontend templates/algorithms/layouts/<LAYOUT>.html, static/<LAYOUT>.js)
     GROUPS          names of the result lists report() returns, in page order
     NEEDS           data it takes besides daily prices, e.g. ("earnings",); () for none.
@@ -28,18 +29,22 @@ of them the same way (one route, one run function, one page):
                     anything else is the module's own
     RATED           True if results carry a 1-5 `rating` (None when left out), `rating_label`,
                     `signal` and `price`, which the service saves (../rating_service.py).
-                    Screens and rankings import RATED = False from screen.py / ranking.py
+                    Rated algorithms import RATED = True from rated.py; screens and rankings
+                    RATED = False from screen.py / ranking.py
     Settings        dataclass: the knobs check_watchlist() runs with
     Report          dataclass: how results are grouped into those lists
                     (neither has defaults: every value is set in ../config.py)
     check_watchlist(bars_by_symbol, settings, **needs) -> results
     report(results, options: Report) -> {"counts": {...}, <group>: [row, ...], ...}
 
-A rule-based screen gets LAYOUT, GROUPS, RATED, Report and report() from screen.py; a ranking
-gets them from ranking.py.
+The bars are clean (the price service cleans them as they're loaded: bars.clean_bars): oldest
+first, one per date, valid prices. A rated algorithm gets LAYOUT, GROUPS, RATED, Report and
+report() from rated.py, a rule-based screen from screen.py, a ranking from ranking.py.
 
 Adding an algorithm:
-    1. Write algorithms/<name>.py with the pieces above (a screen: RULES, TEXTS, Settings,
+    1. Write algorithms/<name>.py with the pieces above (rated: a RatedResult subclass, REASONS,
+       RATINGS, EXCLUDED, TEXTS, Settings, check_watchlist, `report = rated.reporter(EXCLUDED,
+       tiebreak=...)`, see fibonacci.py; a screen: RULES, TEXTS, Settings,
        check_watchlist, `report = screen.reporter(RULES)`, see rsi2_pullback.py; a ranking:
        REASONS, TEXTS, Settings, check_watchlist, `report = ranking.reporter(REASONS)`, see
        pe_ratio.py). Needs new outside data? Add a loader to ../input_service.py (and a source
@@ -49,8 +54,9 @@ Adding an algorithm:
        plus <PREFIX>_LOOKBACK_DAYS and <PREFIX>_CHART_RANGE (and <PREFIX>_<NAME>_CHOICES for
        each Param). A missing or unknown <PREFIX>_ name stops the app at startup
        (catalog_service.check).
-    4. Explain it (and, for a screen or ranking, pick its table columns) in
-       frontend/features/algorithms/templates/algorithms/methods/<name>.html.
+    4. Explain it and pick its table columns (explain(), columns()) in
+       frontend/features/algorithms/templates/algorithms/methods/<name>.html. A column showing
+       one number needs no JS; one with more (data-cell) gets a renderer in static/<name>.js.
     5. Cite its sources in METHOD_SOURCES (../config.py): its page lists them.
     6. Tests with made-up Bars in web/tests/test_<name>.py.
 """

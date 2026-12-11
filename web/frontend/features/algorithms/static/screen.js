@@ -4,13 +4,13 @@
 // The number columns come from the table headers (methods/<key>.html columns()).
 (function () {
   const { el } = window.slaptop;
-  const { companyCell, signalCell, metricCells, companies, start } = window.slaptop.algos;
+  const { companyCell, signalCell, columnCells, companies, start } = window.slaptop.algos;
 
-  function row(r, section) {
+  function row(r, section, data) {
     const tr = el("tr");
     const rules = el("td", "algo-rules", `${r.rules_passed}/${r.rules_total}`);
     rules.title = r.failed.length ? r.reason_text.join("\n") : "Passes every rule";
-    tr.append(companyCell(r), ...metricCells(r, section), rules, signalCell(r));
+    tr.append(companyCell(r), ...columnCells(r, section, data), rules, signalCell(r));
     return tr;
   }
 

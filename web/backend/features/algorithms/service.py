@@ -5,7 +5,7 @@ A run (run.py: one scan, as plain values) is put together from the feature's oth
 each doing one job:
     catalog_service.py   which algorithms exist, and their settings (config.py)
     target_service.py    what a run checks: a fund's companies or one stock
-    price_service.py     daily prices (Alpaca), batched, kept in memory and storage
+    price_service.py     prices (Alpaca), batched, cleaned, kept in memory and storage
     input_service.py     anything else an algorithm NEEDS (earnings, ...), from backend/sources/
     rating_service.py    each scan's 1-5 ratings, saved to the database
     view_service.py      what the pages show
@@ -124,7 +124,7 @@ class RunService:
 
         symbols = list(members)
         with self.market.bulk():                 # its own share of the Alpaca budget
-            bars = self.prices.daily_bars(symbols, lookback)
+            bars = self.prices.bars(symbols, lookback)
             needs = {need: self.inputs.load(need, symbols, bars) for need in module.NEEDS}
         results = module.check_watchlist(bars, settings, **needs)
         self.ratings.save(run, results)

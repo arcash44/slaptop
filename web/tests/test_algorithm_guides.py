@@ -94,8 +94,9 @@ def test_rating_guide(client):
         assert "★" * n + "☆" * (5 - n) in html
     assert 'id="rating-none"' not in html and "searched for" not in html       # a stock is rated like any other
     assert f"At least {config.FIB_RATING_MIN_SUPPORT} other kinds of support" in html     # live settings
-    assert 'id="ranking"' in html and f"{config.FIB_ALWAYS_SHOW_RATING} stars and up" in html  # how the list
-    assert f"until the list has {config.FIB_MAX_SHOWN} stocks" in html                         # is chosen
+    assert 'id="ranking"' in html and f"{config.ALWAYS_SHOW_RATING} stars and up" in html  # how the list
+    assert f"until the list has {config.MAX_SHOWN} stocks" in html                         # is chosen
+    assert "for the same rating, the stock closest to its level first" in html
 
 
 def test_stage_guide(client):

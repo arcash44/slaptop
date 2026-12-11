@@ -41,8 +41,8 @@ BARS_CACHE_SECONDS = 900          # reuse today's prices this long, across algor
                                   # and funds (SPY's companies are inside SPTM). Earlier days'
                                   # prices are kept in storage (S3 on AWS) for the whole day,
                                   # shared by every server copy and the precompute.
-BARS_CACHE_MAX_SYMBOLS = 2000     # memory cap: companies whose prices are kept (~50 KB each for
-                                  # 5 years of prices: ~100 MB at the cap)
+BARS_CACHE_MAX_SYMBOLS = 2000     # memory cap: companies' price series kept (~62 KB each for
+                                  # 5 years of daily prices and volume: ~125 MB at the cap)
 RUN_WAIT_SECONDS = 2              # the API answers within this; a longer run answers 202 and
                                   # the page checks back (static/algorithms.js). Short: the
                                   # request holds a server thread while it waits.
@@ -70,7 +70,12 @@ RATINGS_KEEP_DAYS = 400           # saved 1-5 ratings (algorithm_ratings) older 
 
 
 # ---------------------------------------------------------------- results (every algorithm)
-CLOSEST_COUNT = 10                # below the hits: the N closest to qualifying
+# A rated algorithm shows one list, best rating first. Every stock rated ALWAYS_SHOW_RATING or
+# more is shown, however many; lower-rated stocks fill the list only while it's shorter than
+# MAX_SHOWN. An algorithm can set its own (<PREFIX>_ALWAYS_SHOW_RATING, <PREFIX>_MAX_SHOWN).
+ALWAYS_SHOW_RATING = 3            # 3 = every 3, 4 and 5 star setup is always on the page
+MAX_SHOWN = 30                    # the list's length, unless there are more 3+ star setups than this
+CLOSEST_COUNT = 10                # a screen, below the hits: the N closest to qualifying
 
 
 # ---------------------------------------------------------------- Fibonacci golden ratio
@@ -120,12 +125,6 @@ FIB_CLUSTER_SWINGS = 3            # Fibonacci levels of the latest N smaller swi
 FIB_RATING_MIN_SUPPORT = 2        # at least this many kinds of support at the level,
 FIB_RATING_MAX_DIP = 0.25         # a rally with no dip deeper than this share of it,
 FIB_RATING_MAX_ATR = 1.5          # and the price still within this many ATRs of the level
-
-# The results list: one list, best rating first (ties: closest to the level). Every stock
-# rated FIB_ALWAYS_SHOW_RATING or more is shown, however many; lower-rated stocks fill the
-# list only while it's shorter than FIB_MAX_SHOWN.
-FIB_ALWAYS_SHOW_RATING = 3        # 3 = every 3, 4 and 5 star setup is always on the page
-FIB_MAX_SHOWN = 30                # the list's length, unless there are more 3+ star setups than this
 
 
 # ---------------------------------------------------------------- Trend Template (Minervini)

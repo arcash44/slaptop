@@ -151,6 +151,8 @@ class FakeStockClient:
     def get_stock_bars(self, req):
         start, end = _utc(req.start), min(_utc(req.end) if req.end else _now(), _now())
         unit, amount = req.timeframe.unit_value, req.timeframe.amount_value
+        if unit == TimeFrameUnit.Week:
+            return SimpleNamespace(df=_frame(self._weekly(req, start, end)))
         rows = []
         for sym in filter(_known, _symbols(req)):
             for d in trading_days(start.astimezone(ET).date(), end.astimezone(ET).date()):
@@ -169,6 +171,23 @@ class FakeStockClient:
                         rows.append(_bar(sym, t, t + step, t))
                     t += step
         return SimpleNamespace(df=_frame(rows))
+
+    @staticmethod
+    def _weekly(req, start: datetime, end: datetime) -> List[dict]:
+        """One bar per week, stamped on its Monday (as Alpaca stamps weekly bars), for the weeks
+        that start inside the range: first open to last close of its trading days so far."""
+        first, last = start.astimezone(ET).date(), end.astimezone(ET).date()
+        rows = []
+        for sym in filter(_known, _symbols(req)):
+            weeks = {}
+            for d in trading_days(first - timedelta(days=first.weekday()), last):
+                if _listed(sym, d) and _session(d)[0] <= end:
+                    weeks.setdefault(d - timedelta(days=d.weekday()), []).append(d)
+            for monday, days in weeks.items():
+                if monday >= first:
+                    rows.append(_bar(sym, _session(days[0])[0], _session(days[-1])[1],
+                                     datetime.combine(monday, time(), ET)))
+        return rows
 
     def _ticks(self, req, make):
         start, end = _utc(req.start), min(_utc(req.end) if req.end else _now(), _now())

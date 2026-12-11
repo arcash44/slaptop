@@ -1,6 +1,8 @@
-{# Fibonacci results table (backend: fibonacci.report): one list, "top", best rating first.
-   Filled by static/fibonacci.js. Which stocks it holds: FIB_ALWAYS_SHOW_RATING, FIB_MAX_SHOWN.
-   Each column header (but Company) links to that column's guide (templates/algorithms/guides/). #}
+{# A rated algorithm's results table (backend: algorithms/rated.py): one list, "top", best
+   rating first. Which stocks it holds: ALWAYS_SHOW_RATING, MAX_SHOWN (config.py). Columns:
+   Company · Rating · the algorithm's own (methods/<key>.html columns()) · Signal, filled by
+   static/rated.js. Each column header (but Company) links to that column's guide, if it has one. #}
+{% import "algorithms/methods/" ~ algo.key ~ ".html" as method with context %}
 {% from "algorithms/_column.html" import column with context %}
 <section class="card algos__group" data-group="top" data-ratings-url="{{ guide_url('rating') }}">
   <h2 class="algos__group-title">Top setups</h2>
@@ -10,11 +12,7 @@
       <tr>
         {{ column("company", "Company") }}
         {{ column("rating", "Rating") }}
-        {{ column("distance", "Distance") }}
-        {{ column("level", "Price → Level", wide=True) }}
-        {{ column("rally", "Rally", wide=True) }}
-        {{ column("stage", "Stage") }}
-        {{ column("support", "Support", wide=True) }}
+        {{ method.columns() }}
         {{ column("signal", "Signal") }}
       </tr>
     </thead>
