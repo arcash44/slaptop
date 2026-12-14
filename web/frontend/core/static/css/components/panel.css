@@ -1,0 +1,42 @@
+/* Panels: wide rounded boxes that link somewhere, icon on the left, then title and description,
+   stacked in a list. Markup: core/templates/partials/panel.html. Sizes/colors: theme "Panels". */
+
+.panels {
+  display: flex; flex-direction: column; gap: var(--panel-gap);
+  margin: 0; padding: 0; list-style: none;
+}
+
+.panel {
+  display: flex; align-items: center; gap: var(--panel-gap);
+  padding: var(--panel-padding);
+  border-radius: var(--panel-radius);
+  background: var(--panel-bg);
+  border: var(--border-width) solid var(--panel-border);
+  box-shadow: var(--panel-shadow);
+  color: var(--color-text);
+  transition: transform var(--panel-speed) ease, box-shadow var(--panel-speed) ease, border-color var(--panel-speed) ease;
+}
+.panel:hover, .panel:focus-visible {
+  color: var(--color-text); text-decoration: none; outline: none;
+  transform: translateY(calc(-1 * var(--panel-lift)));
+  box-shadow: var(--panel-shadow-hover);
+  border-color: var(--panel-ring-hover);
+}
+
+.panel__icon {
+  flex: none; display: grid; place-items: center;
+  width: var(--panel-icon-box); height: var(--panel-icon-box);
+  border-radius: var(--radius-md);
+  background: var(--panel-icon-bg);
+  color: var(--accent, var(--panel-icon-color));
+}
+.panel__icon svg { width: var(--panel-icon-size); height: var(--panel-icon-size); }
+
+.panel__text { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.panel__title { font-weight: var(--weight-bold); font-size: var(--panel-title-size); }
+.panel__description { font-size: var(--text-sm); color: var(--color-text-muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  .panel { transition: none; }
+  .panel:hover, .panel:focus-visible { transform: none; }
+}

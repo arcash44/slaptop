@@ -19,13 +19,12 @@ from .view_service import views
 
 feature = Feature(
     key="funds",
-    title=config.TILE_TITLE,
-    description=config.TILE_DESCRIPTION,
+    title=config.TITLE,
+    description=config.DESCRIPTION,
     page_router=page_router,
     api_router=api_router,
-    order=config.TILE_ORDER,
     styles=["funds.css"],
     scripts=["funds.js"],
-    accent=config.TILE_ACCENT,
+    accent=config.ACCENT,
     link_for=views.link,                      # other pages link to a fund's holdings
 )

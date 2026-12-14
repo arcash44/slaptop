@@ -48,21 +48,24 @@
   --chart-marker-radius:   4;               /* px: the dot that follows the crosshair */
   --chart-tooltip-offset:  12;              /* px: tooltip distance from the crosshair */
 
-  /* ---- Home tiles (the bubbles linking to features) --------------------- */
-  --tile-size:        136px;
-  --tile-bg:          var(--color-surface);
-  --tile-border:      var(--color-border);
-  --tile-icon-color:  var(--color-accent);   /* a feature can override with its own accent */
-  --tile-icon-size:   40px;
-  --tile-title-size:  var(--text-sm);
-  --tile-shadow:      var(--shadow-card);
-  --tile-shadow-hover: 0 6px 24px rgb(0 0 0 / 0.10);
-  --tile-ring-hover:  var(--color-accent);
-  --tile-gap:         var(--space-8);
-  --tile-speed:       160ms;                 /* hover animation */
-  --tile-lift:        3px;                   /* how far a bubble rises on hover */
-  --tile-accent-funds: #257de0;              /* Funds tile icon color */
-  --tile-accent-algorithms: #b7791f;         /* Algorithms tile icon color */
+  /* ---- Panels (components/panel.css: the home page's feature panels) ----- */
+  --panel-bg:          var(--color-surface);
+  --panel-border:      var(--color-border);
+  --panel-radius:      var(--radius-lg);
+  --panel-padding:     var(--space-4) var(--space-6);
+  --panel-gap:         var(--space-4);       /* between panels, and icon to text */
+  --panel-icon-box:    56px;                 /* the rounded square behind the icon */
+  --panel-icon-bg:     var(--color-surface-2);
+  --panel-icon-color:  var(--color-accent);  /* a feature can override with its own accent */
+  --panel-icon-size:   28px;
+  --panel-title-size:  var(--text-base);
+  --panel-shadow:      var(--shadow-card);
+  --panel-shadow-hover: 0 6px 24px rgb(0 0 0 / 0.10);
+  --panel-ring-hover:  var(--color-accent);
+  --panel-speed:       160ms;                /* hover animation */
+  --panel-lift:        2px;                  /* how far a panel rises on hover */
+  --panel-accent-funds: #257de0;             /* Funds panel icon color */
+  --panel-accent-algorithms: #b7791f;        /* Algorithms panel icon color */
   --chip-symbol-opacity: 0.7;                /* ticker shown beside a fund button label */
 
   /* ---- Toggle switch (segmented control, e.g. fund picker) ------------- */
@@ -196,6 +199,7 @@
   --banner-height:            64px;
   --banner-search-width:      320px;
   --notice-width:             560px;
+  --home-panels-width:        640px;   /* the stack of panels on the home page */
   --info-size:                22px;       /* the circular "i" button */
   --info-width:               640px;      /* its panel */
   --page-header-heading-width: 320px;  /* below this the search wraps under the title */
@@ -237,9 +241,9 @@
     --chart-crosshair: #6b6b6b;
     --shadow-card: none;
     --shadow-popover: 0 8px 28px rgb(0 0 0 / 0.5);
-    --tile-shadow-hover: 0 6px 24px rgb(0 0 0 / 0.5);
-    --tile-accent-funds: #338ced;
-    --tile-accent-algorithms: #e0a43a;
+    --panel-shadow-hover: 0 6px 24px rgb(0 0 0 / 0.5);
+    --panel-accent-funds: #338ced;
+    --panel-accent-algorithms: #e0a43a;
     --toggle-thumb-bg:     #2c2c2c;
     --toggle-thumb-shadow: 0 1px 3px rgb(0 0 0 / 0.6);
   }
@@ -262,9 +266,9 @@
   --chart-crosshair: #6b6b6b;
   --shadow-card: none;
   --shadow-popover: 0 8px 28px rgb(0 0 0 / 0.5);
-  --tile-shadow-hover: 0 6px 24px rgb(0 0 0 / 0.5);
-  --tile-accent-funds: #338ced;
-  --tile-accent-algorithms: #e0a43a;
+  --panel-shadow-hover: 0 6px 24px rgb(0 0 0 / 0.5);
+  --panel-accent-funds: #338ced;
+  --panel-accent-algorithms: #e0a43a;
   --toggle-thumb-bg:   #2c2c2c;
   --toggle-thumb-shadow: 0 1px 3px rgb(0 0 0 / 0.6);
 }

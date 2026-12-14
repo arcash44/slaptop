@@ -30,12 +30,14 @@
   {% endif %}
 </section>
 
-{# Feature tiles: one bubble per feature package with show_tile=True #}
-{% set tile_features = features | selectattr("show_tile") | list %}
-{% if tile_features %}
-<section class="home-tiles" aria-label="Explore">
-  <ul class="tiles">
-    {% for f in tile_features %}{% include "partials/tile.html" %}{% endfor %}
+{# One panel per feature in core/config.py HOME_PANELS, stacked in that order #}
+{% if home_panels %}
+{% from "partials/panel.html" import panel %}
+<section class="home-panels" aria-label="Explore">
+  <ul class="panels">
+    {% for f in home_panels %}
+    <li>{{ panel(f.link, f.title, f.description, icon=f.icon_svg, accent=f.accent) }}</li>
+    {% endfor %}
   </ul>
 </section>
 {% endif %}

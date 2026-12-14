@@ -9,7 +9,9 @@ against the same list.
 One idea runs through all of it: **anything you might want to change later is pulled out into
 a config file** (rule 6). The app's name, which features the banner shows, page text, limits,
 lists: each is set once, in one easy-to-find `config.py`, and every place that uses it reads it
-from there. That matters most for values carried around the app.
+from there. That matters most for values carried around the app. And **a piece of UI used in
+more than one place is one reusable component** (rule 7), kept in core and used everywhere,
+never copied.
 
 This file is about *how* code is written. [AGENTS.md](../AGENTS.md) has the five project goals,
 the layout and how the pieces connect; read both.
@@ -71,9 +73,24 @@ the layout and how the pieces connect; read both.
      `features/<name>/config.py`; values that differ between machines (local vs AWS) are
      environment settings (`backend/settings.py`, `.env.example`). Styling values are theme CSS
      variables (goal 3), not config.
-   - Lists that decide what shows up (tabs, tiles, examples, funds) are config lists, so adding
+   - Lists that decide what shows up (tabs, panels, examples, funds) are config lists, so adding
      an entry is enough to make it appear, with no code change.
    - Each setting has a short comment saying what it controls and where it shows.
+7. **Reusable UI components are built once and reused.** A piece of UI that shows up more than
+   once, or that a future page could use (a panel, a search bar, a toggle, an info button, a
+   page header), is its own component, kept apart from the pages that use it, and every page
+   uses that one component. Never copy its markup, CSS or JS into a page.
+   - Site-wide components live in core: the markup in
+     `web/frontend/core/templates/partials/<name>.html` (a Jinja macro, called with plain
+     values such as a link, a title and a description, never tied to one feature), the styles
+     in `web/frontend/core/static/css/components/<name>.css` (added to `css/core.css`), any
+     script in `web/frontend/core/static/js/<name>.js`. Its comment at the top says how to use it.
+   - A component only one feature uses lives in that feature's own `templates/<name>/_<part>.html`
+     and its CSS; once a second feature needs it, it moves to core.
+   - Pages pass a component its content (often from a config list, rule 6); the component
+     decides the layout. Changing how every panel looks is one edit in one place.
+   - Before writing new UI, look in `core/templates/partials/` and `core/static/css/components/`
+     for a component that already does it, and use or extend that one.
 
 ## Before you finish
 
@@ -116,7 +133,11 @@ everything around it agrees with it. Reviews give each check its own section, in
 10. **Config, not hard-coded.** No name, word, number, list or choice that someone might want to
     change is written into code or a template. Each lives once in the right `config.py` (rule 6),
     and nothing used in several places is repeated.
-11. **Performance.** The goal is many users. No repeated work per request, missing caching or
+11. **Reusable UI components.** Every piece of UI used in more than one place (or built to be)
+    is one component in `core/templates/partials/` + `core/static/css/components/` (rule 7),
+    called with plain values, and every page uses it. No copied markup, CSS or JS, and no new
+    widget written where an existing component would do.
+12. **Performance.** The goal is many users. No repeated work per request, missing caching or
     batching, Alpaca/SEC calls that scale with visitors, heavy work on the request path, memory
     growth, N+1 database queries, or big payloads.
 

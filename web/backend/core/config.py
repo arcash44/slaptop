@@ -33,6 +33,11 @@ REQUEST_MESSAGES = {
 BANNER_FEATURES = ["funds", "algorithms"]
 
 # ---------------------------------------------------------------- landing page
+# The panels stacked on the home page, by feature key, top to bottom: each shows the feature's
+# icon, TITLE and DESCRIPTION (its config.py) and links to its page. A turned-off feature is
+# left out.
+HOME_PANELS = ["funds", "algorithms"]
+
 # "Try ..." links under the search box. A ticker (all caps) opens its page directly; anything
 # else goes through search, as if typed.
 HOME_EXAMPLES = ["AAPL", "NVDA", "SPY", "tesla"]

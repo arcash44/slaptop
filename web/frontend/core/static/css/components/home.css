@@ -10,4 +10,4 @@
 .hero__examples { font-size: var(--text-sm); color: var(--color-text-muted); }
 .hero__examples a { margin: 0 var(--space-1); }
 
-.home-tiles { margin-top: var(--space-12); }
+.home-panels { max-width: var(--home-panels-width); margin: var(--space-12) auto 0; }

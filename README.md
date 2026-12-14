@@ -54,8 +54,8 @@ slaptop/
 │   │   └── features/<name>/    ONE PACKAGE PER FEATURE: config.py ← its SETTINGS, pages.py
 │   │       │                   (HTML), api.py (JSON), service.py (its logic + data access)
 │   │       ├── stocks/           /stock/AAPL page: quote and chart
-│   │       ├── funds/            "Funds" tile: biggest ETFs and their holdings
-│   │       ├── algorithms/       "Algorithms" tile; algorithms/ (pure logic, one contract:
+│   │       ├── funds/            "Funds" page: biggest ETFs and their holdings
+│   │       ├── algorithms/       "Algorithms" page; algorithms/ (pure logic, one contract:
 │   │       │                     pe_ratio, fibonacci, trend_template, rsi2_pullback; TA-Lib)
 │   │       └── credits/          /credits: open-source licenses, data sources, methods
 │   ├── frontend/             HTML / CSS / JS (same core/ + features/<name>/ tree)
@@ -88,20 +88,22 @@ stand-ins and holdings, so both pages always agree. Pages link across features t
 canonical URLs (templates use `path_for(...)` and `algorithms_url(fund=...)`), and
 `/algorithms?fund=SPY` (or `?stock=AAPL`) is a short entry URL that opens the default algorithm.
 
-## Adding a new tile (feature)
+## Adding a new feature
 
-    python web/scripts/new_feature.py <name> --title "My Tile" --description "..."
+    python web/scripts/new_feature.py <name> --title "My Page" --description "..."
 
 This creates both halves (`web/backend/features/<name>/` and `web/frontend/features/<name>/`).
-Restart the server and the bubble appears on the home page. Nothing outside the two folders
-changes. Turn a feature off with `DISABLED_FEATURES=<name>`.
+To give it a banner tab and a home-page panel, add its name to `BANNER_FEATURES` and
+`HOME_PANELS` in `web/backend/core/config.py` (each list is shown in its order), then restart
+the server. Turn a feature off with `DISABLED_FEATURES=<name>`.
 
 ## Common changes
 
 | I want to... | Edit |
 |---|---|
 | Change colors, fonts, sizes, spacing, dark mode | `web/frontend/core/static/css/themes/default.css` |
-| Restyle the bubbles / the toggle switch | `components/tiles.css` / `components/toggle.css` (values in the theme) |
+| Restyle the home-page panels / the toggle switch | `components/panel.css` / `components/toggle.css` (values in the theme) |
+| Choose the banner tabs / the home-page panels, and their order | `BANNER_FEATURES` / `HOME_PANELS` in `web/backend/core/config.py` |
 | Change how search matches tickers | `alpaca/data_stream/symbols.py` (scoring documented at the top) |
 | Change what counts as a "fund" | `is_fund` in `alpaca/data_stream/symbols.py` |
 | Add a nickname ("google" → GOOGL) | `alpaca/data_stream/symbol_aliases.json` |

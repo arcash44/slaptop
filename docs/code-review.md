@@ -32,7 +32,12 @@ even when the answer is "nothing found". For each, point out where the branch fa
     more than one place (most of all one carried between pages, features, or Python and
     templates). The fix names the `config.py` it moves to (`core/config.py` for site-wide
     values like `APP_NAME`, else the feature's own) and every place that then reads it.
-11. Performance: also say which findings matter now and which matter at scale.
+11. Reusable UI components: point out every piece of UI whose markup, CSS or JS is copied
+    instead of shared, every widget written inside a page that another page could use, and new
+    UI built where an existing component in `core/templates/partials/` or
+    `core/static/css/components/` would do. The fix names the component (new or existing), where
+    its macro and CSS live, and every page that switches to it.
+12. Performance: also say which findings matter now and which matter at scale.
 
 ## The review file
 

@@ -389,7 +389,7 @@ def test_core_css_is_one_bundled_file(client):
     r = client.get(f"/static/css/core.css?v={assets.version()}")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/css")
     assert r.headers["cache-control"] == assets.IMMUTABLE
-    assert "\n@import" not in r.text and ".btn" in r.text and ".tile" in r.text
+    assert "\n@import" not in r.text and ".btn" in r.text and ".panel" in r.text
     page = client.get("/").text
     assert page.count('rel="stylesheet"') == 2                 # the theme + the core bundle
 

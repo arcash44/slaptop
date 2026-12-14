@@ -42,15 +42,14 @@ from .view_service import views
 
 feature = Feature(
     key="algorithms",
-    title=config.TILE_TITLE,
-    description=config.TILE_DESCRIPTION,
+    title=config.TITLE,
+    description=config.DESCRIPTION,
     page_router=page_router,
     api_router=api_router,
-    order=config.TILE_ORDER,
     styles=["algorithms.css"],
     scripts=["algorithms.js", *(f"{key}.js" for key in ALGORITHMS)],   # the results table, then
                                                                       # each algorithm's own cells
-    accent=config.TILE_ACCENT,
+    accent=config.ACCENT,
     img_sources=[config.LOGO_URL] if config.LOGO_URL else [],   # company logos (page CSP)
     jobs=[runs.precompute],                                     # python -m server.warm
     startup=runs.check,                                         # a settings mistake stops the app

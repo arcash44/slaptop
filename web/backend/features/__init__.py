@@ -1,9 +1,9 @@
 """
-Feature packages: one folder per page/tile, discovered automatically at startup.
+Feature packages: one folder per page (or set of pages), discovered automatically at startup.
 
-    stocks/       the per-ticker page (reached from search, no bubble)
-    funds/        biggest ETFs and their holdings (home bubble)
-    algorithms/   signals run across a fund's companies, e.g. Fibonacci (home bubble)
+    stocks/       the per-ticker page (reached from search)
+    funds/        biggest ETFs and their holdings (banner tab, home panel)
+    algorithms/   signals run across a fund's companies, e.g. Fibonacci (banner tab, home panel)
     credits/      the software and data the site uses, and their licenses (footer link)
 
 Every feature keeps its settings in config.py at its root and its logic in a service class

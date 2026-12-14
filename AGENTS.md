@@ -13,7 +13,7 @@ permanent. Every change must keep all five true, and the tests in `*/tests/` enf
    with configurables easy to find.**
    - `web/backend/` is Python only. `web/frontend/` is HTML/CSS/JS only.
    - Both use the same tree: `core/` (the shell) and `features/<name>/`, one package
-     per page or tile, with the same `<name>` in both halves.
+     per page, with the same `<name>` in both halves.
    - Each feature keeps its settings in `config.py` at its package root, and its logic in
      `service.py` (bigger pure logic in a clearly named subfolder, e.g. `algorithms/`).
    - Every outside service (besides Alpaca) has one client in `web/backend/sources/`,
@@ -44,7 +44,7 @@ permanent. Every change must keep all five true, and the tests in `*/tests/` enf
 **Before any code change** (a feature, a fix, a refactor, review fixes), read
 [docs/coding-standards.md](docs/coding-standards.md) and follow it: the project owner's rules
 for writing code (service classes, replace don't patch, organization, readability, less code,
-everything changeable in a config file)
+everything changeable in a config file, reusable UI components built once and reused)
 and the checks every change passes before it's done.
 
 ## Layout

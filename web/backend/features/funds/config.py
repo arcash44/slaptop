@@ -44,11 +44,11 @@ FUND_LABELS: Dict[str, str] = {
 }
 
 
-# ---------------------------------------------------------------- home-page tile
-TILE_TITLE = "Funds"
-TILE_DESCRIPTION = "What's inside the big indexes"
-TILE_ORDER = 10                        # position among tiles (lower = first)
-TILE_ACCENT = "--tile-accent-funds"    # color token, set in frontend/core/static/css/themes/
+# ---------------------------------------------------------------- the feature
+# Its banner tab and home-page panel (which features show: core/config.py BANNER_FEATURES, HOME_PANELS)
+TITLE = "Funds"
+DESCRIPTION = "What's inside the big indexes"
+ACCENT = "--panel-accent-funds"   # its panel icon's color: a token in frontend/core/static/css/themes/
 
 
 # ---------------------------------------------------------------- page text

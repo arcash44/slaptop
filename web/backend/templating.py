@@ -21,7 +21,7 @@ In every template:
     links_for(symbol)
                  the other features' pages for a ticker (Feature.link_for): [(url, text), ...]
     has_feature(key), site (core/config.py: site.APP_NAME, ...), theme, features,
-    banner (the features the banner links)
+    banner, home_panels (the features the banner and the home page show, core/config.py)
 """
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ from jinja2 import pass_context
 from .core import config as site
 from .core import navigation
 from .core.assets import asset
-from .core.features import API_PREFIX, banner_features
+from .core.features import API_PREFIX, features_named
 from .core.navigation import Page
 from .settings import FRONTEND_DIR, get_settings
 
@@ -133,10 +133,11 @@ def links_for(context, symbol: str) -> List[Tuple[str, str]]:
 def configure(features) -> None:
     """Read the settings and the feature list into the template globals (main.create_app)."""
     templates.env.globals.update(theme=get_settings().theme, features=features,
-                                 banner=banner_features(features))
+                                 banner=features_named(features, site.BANNER_FEATURES),
+                                 home_panels=features_named(features, site.HOME_PANELS))
 
 
 templates.env.filters.update(money=money, signed=signed, compact=compact, percent=percent)
 templates.env.globals.update(asset=asset, path_for=path_for, path_prefix=path_prefix, api=api,
                              links_for=links_for, has_feature=has_feature,
-                             site=site, theme="default", features=[], banner=[])
+                             site=site, theme="default", features=[], banner=[], home_panels=[])

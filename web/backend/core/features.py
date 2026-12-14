@@ -1,7 +1,7 @@
 """
 Feature packages: how the app grows.
 
-A feature is one page/tile of the site. It has two halves with the same name,
+A feature is one page (or set of pages) of the site. It has two halves with the same name,
 one in each tree, so backend and frontend stay separate:
 
     web/backend/features/<name>/           BACKEND (Python)
@@ -18,14 +18,14 @@ one in each tree, so backend and frontend stay separate:
 
     web/frontend/features/<name>/          FRONTEND (HTML/CSS/JS)
         templates/<name>/   its pages
-        static/             <name>.css, <name>.js, icon.svg (the home bubble)
+        static/             <name>.css, <name>.js, icon.svg (its home-page panel)
     (core keeps its own site-wide text in core/config.py the same way)
 
 At startup discover_features() imports every backend feature package, and
 main.py mounts its routes, templates, and static files, then calls each feature's
-startup() (checks and registrations: importing a feature does nothing else). The home page
-shows a bubble for each feature with show_tile=True; the banner on every page links the
-features named in core/config.py BANNER_FEATURES.
+startup() (checks and registrations: importing a feature does nothing else). Which features
+the banner and the home page show, and in what order, is core/config.py's BANNER_FEATURES
+and HOME_PANELS (features_named()).
 
 Features link to each other without knowing each other: a feature's link_for(request, symbol)
 gives its page for a ticker ((url, text), or None), and a page shows the other features'
@@ -46,7 +46,6 @@ from typing import Callable, List, Optional, Tuple
 from fastapi import APIRouter, Request
 
 from ..settings import get_settings
-from . import config
 
 log = logging.getLogger(__name__)
 
@@ -56,16 +55,14 @@ API_PREFIX = "/api/v1"
 @dataclass
 class Feature:
     key: str                              # folder name in both trees; also its URL/static name
-    title: str                            # tile and banner title
+    title: str                            # its banner tab and home-page panel title
     page_router: Optional[APIRouter] = None   # HTML pages (pages.py)
     api_router: Optional[APIRouter] = None    # JSON API (api.py), mounted under /api/v1
-    description: str = ""                 # tile subtitle
-    url: str = ""                         # where the tile links (default /<key>)
-    order: int = 100                      # tile position (lower = first)
-    show_tile: bool = True                # False for features reached another way
+    description: str = ""                 # its home-page panel text
+    url: str = ""                         # where its tab and panel link (default /<key>)
     styles: List[str] = field(default_factory=list)   # CSS files in its frontend static/
     scripts: List[str] = field(default_factory=list)  # JS files in its frontend static/
-    accent: str = ""                      # theme token for its bubble, e.g. "--tile-accent-funds"
+    accent: str = ""                      # theme token for its panel icon, e.g. "--panel-accent-funds"
     img_sources: List[str] = field(default_factory=list)   # outside image URLs its pages show
                                           # (allowed by the Content-Security-Policy, core/security.py)
     jobs: List[Callable[[], None]] = field(default_factory=list)   # precomputing run on a
@@ -106,13 +103,13 @@ class Feature:
 
     @property
     def icon_svg(self) -> str:
-        """Its static/icon.svg, inlined so the icon takes the theme's colors."""
+        """Its static/icon.svg (its home-page panel), inlined so it takes the theme's colors."""
         path = self.static_dir / "icon.svg"
         return path.read_text() if path.exists() else ""
 
 
 def discover_features(disabled=()) -> List[Feature]:
-    """Import every package in backend/features and return their Features, sorted by order."""
+    """Import every package in backend/features and return their Features, by key."""
     from .. import features as features_pkg
 
     found: List[Feature] = []
@@ -131,13 +128,12 @@ def discover_features(disabled=()) -> List[Feature]:
         if not feature.frontend_dir.exists():
             log.warning("Feature %s has no frontend folder at %s", feature.key, feature.frontend_dir)
         found.append(feature)
-    found.sort(key=lambda f: (f.order, f.title))
     log.info("Features loaded: %s", ", ".join(f.key for f in found) or "none")
     return found
 
 
-def banner_features(features: List[Feature]) -> List[Feature]:
-    """The features the banner links, in core/config.py BANNER_FEATURES order (a turned-off
-    feature is left out)."""
+def features_named(features: List[Feature], keys: List[str]) -> List[Feature]:
+    """The features a core/config.py list names (BANNER_FEATURES, HOME_PANELS), in its order.
+    A turned-off feature is left out."""
     by_key = {f.key: f for f in features}
-    return [by_key[key] for key in config.BANNER_FEATURES if key in by_key]
+    return [by_key[key] for key in keys if key in by_key]

@@ -10,6 +10,7 @@ from datetime import date
 
 import pandas as pd
 import pytest
+from markupsafe import escape
 
 from backend import settings as settings_mod
 from backend import templating
@@ -19,16 +20,22 @@ from fakes import data_texts, main_html
 
 
 # ---------------------------------------------------------------- app + landing page
-def test_features_discovered_in_order(client):
+def test_features_discovered_by_key(client):
     keys = [f.key for f in client.app.state.features]
-    assert keys == ["funds", "algorithms", "stocks", "credits"]
+    assert keys == ["algorithms", "credits", "funds", "stocks"]
 
 
-def test_home_shows_a_bubble_per_tile_feature(client):
+def test_home_stacks_a_panel_per_home_panels_feature(client):
+    """core/config.py HOME_PANELS, top to bottom (so every key is a real feature), each with its
+    icon in its accent color, title and description, linking to its page; no other feature."""
     html = client.get("/").text
     assert f"<title>{site.APP_NAME}</title>" in html
-    for f in client.app.state.features:
-        assert (f'<a class="tile" href="{f.link}"' in html) == f.show_tile, f.key
+    assert re.findall(r'<a class="panel" href="/(\w+)"', html) == site.HOME_PANELS
+    for f in features.features_named(client.app.state.features, site.HOME_PANELS):
+        shown = html.split(f'<a class="panel" href="{f.link}">')[1].split("</a>")[0]
+        assert f'data-accent="{f.accent}"><svg' in shown, f.key
+        assert f'<span class="panel__title">{f.title}</span>' in shown, f.key
+        assert f'<span class="panel__description">{escape(f.description)}</span>' in shown, f.key
 
 
 def test_every_page_has_the_banner(client):
@@ -42,16 +49,15 @@ def test_every_page_has_the_banner(client):
         assert ("autofocus" in banner) == (url == "/"), url
 
 
-def test_banner_follows_config_order_and_leaves_out_turned_off_features(monkeypatch):
+def test_features_named_follows_the_list_and_leaves_out_turned_off_features():
     funds, algos = (features.Feature(key=key, title=key) for key in ("funds", "algorithms"))
-    monkeypatch.setattr(site, "BANNER_FEATURES", ["algorithms", "funds"])
-    assert features.banner_features([funds, algos]) == [algos, funds]
-    assert features.banner_features([funds]) == [funds]                 # algorithms turned off
+    assert features.features_named([funds, algos], ["algorithms", "funds"]) == [algos, funds]
+    assert features.features_named([funds], ["algorithms", "funds"]) == [funds]   # algorithms off
 
 
 def test_feature_static_files_served(client):
     for f in client.app.state.features:
-        for name in f.styles + f.scripts + (["icon.svg"] if f.show_tile else []):
+        for name in f.styles + f.scripts + (["icon.svg"] if f.key in site.HOME_PANELS else []):
             assert client.get(f"{f.static_mount}/{name}").status_code == 200, f"{f.key}/{name}"
     assert client.get("/static/css/base.css").status_code == 200
 
@@ -148,7 +154,7 @@ def test_links_for_lists_every_other_features_page_for_a_ticker(client):
 
 
 def test_discover_skips_disabled_and_bad_packages(monkeypatch, tmp_path, caplog):
-    assert [f.key for f in features.discover_features(disabled=("funds",))] == ["algorithms", "stocks", "credits"]
+    assert [f.key for f in features.discover_features(disabled=("funds",))] == ["algorithms", "credits", "stocks"]
 
     import backend.features as pkg
 
