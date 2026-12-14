@@ -8,7 +8,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from backend.features.algorithms.algorithms import Bar
+from backend.features.algorithms.algorithms import Bar, PriceSeries
 from backend.features.algorithms.algorithms import trend_template as tt
 from backend.features.algorithms.algorithms.trend_template import BASE_DAYS, RULES, rate, rs_rating, rs_score
 from fakes import site_settings
@@ -35,7 +35,7 @@ def bars_from(closes, spread=1.0, volume=1e6, base_spread=None, base_volume=None
         s = base_spread if in_base and base_spread is not None else spread
         v = base_volume if in_base and base_volume is not None else volume
         out.append(Bar(START + timedelta(days=i), c, c + s, c - s, c, v))
-    return out
+    return PriceSeries.of(out)
 
 
 CLIMB = line(50, 150, DAYS)                                  # a steady climb: passes all 8 rules
@@ -108,7 +108,7 @@ def test_all_eight_rules_without_the_leader_extras_is_a_4(bars, rs, why):
 
 def test_unknown_volume_is_never_a_5():
     r = check(leader_bars(base_volume=None, volume=None))
-    assert r.volume_ratio is None and r.rating == 4
+    assert r.volume_ratio is None and r.quiet_volume is None and r.rating == 4
 
 
 def test_an_extended_stock_caps_at_4():
@@ -155,14 +155,23 @@ def leader():
     ("rs_rating", "leader_rs", False),
     ("below_high_pct", "leader_max_below_high_pct", True),
     ("extended_pct", "max_extended_pct", True),
-    ("atr_ratio", "tight_atr_ratio", True),
-    ("volume_ratio", "dry_volume_ratio", True),
 ])
 def test_each_leader_bar_counts_at_its_boundary(leader, field, setting, above_is_worse):
     at = getattr(leader, field)
     assert rate(leader, Settings(**{setting: at})) == 5                       # exactly at the bar: a 5
     worse = at + 0.01 if above_is_worse else at - 1
     assert rate(replace(leader, **{field: worse}), Settings(**{setting: at})) == 4
+
+
+@pytest.mark.parametrize("ratio,setting,flag", [("atr_ratio", "tight_atr_ratio", "tight"),
+                                                ("volume_ratio", "dry_volume_ratio", "quiet_volume")])
+def test_the_base_is_tight_and_quiet_up_to_its_limits(leader, ratio, setting, flag):
+    """check() decides tight and quiet_volume once; the rating and the page's cell only read them."""
+    at = getattr(leader, ratio)
+    exactly = check(leader_bars(), **{setting: at})
+    assert getattr(exactly, flag) is True and exactly.rating == 5                   # exactly at the bar
+    over = check(leader_bars(), **{setting: at - 0.01})
+    assert getattr(over, flag) is False and over.rating == 4
 
 
 def test_a_5_needs_the_200_day_rising_for_months(leader):
@@ -230,4 +239,5 @@ def test_report_lists_best_rating_then_strongest_rs():
     out = tt.report(results, site_settings("trend_template", tt.Report))
     assert [r["symbol"] for r in out["top"]] == ["B", "C", "A", "D"]       # the 5, the 4s by RS, then the 3
     assert out["counts"]["not_enough_data"] == 1 and out["counts"]["yes"] == 3
-    assert out["top"][0]["rating_label"] == "Leader" and out["top"][-1]["reason_text"] == ["Fails: " + RULES["relative_strength"]]
+    assert out["top"][0]["rating_label"] == "Leader"
+    assert out["top"][-1]["reason_text"] == ["Fails: " + RULES["relative_strength"]]

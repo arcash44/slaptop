@@ -14,7 +14,9 @@ A low P/E across a whole fund mostly sorts companies by sector (15 is dear for a
 cheap for a software company), so each stock is compared with its own last HISTORY_YEARS:
 
     history      each week's close (split-adjusted only, like EPS) / the twelve-month EPS that
-                 was public that week (earnings.ttm_history: no look-ahead)
+                 was public that week (earnings.ttm_history: no look-ahead), over the last
+                 history_years. Only facts that ended within history_years + 2 years are worked
+                 through: older ones can't change a twelve-month EPS that week could have used
     pe_pct       where today's P/E falls in that history, 0 (cheapest) to 100. Fewer than
                  min_history_weeks weeks = a young company (a recent listing or spin-off)
     growth_pct   twelve-month EPS now vs. the one public 52 weeks ago (a value-trap guard)
@@ -48,8 +50,8 @@ rate(), the first rule that matches wins:
     1 Expensive  anything else
 
 report() lists them best rating first, then cheapest for itself (young companies after
-established ones of the same rating). Pure logic: takes Bars and EpsFacts, returns results. No
-data fetching, no web.
+established ones of the same rating). Pure logic: takes PriceSeries (bars.py) and EpsFacts,
+returns results. No data fetching, no web.
 """
 from __future__ import annotations
 
@@ -59,8 +61,10 @@ from datetime import date, timedelta
 from statistics import median
 from typing import List, Mapping, Optional, Sequence, Tuple
 
+import numpy as np
+
 from . import rated
-from .bars import Bar
+from .bars import PriceSeries
 from .earnings import EpsFact, TtmEps, is_current, ttm_eps, ttm_history
 from .indicators import percentile
 from .rated import RatedResult, Report
@@ -93,21 +97,18 @@ RATINGS = {
 }
 
 YEAR_AGO = timedelta(weeks=52)
+FACT_MARGIN_YEARS = 2         # a TTM public in the history can rest on facts this much older
 
 # Every text the page and the column guides show (the algorithm contract).
-TEXTS = {
-    "reasons": REASONS,
-    "excluded": list(EXCLUDED),
-    "ratings": {str(n): {"label": label, "text": text} for n, (label, text) in RATINGS.items()},
-    "pe_range": {"percentile": "percentile", "median": "median", "young": "new listing",
-                 "ordinals": {"one": "st", "two": "nd", "few": "rd", "other": "th"}},
-}
+TEXTS = rated.texts(REASONS, EXCLUDED, RATINGS, pe_range={
+    "percentile": "{ordinal} percentile", "median": "median {pe}", "young": "new listing"})
 
 
 @dataclass(frozen=True)
 class Settings:
     earnings_max_age_days: int    # latest filed period must end within this many days of
                                   # the price (quarters are filed ~40-90 days after they end)
+    history_years: int            # the stock's own P/E history covers this many years
     min_history_weeks: int        # fewer weekly P/Es than this = a young company
     quarter_report_lag_days: int  # a quarter's TTM counts as public from period end + this ...
     annual_report_lag_days: int   # ... a fiscal year's from period end + this (or filed, if sooner)
@@ -153,26 +154,25 @@ class PeResult(RatedResult):
 History = Sequence[Tuple[date, TtmEps]]
 
 
-def pe_history(weekly: Sequence[Bar], history: History) -> List[float]:
+def pe_history(weekly: PriceSeries, history: History) -> List[float]:
     """Each week's close / the TTM public by that week (history: earnings.ttm_history, sorted by
     the day each became public). Weeks with none yet, or a TTM at or below zero, are skipped."""
-    public = [day for day, _ in history]
-    out = []
-    for bar in weekly:
-        i = bisect_right(public, bar.date)
-        if i and history[i - 1][1].value > 0:
-            out.append(bar.close / history[i - 1][1].value)
-    return out
+    public = np.array([day.toordinal() for day, _ in history], dtype=np.int64)
+    eps = np.array([ttm.value for _, ttm in history], dtype=np.float64)
+    known = np.searchsorted(public, weekly.days, side="right")   # how many were public that week
+    has = known > 0
+    ttm, closes = eps[known[has] - 1], weekly.close[has]
+    return (closes[ttm > 0] / ttm[ttm > 0]).tolist()
 
 
-def growth(history: History, today: date) -> Optional[float]:
-    """% change from the TTM public 52 weeks before today to the latest one. None when there was
-    none then, or it was a loss (a % change from a loss means nothing)."""
+def growth(history: History, latest: TtmEps, today: date) -> Optional[float]:
+    """% change from the TTM public 52 weeks before today to the latest one (the P/E's, whether
+    or not it counts as public yet). None when there was none then, or it was a loss (a %
+    change from a loss means nothing)."""
     public = [day for day, _ in history]
     i = bisect_right(public, today - YEAR_AGO)
     if not i or history[i - 1][1].value <= 0:
         return None
-    latest = max((ttm for _, ttm in history), key=lambda ttm: ttm.period_end)
     return (latest.value / history[i - 1][1].value - 1) * 100
 
 
@@ -218,14 +218,14 @@ def reason(r: PeResult, s: Settings) -> str:
     return "earnings_shrinking" if g < 0 else "not_cheap_for_itself"
 
 
-def check(symbol: str, bars: Sequence[Bar], weekly: Sequence[Bar], facts: Sequence[EpsFact],
+def check(symbol: str, bars: PriceSeries, weekly: PriceSeries, facts: Sequence[EpsFact],
           settings: Settings) -> PeResult:
     """One stock: left out (EXCLUDED) or rated, in the order of the module docstring."""
     s, res = settings, PeResult(symbol)
     if not bars:
         res.reasons = ["no_price"]
         return res
-    price, as_of = bars[-1].close, bars[-1].date
+    price, as_of = float(bars.close[-1]), bars.date(-1)
     res.price, res.price_date = price, as_of.isoformat()
     ttm = ttm_eps(facts)
     if ttm is None:
@@ -239,8 +239,10 @@ def check(symbol: str, bars: Sequence[Bar], weekly: Sequence[Bar], facts: Sequen
         res.reasons = ["losing_money"]
         return res
     pe = price / ttm.value
-    history = ttm_history(facts, s.quarter_report_lag_days, s.annual_report_lag_days)
-    growth_pct = growth(history, as_of)
+    since = as_of - timedelta(days=366 * (s.history_years + FACT_MARGIN_YEARS))
+    history = ttm_history([f for f in facts if f.end >= since], s.quarter_report_lag_days,
+                          s.annual_report_lag_days)
+    growth_pct = growth(history, ttm, as_of)
     res.pe, res.earnings_yield_pct = round(pe, 2), round(ttm.value / price * 100, 2)
     if suspect(pe, growth_pct, s):
         res.reasons = ["suspect_earnings"]
@@ -254,18 +256,16 @@ def check(symbol: str, bars: Sequence[Bar], weekly: Sequence[Bar], facts: Sequen
     if not res.young:
         res.pe_pct, res.pe_median = round(percentile(pe, pes), 1), round(median(pes), 2)
     res.rating = rate(res, s)
-    if res.rating >= 4:
-        res.signal = "YES"
-    else:
+    if not res.is_yes:
         res.reasons = [reason(res, s)]
     return res
 
 
-def check_watchlist(bars_by_symbol: Mapping[str, Sequence[Bar]], settings: Settings,
+def check_watchlist(bars_by_symbol: Mapping[str, PriceSeries], settings: Settings,
                     earnings: Mapping[str, Sequence[EpsFact]],
-                    weekly_prices: Mapping[str, Sequence[Bar]]) -> List[PeResult]:
+                    weekly_prices: Mapping[str, PriceSeries]) -> List[PeResult]:
     """check() every stock, in the order given (report() decides what's shown, and in what order)."""
-    return [check(sym, bars, weekly_prices.get(sym, []), earnings.get(sym, []), settings)
+    return [check(sym, bars, weekly_prices[sym], earnings.get(sym, []), settings)
             for sym, bars in bars_by_symbol.items()]
 
 

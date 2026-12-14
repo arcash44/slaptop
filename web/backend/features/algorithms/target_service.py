@@ -5,7 +5,7 @@ page), or one listed stock (from the symbol list, no API call).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
 from ...core import search
 from ...core.errors import UnknownSymbol
@@ -52,14 +52,20 @@ class TargetService:
         fund = self.funds.resolve(symbol)
         return self._fund(fund) if fund else self._stock(symbol)
 
-    def require(self, fund: str = "", stock: str = "") -> Target:
-        """The fund, or (stock= wins) the stock. Raises UnknownSymbol (HTTP 404)."""
-        if stock:
-            target = self._stock(stock)
-            if target is None:
-                raise UnknownSymbol(stock, "stock")
-            return target
-        return self._fund(self.funds.require(fund))
+    @staticmethod
+    def asked(fund: str, stock: str) -> Tuple[str, str]:
+        """What a URL's ?fund= / ?stock= asks for: (symbol, kind). The one rule for pages and the
+        API alike: stock= wins over fund=; neither is ("", "fund")."""
+        return (stock, "stock") if stock else (fund, "fund")
+
+    def require(self, symbol: str, kind: str = "fund") -> Target:
+        """The fund or stock (`kind`) with this ticker. Raises UnknownSymbol (HTTP 404)."""
+        if kind == "fund":
+            return self._fund(self.funds.require(symbol))
+        target = self._stock(symbol)
+        if target is None:
+            raise UnknownSymbol(symbol, "stock")
+        return target
 
     def search(self, text: str) -> Optional[Target]:
         """What the "Run on" search box means: an exact ticker wins; otherwise the best name

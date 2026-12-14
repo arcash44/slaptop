@@ -26,8 +26,7 @@ class Ssga:
         self.session = http.session(USER_AGENT)
 
     def fetch(self, fund_symbol: str, max_age: float) -> HoldingsSnapshot:
-        """The fund's holdings: kept in storage for max_age seconds (holdings.py). v2: the shape
-        without shares (older copies under funds/<F>.json are never read)."""
+        """The fund's holdings: kept in storage for max_age seconds (holdings.py)."""
         got = cached_download(f"funds/v2/{fund_symbol.upper()}.json", max_age,
                               lambda: self.download(fund_symbol).to_dict())
         return HoldingsSnapshot.from_dict(got.value, stale=got.stale)

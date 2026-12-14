@@ -33,11 +33,12 @@ fetching, no web.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
-from typing import List, Mapping, Optional, Sequence
+from typing import List, Mapping, Optional
 
 from . import rated
-from .bars import Bar
+from .bars import PriceSeries
 from .indicators import avg_volume, down_streak, rsi_series, sma
 from .rated import RatedResult, Report
 
@@ -66,12 +67,7 @@ RATINGS = {
 }
 
 # Every text the page and the column guides show (the algorithm contract).
-TEXTS = {
-    "reasons": REASONS,
-    "excluded": list(EXCLUDED),
-    "ratings": {str(n): {"label": label, "text": text} for n, (label, text) in RATINGS.items()},
-    "intraday": "intraday",
-}
+TEXTS = rated.texts(REASONS, EXCLUDED, RATINGS, intraday="intraday")
 
 
 @dataclass(frozen=True)
@@ -137,15 +133,15 @@ def reason(r: Rsi2Result) -> str:
     return "no_dip"
 
 
-def check(symbol: str, bars: Sequence[Bar], settings: Settings) -> Rsi2Result:
+def check(symbol: str, bars: PriceSeries, settings: Settings) -> Rsi2Result:
     """One stock: left out (EXCLUDED) or rated, in the order of the module docstring."""
     s, res = settings, Rsi2Result(symbol)
-    closes = [b.close for b in bars]
+    closes = bars.close
     if len(closes) < max(s.trend_sma, s.exit_sma, s.rsi_period + s.recent_days + 1):
         res.reasons = ["not_enough_data"]
         return res
-    price = closes[-1]
-    res.price, res.price_date, res.intraday = price, bars[-1].date.isoformat(), bars[-1].volume is None
+    price = float(closes[-1])
+    res.price, res.price_date, res.intraday = price, bars.date(-1).isoformat(), math.isnan(bars.volume[-1])
     dollars = avg_volume(bars, s.volume_days, dollars=True)
     res.dollar_volume = None if dollars is None else round(dollars)
     trend = sma(closes, s.trend_sma)
@@ -168,14 +164,12 @@ def check(symbol: str, bars: Sequence[Bar], settings: Settings) -> Rsi2Result:
     res.recently_oversold = bool((series[-1 - s.recent_days:-1] <= s.max_rsi).any())
     res.down_days = down_streak(closes)
     res.rating = rate(res, s)
-    if res.rating >= 4:
-        res.signal = "YES"
-    else:
+    if not res.is_yes:
         res.reasons = [reason(res)]
     return res
 
 
-def check_watchlist(bars_by_symbol: Mapping[str, Sequence[Bar]], settings: Settings) -> List[Rsi2Result]:
+def check_watchlist(bars_by_symbol: Mapping[str, PriceSeries], settings: Settings) -> List[Rsi2Result]:
     """check() every stock, in the order given (report() decides what's shown, and in what order)."""
     return [check(sym, bars, settings) for sym, bars in bars_by_symbol.items()]
 

@@ -55,10 +55,11 @@ class RunService:
 
     def make(self, algo_key: str, fund: str = "", stock: str = "",
              query: Optional[Mapping[str, str]] = None) -> Run:
-        """The run a request asks for (stock= wins over fund=, neither: DEFAULT_FUND; params from
-        the query). Raises NotFound / UnknownSymbol (unknown algorithm or ticker) or InvalidParam."""
+        """The run a request asks for (TargetService.asked; neither: DEFAULT_FUND; params from the
+        query). Raises NotFound / UnknownSymbol (unknown algorithm or ticker) or InvalidParam."""
         algo = self.catalog.get(algo_key)
-        target = self.targets.require(fund or ("" if stock else self.cfg.DEFAULT_FUND), stock)
+        symbol, kind = self.targets.asked(fund, stock)
+        target = self.targets.require(symbol or self.cfg.DEFAULT_FUND, kind)
         return Run.of(algo, target, self.catalog.read_params(algo, query or {}))
 
     def answer(self, run: Run, client: str) -> jobs.Job:
@@ -69,8 +70,12 @@ class RunService:
         visitor's NEW_RUNS_PER_MINUTE.
         """
         key = f"algorithms:{run.key}"
-        if self.results.peek(run)[0] or self._kept(run):
-            return jobs.finished(key, self.results(run))
+        found, value = self.results.peek(run)
+        if not found:
+            stored = self._stored(run)
+            found, value = stored is not None, {**(stored or {}), "stale": False}
+        if found:
+            return jobs.finished(key, value)
         return jobs.submit(key, lambda: self.results(run), wait=self.cfg.RUN_WAIT_SECONDS,
                            timeout=self.cfg.RUN_TIMEOUT_SECONDS,
                            before_start=lambda: throttle.limit("algorithm-runs", client,
@@ -86,21 +91,22 @@ class RunService:
         the last results kept). Raises HoldingsUnavailable, SourceError, UpstreamError or an
         input's own error (e.g. the SEC unreachable for earnings) when nothing is kept.
         """
-        got = cached_download(self._storage_key(run), self.cfg.RESULTS_CACHE_SECONDS, lambda: self._compute(run))
+        got = cached_download(self._storage_key(run), self.cfg.RESULTS_CACHE_SECONDS, lambda: self._compute(run),
+                              wait=self.cfg.RUN_TIMEOUT_SECONDS)
         return {**got.value, "stale": got.stale}
 
     @staticmethod
     def _storage_key(run: Run) -> str:
         return f"algorithms/results/{run.key}.json"
 
-    def _kept(self, run: Run) -> bool:
-        """Fresh results are in storage (another copy or the precompute ran it)."""
-        return storage.read_json(self._storage_key(run), self.cfg.RESULTS_CACHE_SECONDS) is not None
+    def _stored(self, run: Run) -> Optional[dict]:
+        """The fresh results in storage (another copy or the precompute ran it), or None."""
+        return storage.read_json(self._storage_key(run), self.cfg.RESULTS_CACHE_SECONDS)
 
     def precompute(self) -> None:
         """Run every algorithm, at every setting choice, on the PRECOMPUTE_FUNDS (default: every
-        fund button), so visitors find results ready. Scheduled by `python -m server.warm`.
-        Keeps going past a failure; raises at the end if anything failed."""
+        fund button), so visitors find results ready, then prunes old ratings. Scheduled by
+        `python -m server.warm`. Keeps going past a failure; raises at the end if anything failed."""
         symbols = self.cfg.PRECOMPUTE_FUNDS or [s for group in self.cfg.SCAN_FUNDS.values() for s in group]
         funds = [t for t in map(self.targets.find, symbols) if t and t.available]
         failed = total = 0
@@ -113,11 +119,13 @@ class RunService:
                     except Exception:  # noqa: BLE001 - one fund's failure mustn't stop the others
                         failed += 1
                         log.exception("Precompute of %s on %s %s failed", algo.key, target.symbol, params)
+        self.ratings.prune()
         if failed:
             raise RuntimeError(f"{failed} of {total} precomputed runs failed")
 
     def _compute(self, run: Run) -> dict:
-        algo, module = run.algo, run.algo.module
+        algo = self.catalog.get(run.algo_key)
+        module = algo.module
         members = self.targets.members(run.target)
         settings = self.catalog.settings(algo, module.Settings, **run.param_values)
         options = self.catalog.settings(algo, module.Report)

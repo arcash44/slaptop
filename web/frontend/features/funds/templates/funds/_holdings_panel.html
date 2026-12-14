@@ -1,10 +1,12 @@
 {# Holdings panel, filled by funds.js from /api/v1/funds/<FUND>/holdings and .../movers.
-   Variables: fund, on_toggle, toggle (page.html); table options from config.py (cfg). In order:
+   Variables: fund, on_toggle, toggle (page.html); table options and funds.js's words
+   (data-texts) from config.py (cfg). In order:
    other features' links for each toggle fund (only the selected one shown), today's move,
    the sectors (each a filter), the summary and text filter, the companies, and the rest
    (cash and other holdings). #}
 <div class="card funds__panel" id="fund-panel"
      data-weight-bars="{{ 'true' if cfg.SHOW_WEIGHT_BARS else 'false' }}" data-max-rows="{{ cfg.MAX_ROWS }}"
+     data-texts='{{ {"holdings": cfg.HOLDINGS_TEXTS, "movers": cfg.MOVERS_TEXTS} | tojson }}'
      {% if on_toggle %}role="tabpanel" aria-labelledby="fund-tab-{{ fund.symbol }}"{% endif %}>
   {% if on_toggle %}
   {% for f in toggle %}
@@ -27,7 +29,7 @@
   <div class="funds__summary">
     <div>
       <h2 class="funds__fund-name" data-fund-name>{{ fund.symbol }}</h2>
-      <div class="funds__meta muted" data-fund-meta data-concentration-hint="{{ cfg.CONCENTRATION_HINT }}"></div>
+      <div class="funds__meta muted" data-fund-meta></div>
     </div>
     <label class="funds__filter">
       <span class="visually-hidden">Filter holdings</span>
@@ -37,7 +39,7 @@
 
   <div class="funds__sectors" data-fund-sectors role="group" aria-label="Filter by sector" hidden></div>
 
-  <div class="funds__state" data-fund-state>Loading holdings…</div>
+  <div class="funds__state" data-fund-state>{{ cfg.HOLDINGS_TEXTS.loading }}</div>
 
   <table class="data-table funds__table" data-fund-table hidden>
     <thead>

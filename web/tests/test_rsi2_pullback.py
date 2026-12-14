@@ -6,7 +6,7 @@ from datetime import date, timedelta
 import numpy as np
 import pytest
 
-from backend.features.algorithms.algorithms import Bar
+from backend.features.algorithms.algorithms import Bar, PriceSeries
 from backend.features.algorithms.algorithms import rsi2_pullback as rsi2
 from backend.features.algorithms.algorithms.indicators import rsi_series, sma
 from backend.features.algorithms.algorithms.rated import Report
@@ -20,7 +20,8 @@ START = date(2024, 1, 1)
 def bars_from(closes, volume=1e6):
     """Daily bars; volume: one number for every day, or a list (None = unknown)."""
     volumes = volume if isinstance(volume, list) else [volume] * len(closes)
-    return [Bar(START + timedelta(days=i), c, c, c, c, v) for i, (c, v) in enumerate(zip(closes, volumes))]
+    return PriceSeries.of(Bar(START + timedelta(days=i), c, c, c, c, v)
+                          for i, (c, v) in enumerate(zip(closes, volumes)))
 
 
 def line(a, b, n):
@@ -153,7 +154,8 @@ def test_with_no_price_or_volume_limits_yes_is_exactly_the_old_three_rules():
     results = rsi2.check_watchlist({sym: bars_from(c) for sym, c in stocks.items()}, no_limits)
     yes = {r.symbol for r in results if r.is_yes}
     rules = {sym for sym, c in stocks.items()
-             if c[-1] > sma(c, S.trend_sma) and rsi_series(c, S.rsi_period)[-1] <= S.max_rsi and c[-1] < sma(c, S.exit_sma)}
+             if c[-1] > sma(c, S.trend_sma) and rsi_series(c, S.rsi_period)[-1] <= S.max_rsi
+             and c[-1] < sma(c, S.exit_sma)}
     assert yes == rules and 0 < len(yes) < sum(r.eligible for r in results)
 
 

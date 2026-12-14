@@ -5,16 +5,19 @@ import threading
 
 import pytest
 
-from backend.core.errors import InvalidParam, NotFound, TooManyRequests, UnknownSymbol
+from backend.core.errors import InvalidParam, NotFound, TooManyRequests, Unavailable, UnknownSymbol
 from backend.core.storage import storage
 from backend.features.algorithms import config, feature
 from backend.features.algorithms.algorithms import ALGORITHMS
 from backend.features.algorithms.algorithms import fibonacci as fib
 from backend.features.algorithms.catalog_service import CatalogService, catalog
+from backend.features.algorithms.input_service import InputService
 from backend.features.algorithms.run import Run
 from backend.features.algorithms.service import RunService, runs
 from backend.features.algorithms.target_service import targets
+from backend.sources import SecEdgar
 from fakes import copy_config
+
 
 def loose_fibonacci(**changes) -> RunService:
     """Runs with Fibonacci's filters relaxed: the fake market's swings are mild."""
@@ -27,7 +30,7 @@ def loose_fibonacci(**changes) -> RunService:
 def test_a_run_is_plain_values_with_one_name():
     run = Run.of(catalog.get("fibonacci"), targets.find("spy"), {"ratio": 0.5})
     assert run == Run("fibonacci", targets.find("SPY"), (("ratio", 0.5),))      # equal runs, one cache entry
-    assert run.algo is ALGORITHMS["fibonacci"] and run.param_values == {"ratio": 0.5}
+    assert run.algo_key == "fibonacci" and run.param_values == {"ratio": 0.5}
     assert run.params_text == "ratio=0.5" and run.key == "fibonacci/fund-SPY/ratio=0.5"
     stock = Run.of(catalog.get("pe_ratio"), targets.find("aapl"), {})
     assert stock.params_text == "" and stock.key == "pe_ratio/stock-AAPL"
@@ -38,6 +41,8 @@ def test_make_reads_a_request():
     assert runs.make("fibonacci", "spy", query={"ratio": "0.5"}) == Run.of(
         catalog.get("fibonacci"), targets.find("SPY"), {"ratio": 0.5})
     assert runs.make("fibonacci", stock="aapl").param_values == {"ratio": config.FIB_RATIO}
+    assert runs.make("pe_ratio", "SPY", "AAPL").target == targets.find("AAPL")      # stock= wins
+    assert runs.make("pe_ratio").target == targets.find(config.DEFAULT_FUND)       # neither
     with pytest.raises(NotFound, match="No such algorithm"):
         runs.make("nope", "SPY")
     with pytest.raises(UnknownSymbol, match="fund we recognize"):
@@ -57,7 +62,7 @@ def test_results_share_one_shape(client, key):
     assert data["counts"]["checked"] == len(targets.members(targets.find("SPY"))) <= config.MAX_TICKERS
     assert data["settings"]["lookback_days"] == catalog.setting(algo, "LOOKBACK_DAYS")
     assert data["texts"] == algo.module.TEXTS and data["stale"] is False and data["generated_at"]
-    assert all({"symbol", "name", "weight", "reason_text", "rating"} <= set(r) for r in data["top"])   # + name, weight
+    assert all({"symbol", "name", "weight", "reason_text", "rating"} <= set(r) for r in data["top"])
 
 
 @pytest.mark.parametrize("key", list(ALGORITHMS))
@@ -69,6 +74,8 @@ def test_run_on_one_stock(client, key):
     assert all(r["symbol"] == "AAPL" and r["name"] == "Apple Inc." and r["weight"] is None for r in data["top"])
     fund = client.get(f"/api/v1/algorithms/{key}?fund=SPY").json()
     assert fund["kind"] == "fund" and fund["fund"]["issuer"]
+    both = client.get(f"/api/v1/algorithms/{key}?fund=SPY&stock=aapl").json()   # both: the stock wins,
+    assert both["kind"] == "stock" and both["stock"]["symbol"] == "AAPL"         # as on the page
 
 
 def test_one_stock_answers_match_the_fund_run(client):
@@ -184,14 +191,13 @@ def test_pe_settings_follow_config():
     assert len(data["top"]) == 3 and data["counts"]["stale_earnings"] == 0
 
 
-def test_pe_without_an_sec_identity_explains_how_to_fix_it(client, monkeypatch):
-    """With the real SEC source and no SEC_USER_AGENT: a 503 that says what to set."""
-    from backend.features.algorithms.input_service import InputService
-    from backend.sources import SecEdgar
+def test_pe_without_an_sec_identity_explains_how_to_fix_it():
+    """With the real SEC source and no SEC_USER_AGENT: a 503 (Unavailable) that says what to set."""
     no_identity = {config.EARNINGS_SOURCE: SecEdgar(user_agent=lambda: "")}
-    monkeypatch.setattr(runs, "inputs", InputService(source=no_identity.get))
-    r = client.get("/api/v1/algorithms/pe_ratio?fund=DIA")
-    assert r.status_code == 503 and "SEC_USER_AGENT" in r.json()["detail"]
+    service = RunService(inputs=InputService(source=no_identity.get))
+    with pytest.raises(Unavailable, match="SEC_USER_AGENT") as e:
+        service.results(runs.make("pe_ratio", "DIA"))
+    assert e.value.status_code == 503
 
 
 # ---------------------------------------------------------------- kept, and run in the background
@@ -213,18 +219,21 @@ def test_results_are_kept_in_storage_and_served_stale_when_a_rerun_fails():
         failing.results(runs.make("trend_template", "XLK"))
 
 
-def test_a_long_run_answers_202_and_finishes_in_the_background(client, monkeypatch):
+def test_a_long_run_keeps_going_in_the_background():
+    """Not done within RUN_WAIT_SECONDS: the visitor gets the running job (the API answers 202,
+    core/replies.py), and asking again joins it instead of starting another."""
     release = threading.Event()
-    compute = runs._compute
-    monkeypatch.setattr(config, "RUN_WAIT_SECONDS", 0.01)
-    monkeypatch.setattr(runs, "_compute", lambda run: release.wait(5) and compute(run))
-    first = client.get("/api/v1/algorithms/trend_template?fund=DIA")
-    assert first.status_code == 202 and first.json()["status"] == "running" and first.headers["retry-after"]
-    assert client.get("/api/v1/algorithms/trend_template?fund=DIA").status_code == 202   # joins the same job
+
+    class Slow(RunService):
+        def _compute(self, run):
+            assert release.wait(5)
+            return super()._compute(run)
+    slow = Slow(cfg=copy_config(config, RUN_WAIT_SECONDS=0.01))
+    run = slow.make("trend_template", "DIA")
+    first = slow.answer(run, "1.2.3.4")
+    assert not first.done and slow.answer(run, "1.2.3.4") is first           # joins the same job
     release.set()
-    monkeypatch.setattr(config, "RUN_WAIT_SECONDS", 5)
-    done = client.get("/api/v1/algorithms/trend_template?fund=DIA")
-    assert done.status_code == 200 and done.json()["fund"]["symbol"] == "DIA"
+    assert first.future.result(5)["fund"]["symbol"] == "DIA"
 
 
 def test_new_runs_per_visitor_are_limited_but_finished_ones_are_free(client, monkeypatch):
@@ -236,11 +245,21 @@ def test_new_runs_per_visitor_are_limited_but_finished_ones_are_free(client, mon
 
 
 # ---------------------------------------------------------------- scheduled precompute
+class Pruned:
+    """Ratings that only count prune() calls."""
+
+    def __init__(self):
+        self.pruned = 0
+
+    def prune(self):
+        self.pruned += 1
+
+
 class Recording(RunService):
     """Records the runs asked for instead of running them; fails the ones on `failing` funds."""
 
     def __init__(self, failing=(), **kw):
-        super().__init__(**kw)
+        super().__init__(ratings=Pruned(), **kw)
         self.ran, self.failing = [], failing
 
     def results(self, run):
@@ -255,6 +274,7 @@ def test_precompute_runs_every_algorithm_and_choice():
     assert len(service.ran) == sum(len(catalog.param_sets(a)) for a in catalog.all())
     assert {r.target.symbol for r in service.ran} == {"DIA"}
     assert runs.make("fibonacci", "DIA", query={"ratio": "0.5"}) in service.ran
+    assert service.ratings.pruned == 1                                    # once per run, not per save
 
 
 def test_precompute_keeps_going_then_reports_failures():
@@ -263,6 +283,10 @@ def test_precompute_keeps_going_then_reports_failures():
     with pytest.raises(RuntimeError, match=r"\d+ of \d+ precomputed runs failed"):
         service.precompute()
     assert "XLK" in {r.target.symbol for r in service.ran}                   # didn't stop at DIA
+    assert service.ratings.pruned == 1                                       # pruned all the same
+
+
+def test_the_feature_registers_its_job_and_logo_source():
     assert runs.precompute in feature.jobs and config.LOGO_URL in feature.img_sources
 
 

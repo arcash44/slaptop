@@ -5,16 +5,16 @@ so runs never wait for companies they don't need.
 """
 import math
 import threading
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pandas as pd
 import pytest
 
 from backend.core import clock, storage
-from backend.features.algorithms import config
-from backend.features.algorithms.algorithms import ALGORITHMS, Bar
+from backend.features.algorithms import config, price_service
+from backend.features.algorithms.algorithms import ALGORITHMS, Bar, PriceSeries
 from backend.features.algorithms.catalog_service import catalog
-from backend.features.algorithms.price_service import DAILY, WEEKLY_SPLIT, PriceService, _Prices
+from backend.features.algorithms.price_service import DAILY, NO_BARS, WEEKLY_SPLIT, PriceService
 from backend.features.algorithms.run import Run
 from backend.features.algorithms.service import RunService
 from backend.features.algorithms.target_service import targets
@@ -66,9 +66,9 @@ def in_thread(work):
 def test_download_reads_one_or_many_symbols():
     prices = PriceService()
     one = prices.bars(["AAPL"], 30)                                  # single symbol: no symbol level
-    assert set(one) == {"AAPL"} and one["AAPL"][0].close > 0
+    assert set(one) == {"AAPL"} and one["AAPL"].close[0] > 0
     many = prices.bars(["MSFT", "NVDA", "ZZZZ"], 30)
-    assert many["ZZZZ"] == [] and len(many["MSFT"]) == len(many["NVDA"]) > 10
+    assert many["ZZZZ"] == NO_BARS and len(many["MSFT"]) == len(many["NVDA"]) > 10
     assert prices.bars([], 30) == {}
 
 
@@ -78,8 +78,8 @@ def test_bars_carry_volume_and_each_series_its_own_bars():
     daily = prices.bars(["AAPL"], 60)["AAPL"]
     weekly = prices.bars(["AAPL"], 60, WEEKLY_SPLIT)["AAPL"]
     assert alpaca.asked == [("1Day", "all"), ("1Week", "split")]       # its timeframe and adjustment
-    assert all(b.volume > 0 for b in daily) and len(weekly) < len(daily) / 3
-    assert all(b.date.weekday() == 0 for b in weekly)                  # a week's bar is on its Monday
+    assert (daily.volume > 0).all() and len(weekly) < len(daily) / 3
+    assert all(weekly.date(i).weekday() == 0 for i in range(len(weekly)))   # a week's bar is on its Monday
     assert prices.bars(["AAPL"], 60, DAILY)["AAPL"] == daily and len(alpaca.calls) == 2   # each kept
     assert set(prices._prices) == {("daily", "AAPL"), ("weekly-split", "AAPL")}
     assert storage.read_json("algorithms/prices/weekly-split/AAPL.json")["bars"]
@@ -91,33 +91,76 @@ def test_todays_volume_is_known_only_once_the_session_closes(closed):
     from IEX alone): it's None until the close. Earlier days always have theirs."""
     today = clock.market_today()
     earlier, latest = Bar(today - timedelta(days=1), 10, 11, 9, 10, 500.0), Bar(today, 10, 11, 9, 10, 80.0)
-    got = PriceService(Market(closed=closed))._partial_today({"AAPL": [earlier, latest]}, today)["AAPL"]
-    assert got == [earlier, latest if closed else Bar(today, 10, 11, 9, 10, None)]
+    bars = PriceSeries.of([earlier, latest])
+    got = PriceService(Market(closed=closed))._partial({"AAPL": bars}, today, DAILY)["AAPL"]
+    assert got == PriceSeries.of([earlier, latest if closed else Bar(today, 10, 11, 9, 10, None)])
     downloaded = PriceService(Market(closed=closed)).bars(["AAPL"], 30)["AAPL"]   # every download does it
-    assert all((b.volume is not None) is (closed or b.date < today) for b in downloaded)
+    known = ~pd.isna(downloaded.volume)
+    assert (known == (closed | (downloaded.days < today.toordinal()))).all()
+
+
+def test_the_bar_still_forming_is_todays_or_this_weeks():
+    wednesday = date(2026, 12, 9)
+    assert DAILY.current_start(wednesday) == wednesday
+    assert WEEKLY_SPLIT.current_start(wednesday) == date(2026, 12, 7)            # that week's Monday
+    assert WEEKLY_SPLIT.current_start(date(2026, 12, 7)) == date(2026, 12, 7)
+
+
+class Weeks(Market):
+    """Weekly bars stamped on their Mondays (as Alpaca's), the current week's close `latest`."""
+
+    def __init__(self, latest):
+        super().__init__(closed=True)
+        self.latest = latest
+
+    def bars(self, symbols, timeframe, start, end=None, adjust="all"):
+        self.calls.append(list(symbols))
+        self.asked.append(start)
+        mondays = [date(2026, 11, 23), date(2026, 11, 30), date(2026, 12, 7)]
+        if isinstance(start, date):                                    # a refresh: from that day on
+            mondays = [m for m in mondays if m >= start]
+        index = pd.MultiIndex.from_tuples([("AAPL", pd.Timestamp(m)) for m in mondays], names=["symbol", "timestamp"])
+        closes = [100.0, 101.0, self.latest][-len(mondays):]
+        return pd.DataFrame({"open": closes, "high": closes, "low": closes, "close": closes,
+                             "volume": [1e6] * len(mondays)}, index=index)
+
+
+def test_the_current_week_is_never_stored_as_final(monkeypatch):
+    """On a Wednesday the week's bar (stamped Monday) is still forming: it isn't stored, its
+    volume is unknown, and a later refresh asks for the whole week again, not just today."""
+    monkeypatch.setattr(price_service.clock, "market_today", lambda: date(2026, 12, 9))
+    first = PriceService(Weeks(latest=102.0)).bars(["AAPL"], 30, WEEKLY_SPLIT)["AAPL"]
+    stored = storage.read_json("algorithms/prices/weekly-split/AAPL.json")["bars"]
+    assert [date.fromordinal(d) for d, *_ in stored] == [date(2026, 11, 23), date(2026, 11, 30)]
+    assert first.date(-1) == date(2026, 12, 7) and math.isnan(first.volume[-1])
+    later = Weeks(latest=104.0)                                                    # the week moved on
+    again = PriceService(later).bars(["AAPL"], 30, WEEKLY_SPLIT)["AAPL"]
+    assert later.asked == [date(2026, 12, 7)] and again.close[-1] == 104.0
+    assert again[:-1] == first[:-1]                                                # finished weeks: stored
 
 
 def test_prices_are_cleaned_once_as_they_are_kept():
     """Algorithms get clean bars (oldest first, one per date, valid prices): the price service
-    cleans them as it keeps them (bars.clean_bars)."""
+    cleans them as it keeps them (PriceSeries.clean)."""
     day = clock.market_today() - timedelta(days=5)
-    good = Bar(day, 10, 11, 9, 10, 500.0)
-    dirty = [Bar(day + timedelta(days=1), 10, 11, 9, 10, 100.0), good,
-             Bar(day + timedelta(days=2), math.nan, 0, -1, 10, 1.0),    # missing and invalid prices
-             Bar(day + timedelta(days=3), 10, 9, 11, 10, 1.0),          # high below low
-             Bar(day + timedelta(days=4), 10, 11, 9, 10, -5.0),         # negative volume
-             Bar(None, 1, 1, 1, 1, 1.0), None]
-    kept = _Prices.pack(dirty, 30).bars(day)
-    assert kept == [good, Bar(day + timedelta(days=1), 10, 11, 9, 10, 100.0)]
-    unknown = Bar(day, 10, 11, 9, 10, None)                             # today's, while open: kept
-    assert _Prices.pack([unknown], 30).bars(day) == [unknown]
+    good, later = Bar(day, 10, 11, 9, 10, 500.0), Bar(day + timedelta(days=1), 10, 11, 9, 10, 100.0)
+    dirty = [Bar(day + timedelta(days=1), 12, 13, 11, 12, 100.0), later, good,   # a repeat: the later one
+             Bar(day + timedelta(days=2), math.nan, 0, -1, 10, 1.0),           # missing and invalid prices
+             Bar(day + timedelta(days=3), 10, 9, 11, 10, 1.0),                 # high below low
+             Bar(day + timedelta(days=4), 10, 11, 9, 10, -5.0)]                # negative volume
+    kept = PriceSeries.of(dirty)
+    assert [kept.date(i) for i in range(len(kept))] == [day, day + timedelta(days=1)]
+    assert kept == PriceSeries.of([good, later])
+    unknown = PriceSeries.of([Bar(day, 10, 11, 9, 10, None)])          # today's, while open: kept
+    assert len(unknown) == 1 and math.isnan(unknown.volume[0])
+    assert kept != unknown and kept != "not a series"
 
 
 def test_no_prices_at_all():
     class Empty(Market):
         def bars(self, *a, **k):
             return pd.DataFrame()
-    assert PriceService(Empty()).bars(["AAPL"], 30) == {"AAPL": []}
+    assert PriceService(Empty()).bars(["AAPL"], 30) == {"AAPL": NO_BARS}
 
 
 def test_keeps_the_longest_history_and_a_size_cap():
@@ -129,13 +172,14 @@ def test_keeps_the_longest_history_and_a_size_cap():
     assert len(longer["AAPL"]) > len(short["AAPL"]) and alpaca.calls[-1] == ["AAPL"]
     since = clock.market_today() - timedelta(days=30)
     sliced = prices.bars(["AAPL"], 30)["AAPL"]                        # shorter: sliced, no download
-    assert sliced == [b for b in longer["AAPL"] if b.date >= since] and len(alpaca.calls) == 2
+    assert sliced == longer["AAPL"].since(since) and len(alpaca.calls) == 2
     prices.bars(["NVDA", "GS"], 30)                                   # 4 companies > cap of 3
     assert set(prices._prices) == {("daily", s) for s in ("AAPL", "NVDA", "GS")}   # least recently used left
     prices.cfg = settings(max_age=0)                                        # everything kept is too old
     prices.bars(["GS"], 30)
     assert alpaca.calls[-1] == ["GS"]
-    assert PriceService(alpaca, settings(max_symbols=1)).bars(["IPO", "ZZZZ"], 30)["ZZZZ"] == []   # over the cap: all returned
+    capped = PriceService(alpaca, settings(max_symbols=1))
+    assert capped.bars(["IPO", "ZZZZ"], 30)["ZZZZ"] == NO_BARS   # over the cap: all returned
 
 
 def test_earlier_days_are_shared_through_storage_for_the_day():

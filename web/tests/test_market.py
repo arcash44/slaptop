@@ -1,13 +1,18 @@
 """sources/market.py: the web app's door to Alpaca market data (the fake Alpaca in tests)."""
+import json
 from datetime import timedelta
 
+import numpy as np
 import pandas as pd
 import pytest
+
+import data_stream as ds
 
 from backend.core import clock
 
 from backend.core.errors import NotFound, UnknownSymbol, UpstreamError
 from backend.sources import Company, MarketData, market
+from backend.sources.market import _plain
 
 
 def test_company_from_the_symbol_list():
@@ -49,6 +54,38 @@ def test_bars_are_adjusted_as_asked():
     m = MarketData(client=Recording())
     m.bars("AAPL", "1Day", "30d"), m.bars("AAPL", "1Week", "5y", adjust="split")
     assert asked == [("1Day", "all"), ("1Week", "split")]               # dividends too, unless told
+
+
+class Snapshots:
+    """The (fake) data_stream's snapshots, with every request recorded."""
+    def __init__(self):
+        self.asked = []
+
+    def get_snapshots(self, symbols):
+        self.asked.append(list(symbols))
+        return ds.get_snapshots(symbols)
+
+
+def test_snapshots_are_kept_per_stock_and_json_ready():
+    m = MarketData(client=Snapshots())
+    first = m.snapshots(["AAPL", "MSFT", "NOPE"], max_age=60)
+    assert set(first) == {"AAPL", "MSFT"} and first["AAPL"]["price"] > 0       # unknown: left out
+    assert json.loads(json.dumps(first)) == first                              # the shared cache holds JSON
+    assert isinstance(first["AAPL"]["price_time"], str)
+    again = m.snapshots(["MSFT", "NVDA", "NOPE"], max_age=60)                   # e.g. another fund
+    assert again["MSFT"] == first["MSFT"] and set(again) == {"MSFT", "NVDA"}
+    assert m.ds.asked == [["AAPL", "MSFT", "NOPE"], ["NVDA"]]                   # only what wasn't kept
+    m.snapshots(["AAPL", "NVDA"], max_age=60)
+    assert len(m.ds.asked) == 2                                                # all kept: no call
+
+
+def test_a_snapshot_row_becomes_json_ready_values():
+    row = pd.Series({"price": np.float64(1.5), "volume": np.int64(300), "bid": float("nan"), "ask": None,
+                     "price_time": pd.Timestamp("2026-12-11 10:30", tz="America/New_York"),
+                     "minute_time": pd.NaT, "price_source": "iex"})
+    assert _plain(row) == {"price": 1.5, "volume": 300, "bid": None, "ask": None,
+                          "price_time": "2026-12-11T10:30:00-05:00", "minute_time": None,
+                          "price_source": "iex"}
 
 
 class Clock:

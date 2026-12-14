@@ -9,13 +9,14 @@
 // left out, from data.texts.reasons), fills the table, says why when no company fits, and shows
 // the stale notice or the error. The results are for a fund (data.kind "fund") or for one stock
 // ("stock"). It starts once every script has loaded (they're deferred), so each algorithm's
-// cells are registered first.
+// cells are registered first. Its own words: data-texts (config.py RESULTS_TEXTS).
 window.slaptop.algos = (function () {
   const { el, format } = window.slaptop;
   const root = document.querySelector("[data-algo-results]");
   const LOGO_URL = root ? root.dataset.logoUrl || "" : "";
   const CHART_RANGE = root ? root.dataset.chartRange || "" : "";   // company links open this range
   const STOCK_BASE = root ? root.dataset.stockBase || "" : "";     // stock page path, + SYMBOL
+  const TEXTS = root ? JSON.parse(root.dataset.texts) : {};
   const POLL_MS = 2000;               // a long run answers 202 "still running": ask again this often
   const GIVE_UP_MS = 6 * 60 * 1000;   // ... until this long has passed
 
@@ -71,9 +72,6 @@ window.slaptop.algos = (function () {
     });
   }
 
-  // "1 company", "500 companies"
-  const companies = (n) => `${n.toLocaleString()} ${n === 1 ? "company" : "companies"}`;
-
   // Summary-line parts each algorithm adds (fibonacci.js, ...): summaries[<key>] = (data) => [...].
   const summaries = {};
 
@@ -90,10 +88,10 @@ window.slaptop.algos = (function () {
   // then); nothing when unchanged, or when there's no earlier scan to compare with.
   function changeBadge(r, data) {
     if (!data.compared || r.previous_rating === r.rating) return null;
-    if (r.previous_rating === null) return el("span", "algo-rating__change", "new");
-    const up = r.rating > r.previous_rating;
-    return el("span", `algo-rating__change algo-rating__change--${up ? "up" : "down"}`,
-              `${up ? "↑" : "↓"} from ${r.previous_rating}`);
+    if (r.previous_rating === null) return el("span", "algo-rating__change", TEXTS.change.new);
+    const way = r.rating > r.previous_rating ? "up" : "down";
+    return el("span", `algo-rating__change algo-rating__change--${way}`,
+              format.fill(TEXTS.change[way], { n: r.previous_rating }));
   }
 
   // ★★★★☆ and the rating's name, linked to its card in the Rating column guide
@@ -101,7 +99,7 @@ window.slaptop.algos = (function () {
   function ratingCell(r, table, data) {
     const td = el("td", `algo-rating algo-rating--${r.rating}`);
     const stars = el("span", "algo-rating__stars", "★".repeat(r.rating) + "☆".repeat(5 - r.rating));
-    stars.setAttribute("aria-label", `Rated ${r.rating} of 5`);
+    stars.setAttribute("aria-label", format.fill(TEXTS.stars, { n: r.rating }));
     const name = el("a", "algo-rating__name", r.rating_label);
     name.href = `${table.dataset.ratingsUrl}#rating-${r.rating}`;
     const line = el("div", "algo-sub");
@@ -122,8 +120,10 @@ window.slaptop.algos = (function () {
   // "15 companies checked · 9 fit · 2 YES · showing 9", then the algorithm's own parts.
   function summary(data) {
     const extra = summaries[data.algorithm];
-    return [`${companies(data.counts.checked)} checked`, `${data.counts.measured} fit`,
-            `${data.counts.yes} YES`, `showing ${data.counts.shown}`, ...(extra ? extra(data) : [])];
+    const words = TEXTS.summary;
+    return [format.fill(words.checked, { companies: format.plural(data.counts.checked, TEXTS.companies) }),
+            format.fill(words.fit, { n: data.counts.measured }), format.fill(words.yes, { n: data.counts.yes }),
+            format.fill(words.shown, { n: data.counts.shown }), ...(extra ? extra(data) : [])];
   }
 
   // No company fits (one stock, or a whole fund, that the algorithm left out): hide the table
@@ -132,8 +132,9 @@ window.slaptop.algos = (function () {
     table.hidden = true;
     const note = root.querySelector("[data-algo-left-out]");
     const who = data.kind === "stock"
-      ? `${data.stock.symbol} doesn't fit this algorithm`
-      : `None of the ${companies(data.counts.checked)} in ${data.fund.symbol} fit this algorithm right now`;
+      ? format.fill(TEXTS.left_out.stock, { symbol: data.stock.symbol })
+      : format.fill(TEXTS.left_out.fund, { companies: format.plural(data.counts.checked, TEXTS.companies),
+                                           fund: data.fund.symbol });
     const why = reasons.map(({ text, count }) => (data.kind === "stock" ? text : `${text} (${count})`));
     note.textContent = who + (why.length ? `: ${why.join("; ")}.` : ".");
     note.hidden = false;
@@ -162,10 +163,10 @@ window.slaptop.algos = (function () {
       const { status, data } = await window.slaptop.fetchJSON(root.dataset.api);
       if (status !== 202) return data;
       if (Date.now() - started > GIVE_UP_MS) {
-        throw new Error("This is taking much longer than usual. Try again in a few minutes.");
+        throw new Error(TEXTS.gave_up);
       }
-      elapsedEl.textContent = `${Math.round(data.elapsed || (Date.now() - started) / 1000)}s so far, ` +
-        "first runs on big funds can take a minute";
+      elapsedEl.textContent = format.fill(TEXTS.running,
+                                          { seconds: Math.round(data.elapsed || (Date.now() - started) / 1000) });
       elapsedEl.hidden = false;
       await sleep(POLL_MS);
     }
@@ -176,7 +177,7 @@ window.slaptop.algos = (function () {
     try {
       show(await results());
     } catch (e) {
-      errorEl.textContent = e.message || "Couldn't run the algorithm.";
+      errorEl.textContent = e.message || TEXTS.failed;
       errorEl.hidden = false;
     } finally {
       root.querySelector("[data-algo-loading]").hidden = true;

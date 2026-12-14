@@ -7,8 +7,8 @@
   <h2 class="guide__heading">What the cell shows</h2>
   <div class="guide__card">
     <div class="guide__sample guide__cell">
-      <span>18{{ texts.pe_range.ordinals.other }} {{ texts.pe_range.percentile }}</span>
-      <span class="algo-sub muted">{{ texts.pe_range.median }} 24.1</span>
+      <span>{{ texts.pe_range.percentile.format(ordinal="18th") }}</span>
+      <span class="algo-sub muted">{{ texts.pe_range.median.format(pe="24.1") }}</span>
     </div>
     <div class="guide__body">
       <p class="guide__text"><strong>Top: where today's P/E falls in its own history.</strong> Every week of the

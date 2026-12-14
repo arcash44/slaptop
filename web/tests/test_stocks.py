@@ -16,7 +16,7 @@ from backend.features.stocks import config
 from backend.features.stocks.pages import render_page
 from backend.features.stocks.service import StocksService, _num, price_status, stocks
 from backend.sources import Company, market
-from fakes import copy_config, page_request
+from fakes import copy_config, data_texts, main_html, page_request
 
 ET = ZoneInfo("America/New_York")
 
@@ -49,7 +49,8 @@ def stock_service(market=None, **changes) -> StocksService:
 def test_stock_page(client):
     page = client.get("/stock/AAPL")
     assert page.status_code == 200 and "Apple Inc." in page.text and 'data-range="5d"' in page.text
-    assert 'href="/funds/' not in page.text.split("<main>")[1]           # not a fund: no fund links
+    assert 'href="/funds/' not in main_html(page.text)           # not a fund: no fund links
+    assert data_texts(page.text) == config.CHART_TEXTS and config.CHART_TEXTS["loading"] in page.text
 
 
 def test_fund_stock_page_links_to_holdings_and_algorithms(client):

@@ -57,8 +57,25 @@ def test_other_pages_link_straight_to_the_canonical_page(request_, client):
 def test_target_in_and_typed():
     assert views.target_in("aapl", "").query == {"stock": "AAPL"}          # the kind it really is
     assert views.target_in("", "spy").query == {"fund": "SPY"}
+    assert views.target_in("SPY", "aapl").query == {"stock": "AAPL"}       # stock= wins, as in the API
     assert views.target_in("zzz", "") is None and views.target_in("a b", "") is None
     assert views.typed("", " zzz ") == {"stock": "ZZZ"} and views.typed("x#y", "") is None
+    assert views.typed("spy", "zzz") == {"stock": "ZZZ"}
+
+
+@pytest.mark.parametrize("url,expected", [
+    ("/algorithms/pe_ratio?fund=SPY&stock=AAPL", "/algorithms/pe_ratio?stock=AAPL"),      # the API's rule
+    ("/algorithms/fibonacci?ratio=0.618", "/algorithms/fibonacci"),                     # a default param
+    ("/algorithms/fibonacci?fund=", "/algorithms/fibonacci"),
+])
+def test_the_page_and_the_api_read_a_url_the_same_way(client, url, expected):
+    r = client.get(url, follow_redirects=False)
+    assert r.status_code == 301 and r.headers["location"] == expected
+
+
+def test_an_unknown_stock_beside_a_fund_is_named_as_a_stock(client):
+    r = client.get("/algorithms/pe_ratio?fund=SPY&stock=zzz")
+    assert r.status_code == 404 and "ZZZ isn&#39;t a stock we recognize" in r.text
 
 
 # ---------------------------------------------------------------- the results page

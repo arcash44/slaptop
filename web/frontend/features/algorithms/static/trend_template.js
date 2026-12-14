@@ -5,13 +5,11 @@
   const { el, format } = window.slaptop;
   const { cells } = window.slaptop.algos;
 
-  // "tight · volume drying"; the two ratios on hover.
+  // "tight · volume drying" (decided by the server: tight, quiet_volume); the two ratios on hover.
   cells.base = (r, data) => {
     const words = data.texts.base;
-    const volume = r.volume_ratio == null ? words.unknown
-      : r.volume_ratio <= data.settings.dry_volume_ratio ? words.dry : words.busy;
-    const tight = r.atr_ratio != null && r.atr_ratio <= data.settings.tight_atr_ratio;
-    const td = el("td", "", `${tight ? words.tight : words.loose} · ${volume}`);
+    const volume = r.quiet_volume == null ? words.unknown : r.quiet_volume ? words.dry : words.busy;
+    const td = el("td", "", `${r.tight ? words.tight : words.loose} · ${volume}`);
     td.title = `${words.atr_ratio}: ${format.num(r.atr_ratio, 2)}\n${words.volume_ratio}: ${format.num(r.volume_ratio, 2)}`;
     return td;
   };

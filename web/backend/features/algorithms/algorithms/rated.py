@@ -3,12 +3,16 @@ What every algorithm shares: each stock that fits the algorithm's pattern gets a
 rating, decided by rules that look at that stock alone, never at the others in the scan. So a
 4 means the same on every fund and every day, and saved ratings compare across scans.
 
+A YES is a rating of YES_RATING (4) or more, on every algorithm: `signal` is worked out from the
+rating, never set.
+
 An algorithm module (fibonacci.py, ...) writes:
     REASONS, RATINGS           {key: text} for every NO and left-out reason; {stars: (label, meaning)}
     EXCLUDED                   the REASONS keys of stocks that don't fit the pattern (left out)
     <Name>Result(RatedResult)  its own flat fields, with REASONS and RATINGS as class attributes
-    TEXTS, NEEDS, Settings     (see __init__.py)
-    check_watchlist(...)       sets eligible, signal ("YES" = a 4 or a 5), reasons and rating
+    TEXTS = texts(REASONS, EXCLUDED, RATINGS, **its own)
+    NEEDS, Settings            (see __init__.py)
+    check_watchlist(...)       sets eligible, reasons and rating
     report = reporter(EXCLUDED, tiebreak=lambda r: ...)
 
 and imports Report from here, which completes the algorithm contract in __init__.py. The page
@@ -21,6 +25,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 STARS = (5, 4, 3, 2, 1)           # every rating, best first
+YES_RATING = 4                    # a YES is a 4 or a 5
 
 
 @dataclass(frozen=True)
@@ -35,12 +40,16 @@ class RatedResult:
     REASONS: ClassVar[Mapping[str, str]]                  # set by the subclass
     RATINGS: ClassVar[Mapping[int, Tuple[str, str]]]
     symbol: str
-    signal: str = "NO"                                    # "YES" (rated 4 or 5) or "NO"
     reasons: List[str] = field(default_factory=list)      # REASONS keys, the main one first
     eligible: bool = False                                # fits the pattern (False = left out)
     price: Optional[float] = None                         # the close it was rated on
     price_date: Optional[str] = None
     rating: Optional[int] = None                          # 1-5 (None = left out)
+
+    @property
+    def signal(self) -> str:
+        """"YES" for a rating of YES_RATING or more, else "NO" (left out included)."""
+        return "YES" if (self.rating or 0) >= YES_RATING else "NO"
 
     @property
     def is_yes(self) -> bool:
@@ -52,10 +61,20 @@ class RatedResult:
         return self.RATINGS[self.rating][0] if self.rating else None
 
     def to_dict(self) -> dict:
-        d = asdict(self)
+        d = asdict(self)                                  # fields only: add the properties
+        d["signal"] = self.signal
         d["rating_label"] = self.rating_label
         d["reason_text"] = [self.REASONS[r] for r in self.reasons]
         return d
+
+
+def texts(reasons: Mapping[str, str], excluded: Sequence[str], ratings: Mapping[int, Tuple[str, str]],
+          **own) -> dict:
+    """An algorithm's TEXTS: the three every page needs (reasons, excluded, ratings), JSON-ready,
+    then the algorithm's own."""
+    return {"reasons": reasons, "excluded": list(excluded),
+            "ratings": {str(n): {"label": label, "text": text} for n, (label, text) in ratings.items()},
+            **own}
 
 
 Tiebreak = Callable[[RatedResult], Any]
@@ -102,4 +121,4 @@ def reporter(excluded: Sequence[str], tiebreak: Tiebreak,
     return report
 
 
-__all__ = ["STARS", "Report", "RatedResult", "rank", "shown", "reporter"]
+__all__ = ["STARS", "YES_RATING", "Report", "RatedResult", "texts", "rank", "shown", "reporter"]

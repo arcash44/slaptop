@@ -51,9 +51,10 @@
 
   <div class="chart" data-stock-chart data-symbol="{{ company.symbol }}"
        data-chart-api="{{ api('/stocks/{symbol}/chart') }}"
-       data-range="{{ selected_range }}" data-default-range="{{ default_range }}">
+       data-range="{{ selected_range }}" data-default-range="{{ default_range }}"
+       data-texts='{{ cfg.CHART_TEXTS | tojson }}'>
     <div class="chart__canvas" data-chart-canvas></div>
-    <div class="chart__state" data-chart-state>Loading chart…</div>
+    <div class="chart__state" data-chart-state>{{ cfg.CHART_TEXTS.loading }}</div>
     <div class="chart-tooltip" data-chart-tooltip hidden>
       <div class="chart-tooltip__value" data-tooltip-value></div>
       <div class="chart-tooltip__time" data-tooltip-time></div>

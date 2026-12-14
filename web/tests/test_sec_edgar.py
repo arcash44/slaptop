@@ -90,24 +90,36 @@ def test_bulk_facts_from_frames_with_preferred_tags_first(fake_sec):
     assert len(calls) == 1 + 2 * (4 * 2 + 1 + 3)        # ticker list + frames (history_years=2: 9 + 3)
 
 
-def test_the_eps_index_is_built_once_a_day(fake_sec, caplog):
-    """A run reads one file, the day's index: the frames are read only while building it."""
+def test_the_eps_index_is_one_file_built_once_per_max_age(fake_sec, caplog):
+    """A run reads one file, the index: the frames are read only while building it."""
     routes, calls = fake_sec
     routes.update([frame(DILUTED, "CY2026Q3", [{"cik": 320193, "start": "2026-06-28", "end": "2026-09-26",
                                                 "val": 2.1}])])
-    p = client()
     with caplog.at_level("INFO", logger=sec.__name__):
-        first = bulk(p)
-    assert "SEC EPS index for 2026-12-06: 1 companies" in caplog.text
+        first = bulk(client())
+    assert "SEC EPS index built on 2026-12-06: 1 companies" in caplog.text
     built = len(calls)
-    reads = []
+    p, reads = client(), []                                                         # another copy
     real_frame = p._frame
     p._frame = lambda *a: reads.append(a) or real_frame(*a)
     assert bulk(p, symbols=("AAPL", "BRK.B")) == {**first, "BRK.B": []}
     assert len(calls) == built and reads == []                                      # the index, nothing else
-    assert storage.read_json("sec/eps-index/2026-12-06.json") == {"320193": [["2026-06-28", "2026-09-26", 2.1]]}
-    bulk(p, today=date(2026, 12, 7))                                                # a new day: a new index
-    assert len(reads) == 1 + 4 * 2 + 3 and len(calls) == built                       # from the stored frames
+    assert storage.read_json("sec/eps-index.json") == {"320193": [["2026-06-28", "2026-09-26", 2.1]]}
+    p._memory.clear()                                                               # forget it, then
+    bulk(p, max_age=-1)                                                             # too old: rebuilt
+    assert len(reads) == 1 + 4 * 2 + 3                                              # from every frame
+
+
+def test_the_whole_market_files_are_read_from_storage_once_per_process(fake_sec, monkeypatch):
+    p = client()
+    bulk(p)
+    read, real = [], sec.cached_download
+    monkeypatch.setattr(sec, "cached_download", lambda key, *a, **k: read.append(key) or real(key, *a, **k))
+    bulk(p, symbols=("AAPL", "BRK.B"))
+    assert read == []                                                               # both remembered
+    monkeypatch.setattr(sec, "MEMORY_SECONDS", 0)
+    bulk(p)                                                                         # expired: read again
+    assert read == ["sec/company_tickers.json", "sec/eps-index.json"]
 
 
 def test_old_frames_are_kept_longer(fake_sec, monkeypatch):
@@ -123,12 +135,11 @@ def test_old_frames_are_kept_longer(fake_sec, monkeypatch):
 
 def test_downloads_are_kept_in_storage(fake_sec):
     routes, calls = fake_sec
-    p = client()
-    bulk(p)
+    bulk(client())
     first = len(calls)
-    bulk(p)
+    bulk(client())                                                                  # another copy
     assert len(calls) == first                                                      # all from storage
-    bulk(p, max_age=-1)                                                             # expired: fetched again
+    bulk(client(), max_age=-1)                                                      # expired: fetched again
     assert len(calls) == first + 1 + 11                     # tickers + the recent frames (old ones kept)
 
 
@@ -136,32 +147,21 @@ def concept_route(routes, concept, rows):
     routes[sec.CONCEPT_URL.format(cik=320193, concept=concept)] = FakeResponse(body={"units": {"USD/shares": rows}})
 
 
-def test_company_facts_keep_the_latest_filing_per_period(fake_sec):
+def test_company_concept_keeps_the_latest_filing_per_period(fake_sec):
     routes, calls = fake_sec
     concept_route(routes, DILUTED, [
         {"start": "2025-01-01", "end": "2025-12-31", "val": 9.0, "filed": "2026-02-01"},
         {"start": "2025-01-01", "end": "2025-12-31", "val": 9.5, "filed": "2026-11-01"},   # restated
         {"end": "2025-12-31", "val": 1.0, "filed": "2026-02-01"},                          # instant
     ])
-    out = client().company_facts(["AAPL", "NOPE"], [DILUTED, BASIC], 3600, lambda symbol, facts: False)
+    out = client().company_concept(["AAPL", "NOPE"], DILUTED, 3600)
     assert out == {"AAPL": [Fact(date(2025, 1, 1), date(2025, 12, 31), 9.5, filed=date(2026, 11, 1))]}
-    assert sec.CONCEPT_URL.format(cik=320193, concept=BASIC) in [u for u, _ in calls]   # 404: just none
+    stored = storage.read_json(f"sec/companies/320193/{DILUTED}.json")
+    assert stored == [["2025-01-01", "2025-12-31", 9.5, "2026-11-01"]]
 
 
-def test_company_facts_stop_at_the_first_concept_that_is_enough(fake_sec):
-    routes, calls = fake_sec
-    concept_route(routes, DILUTED, [{"start": "2025-01-01", "end": "2025-12-31", "val": 9.0, "filed": "2026-02-01"}])
-    concept_route(routes, BASIC, [{"start": "2025-01-01", "end": "2025-12-31", "val": 9.1, "filed": "2026-02-01"}])
-    offered = []
-
-    def wanted(symbol, facts):
-        offered.append((symbol, facts))
-        return bool(facts)
-    out = client().company_facts(["AAPL"], [DILUTED, BASIC], 3600, wanted)
-    assert out == {"AAPL": [Fact(date(2025, 1, 1), date(2025, 12, 31), 9.0, filed=date(2026, 2, 1))]}
-    assert offered == [("AAPL", out["AAPL"])]
-    assert sec.CONCEPT_URL.format(cik=320193, concept=BASIC) not in [u for u, _ in calls]
-    assert storage.read_json("sec/companies/v3/320193.json") == [["2025-01-01", "2025-12-31", 9.0, "2026-02-01"]]
+def test_a_concept_the_company_never_filed_is_just_none(fake_sec):
+    assert client().company_concept(["AAPL"], BASIC, 3600) == {"AAPL": []}              # 404
 
 
 def test_without_an_identity_the_sec_is_not_called(fake_sec):
@@ -184,7 +184,7 @@ def test_bad_answers_are_upstream_errors(fake_sec, answer, match):
     routes, _ = fake_sec
     routes[sec.TICKERS_URL] = answer
     with pytest.raises(SourceError, match=match) as e:
-        client().company_facts(["AAPL"], [DILUTED], 3600, lambda symbol, facts: False)
+        client().company_concept(["AAPL"], DILUTED, 3600)
     assert e.value.status_code == 502
 
 
@@ -193,7 +193,7 @@ def test_network_failure_is_an_upstream_error(fake_sec, monkeypatch):
         raise requests.ConnectionError("no route")
     monkeypatch.setattr(sec.http.Session, "get", down)
     with pytest.raises(SourceError, match="Couldn't reach the SEC"):
-        client().company_facts(["AAPL"], [DILUTED], 3600, lambda symbol, facts: False)
+        client().company_concept(["AAPL"], DILUTED, 3600)
 
 
 def test_requests_are_paced_by_the_sec_budget(fake_sec, monkeypatch):
@@ -202,5 +202,5 @@ def test_requests_are_paced_by_the_sec_budget(fake_sec, monkeypatch):
     asked, slept = [], []
     monkeypatch.setattr(sec.budget, "reserve", lambda name, lanes, window: asked.append((name, lanes, window)) or 0.25)
     monkeypatch.setattr(sec.time, "sleep", slept.append)
-    client().company_facts(["AAPL"], [DILUTED], 3600, lambda symbol, facts: False)                  # the ticker list, then AAPL
+    client().company_concept(["AAPL"], DILUTED, 3600)                  # the ticker list, then AAPL
     assert asked == [("sec", [("all", sec.PER_SECOND)], 1.0)] * 2 and slept == [0.25, 0.25]

@@ -4,6 +4,8 @@ Every link should land on the same canonical URL the search bar would.
 """
 import re
 
+from fakes import main_html
+
 
 def go(client, url):
     r = client.get(url, follow_redirects=False)
@@ -21,17 +23,6 @@ def test_search_and_links_reach_the_same_stock_page(client):
     for row in data["top"][:8]:
         assert go(client, f"/search?q={row['symbol']}") == (303, f"/stock/{row['symbol']}")
         assert client.get(f"/stock/{row['symbol']}", follow_redirects=False).status_code == 200
-
-
-def test_funds_urls_are_canonical(client):
-    assert go(client, "/funds?fund=dia") == (301, "/funds?fund=DIA")
-    assert go(client, "/funds?fund=XLF") == (303, "/funds/XLF")       # not a toggle fund
-    assert client.get("/funds?fund=ZZZ").status_code == 404             # friendly message, no redirect
-    assert client.get("/funds/ZZZ").status_code == 404
-    assert go(client, "/funds/spy") == (301, "/funds?fund=SPY")          # one URL per fund: on the bar
-    assert go(client, "/funds/SPY") == (301, "/funds?fund=SPY")
-    assert go(client, "/funds/xlf") == (301, "/funds/XLF")               # off the bar
-    assert go(client, "/funds/search?q=dow") == (303, "/funds?fund=DIA")
 
 
 def test_algorithms_urls_are_canonical(client):
@@ -89,7 +80,7 @@ def test_pages_link_to_each_other(client):
     assert 'aria-current="page">Funds' in client.get("/funds").text
     spy = client.get("/stock/SPY").text
     assert 'href="/funds?fund=SPY"' in spy and 'href="/algorithms/pe_ratio?fund=SPY"' in spy
-    assert 'href="/funds' not in client.get("/stock/AAPL").text.split("<main>")[1]    # not a fund
+    assert 'href="/funds' not in main_html(client.get("/stock/AAPL").text)    # not a fund
     assert 'href="/algorithms/pe_ratio?stock=AAPL"' in client.get("/stock/AAPL").text           # one stock
     fund = client.get("/funds/XLF").text
     assert 'href="/algorithms/pe_ratio?fund=XLF"' in fund and 'href="/stock/XLF"' in fund

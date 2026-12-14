@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Dict, Mapping, Tuple
 
-from .algorithms import ALGORITHMS, Algorithm
+from .algorithms import Algorithm
 from .target_service import Target
 
 
@@ -22,10 +22,6 @@ class Run:
     @classmethod
     def of(cls, algo: Algorithm, target: Target, params: Mapping[str, float]) -> "Run":
         return cls(algo.key, target, tuple(sorted(params.items())))
-
-    @property
-    def algo(self) -> Algorithm:
-        return ALGORITHMS[self.algo_key]
 
     @property
     def param_values(self) -> Dict[str, float]:

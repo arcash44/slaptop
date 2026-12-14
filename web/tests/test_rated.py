@@ -5,7 +5,7 @@ counts. Each algorithm's own tiebreak is tested in its own file.
 """
 from dataclasses import dataclass
 
-from backend.features.algorithms.algorithms.rated import RatedResult, Report, rank, reporter, shown
+from backend.features.algorithms.algorithms.rated import RatedResult, Report, rank, reporter, shown, texts
 
 
 @dataclass
@@ -18,8 +18,7 @@ class Result(RatedResult):
 
 
 def fit(symbol, rating, distance=0.5, **kw):
-    return Result(symbol, eligible=True, rating=rating, distance=distance,
-                  signal="YES" if rating >= 4 else "NO", **kw)
+    return Result(symbol, eligible=True, rating=rating, distance=distance, **kw)
 
 
 def left_out(symbol):
@@ -33,12 +32,22 @@ report = reporter(["no_data"], tiebreak=by_distance)
 def test_a_result_has_the_shared_fields_and_its_own():
     r = fit("AAPL", 4, distance=-1.5, reasons=["far"], price=10.0, price_date="2026-12-04")
     assert r.is_yes and r.rating_label == "Good"
-    assert r.to_dict() == {"symbol": "AAPL", "signal": "YES", "reasons": ["far"], "eligible": True,
+    assert r.to_dict() == {"symbol": "AAPL", "reasons": ["far"], "eligible": True,
                            "price": 10.0, "price_date": "2026-12-04", "rating": 4, "distance": -1.5,
-                           "rating_label": "Good", "reason_text": ["Far from the setup"]}
+                           "signal": "YES", "rating_label": "Good", "reason_text": ["Far from the setup"]}
     out = left_out("NONE")
-    assert not out.is_yes and out.rating is None and out.rating_label is None
+    assert not out.is_yes and out.rating is None and out.rating_label is None and out.signal == "NO"
     assert out.to_dict()["reason_text"] == ["Not enough price history"]
+
+
+def test_a_yes_is_a_4_or_a_5():
+    assert [fit("X", n).signal for n in (5, 4, 3, 2, 1)] == ["YES", "YES", "NO", "NO", "NO"]
+
+
+def test_texts_holds_the_three_every_page_needs_then_its_own():
+    assert texts(Result.REASONS, ("no_data",), {4: ("Good", "A YES")}, rules={"a": "b"}) == {
+        "reasons": Result.REASONS, "excluded": ["no_data"],
+        "ratings": {"4": {"label": "Good", "text": "A YES"}}, "rules": {"a": "b"}}
 
 
 def test_rank_is_best_rating_first_then_the_tiebreak_then_the_symbol():
@@ -70,7 +79,8 @@ def test_report_is_one_list_with_counts():
     out = report(results, Report(always_show_rating=3, max_shown=2))
     assert set(out) == {"counts", "ratings", "top"}
     assert out["counts"] == {"checked": 5, "measured": 3, "shown": 2, "yes": 2, "left_out": 2, "no_data": 2}
-    assert out["ratings"] == {"5": 1, "4": 1, "3": 0, "2": 1, "1": 0} and list(out["ratings"]) == ["5", "4", "3", "2", "1"]
+    assert out["ratings"] == {"5": 1, "4": 1, "3": 0, "2": 1, "1": 0}
+    assert list(out["ratings"]) == ["5", "4", "3", "2", "1"]
     assert [r["symbol"] for r in out["top"]] == ["A", "C"] and out["top"][0]["rating_label"] == "Strong"
     assert report([], Report(always_show_rating=3, max_shown=30))["top"] == []
 

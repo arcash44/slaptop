@@ -44,9 +44,10 @@
     <dt>Below {{ cfg.ALWAYS_SHOW_RATING }} stars</dt>
     <dd>Fill in after those, best first, until the list has {{ cfg.MAX_SHOWN }} stocks.</dd>
   </dl>
-  <p class="guide__text">Under a rating, <span class="algo-rating__change algo-rating__change--up">↑ from 3</span>
-    or <span class="algo-rating__change algo-rating__change--down">↓ from 4</span> is how it changed since
-    the last day this scan ran, and <span class="algo-rating__change">new</span> means it wasn't rated then.
+  {% set change = cfg.RESULTS_TEXTS.change %}
+  <p class="guide__text">Under a rating, <span class="algo-rating__change algo-rating__change--up">{{ change.up.format(n=3) }}</span>
+    or <span class="algo-rating__change algo-rating__change--down">{{ change.down.format(n=4) }}</span> is how it changed since
+    the last day this scan ran, and <span class="algo-rating__change">{{ change.new }}</span> means it wasn't rated then.
     An unchanged rating shows nothing.</p>
 </section>
 {%- endmacro %}

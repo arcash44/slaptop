@@ -26,7 +26,8 @@ class StrengthService:
         self.targets, self.prices, self.cfg = targets, prices, cfg
 
     def reference(self) -> List[float]:
-        """The sorted scores, from storage when fresh (one build at a time for the whole site)."""
+        """The sorted scores, from storage when fresh; built by one server copy at a time, the
+        others waiting for its file (cached_download)."""
         return cached_download(f"algorithms/strength/{self.cfg.RS_REFERENCE_FUND}.json",
                                self.cfg.RS_REFERENCE_SECONDS, self._build).value
 
@@ -40,7 +41,7 @@ class StrengthService:
     def _build(self) -> List[float]:
         members = self.targets.members(self.targets.require(self.cfg.RS_REFERENCE_FUND))
         bars = self.prices.bars(list(members), self.cfg.TT_LOOKBACK_DAYS)
-        scores = (rs_score([b.close for b in series]) for series in bars.values())
+        scores = (rs_score(series.close) for series in bars.values())
         return sorted(score for score in scores if score is not None)
 
 

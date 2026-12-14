@@ -32,8 +32,8 @@ Stage 3 or 4, not a weak Stage 2: left out, EXCLUDED). rate(), the first rule th
     2 Forming    rule 1 holds and at least 5 rules pass
     1 Weak       anything else: above the 200-day, but the averages are out of order
 
-report() lists them best rating first, then strongest RS. Pure logic: takes Bars, returns
-results. No data fetching, no web.
+report() lists them best rating first, then strongest RS. Pure logic: takes each stock's
+PriceSeries (bars.py), returns results. No data fetching, no web.
 """
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ from dataclasses import dataclass, field
 from typing import List, Mapping, Optional, Sequence, Tuple
 
 from . import rated
-from .bars import Bar
+from .bars import PriceSeries
 from .indicators import atr, avg_volume, pct_change, percentile, sma
 from .rated import RatedResult, Report
 
@@ -76,15 +76,10 @@ RATINGS = {
 }
 
 # Every text the page and the column guides show (the algorithm contract).
-TEXTS = {
-    "reasons": REASONS,
-    "excluded": list(EXCLUDED),
-    "ratings": {str(n): {"label": label, "text": text} for n, (label, text) in RATINGS.items()},
-    "rules": RULES,
-    "base": {"tight": "tight", "loose": "loose", "dry": "volume drying", "busy": "volume normal",
-             "unknown": "volume unknown", "atr_ratio": "ATR(10) ÷ ATR(50)",
-             "volume_ratio": "Volume 10-day ÷ 50-day"},
-}
+TEXTS = rated.texts(REASONS, EXCLUDED, RATINGS, rules=RULES, base={
+    "tight": "tight", "loose": "loose", "dry": "volume drying", "busy": "volume normal",
+    "unknown": "volume unknown", "atr_ratio": "ATR(10) ÷ ATR(50)",
+    "volume_ratio": "Volume 10-day ÷ 50-day"})
 
 YEAR = 252          # trading days in a year
 QUARTER = 63        # trading days in three months
@@ -129,6 +124,8 @@ class TtResult(RatedResult):
     rising_long: bool = False                 # 200-day higher than leader_rising_days ago
     atr_ratio: Optional[float] = None         # ATR(10) / ATR(50): below 1 = tightening
     volume_ratio: Optional[float] = None      # 10-day / 50-day average volume (None = unknown)
+    tight: bool = False                       # atr_ratio at most tight_atr_ratio
+    quiet_volume: Optional[bool] = None       # volume_ratio at most dry_volume_ratio (None = unknown)
     passed: List[str] = field(default_factory=list)   # RULES keys, in order
     failed: List[str] = field(default_factory=list)
 
@@ -154,11 +151,10 @@ def judge(res: TtResult, checks: Mapping[str, bool]) -> None:
 
 
 def is_leader(r: TtResult, s: Settings) -> bool:
-    """The extra bar a Stage 2 stock must clear to be rated 5."""
+    """The extra bar a Stage 2 stock must clear to be rated 5 (a tight, quiet base included)."""
     return (r.rs_rating >= s.leader_rs and r.below_high_pct <= s.leader_max_below_high_pct
             and r.rising_long and r.extended_pct <= s.max_extended_pct
-            and r.atr_ratio is not None and r.atr_ratio <= s.tight_atr_ratio
-            and r.volume_ratio is not None and r.volume_ratio <= s.dry_volume_ratio)
+            and r.tight and r.quiet_volume is True)
 
 
 def rate(r: TtResult, s: Settings) -> int:
@@ -182,31 +178,33 @@ def _rising(closes: Sequence[float], ma200: float, days: int) -> bool:
     return before is not None and ma200 > before
 
 
-def check(symbol: str, bars: Sequence[Bar], rs: Optional[int], settings: Settings) -> TtResult:
+def check(symbol: str, bars: PriceSeries, rs: Optional[int], settings: Settings) -> TtResult:
     """The eight rules and the rating for one stock; rs is its RS rating (None = unknown)."""
     s, res = settings, TtResult(symbol)
     if len(bars) < YEAR + 1:
         res.reasons = ["not_enough_data"]
         return res
-    closes, year = [b.close for b in bars], bars[-YEAR:]
-    price = closes[-1]
+    closes, year = bars.close, bars[-YEAR:]
+    price = float(closes[-1])
     ma50, ma150, ma200 = sma(closes, 50), sma(closes, 150), sma(closes, 200)
-    res.price, res.price_date = price, bars[-1].date.isoformat()
+    res.price, res.price_date = price, bars.date(-1).isoformat()
     res.ma50, res.ma150, res.ma200 = round(ma50, 2), round(ma150, 2), round(ma200, 2)
     if price <= ma200:
         res.reasons = ["below_200_day"]
         return res
 
-    low52, high52 = min(b.low for b in year), max(b.high for b in year)
+    low52, high52 = float(year.low.min()), float(year.high.max())
     above_low, below_high = (price / low52 - 1) * 100, (1 - price / high52) * 100
-    highs, lows = [b.high for b in bars], [b.low for b in bars]
     res.eligible = True
     res.low52, res.high52, res.rs_rating = low52, high52, rs
     res.above_low_pct, res.below_high_pct = round(above_low, 2), round(below_high, 2)
     res.extended_pct = round((price / ma50 - 1) * 100, 2)
     res.rising_long = _rising(closes, ma200, s.leader_rising_days)
-    res.atr_ratio = _ratio(atr(highs, lows, closes, BASE_DAYS), atr(highs, lows, closes, LONG_DAYS))
+    res.atr_ratio = _ratio(atr(bars.high, bars.low, closes, BASE_DAYS),
+                           atr(bars.high, bars.low, closes, LONG_DAYS))
     res.volume_ratio = _ratio(avg_volume(bars, BASE_DAYS), avg_volume(bars, LONG_DAYS))
+    res.tight = res.atr_ratio is not None and res.atr_ratio <= s.tight_atr_ratio
+    res.quiet_volume = None if res.volume_ratio is None else res.volume_ratio <= s.dry_volume_ratio
     judge(res, {
         "price_above_150_200": price > ma150 and price > ma200,
         "ma150_above_200": ma150 > ma200,
@@ -218,16 +216,15 @@ def check(symbol: str, bars: Sequence[Bar], rs: Optional[int], settings: Setting
         "relative_strength": rs is not None and rs >= s.min_rs,
     })
     res.rating = rate(res, s)
-    res.signal = "YES" if res.rating >= 4 else "NO"
     res.reasons = list(res.failed)
     return res
 
 
-def check_watchlist(bars_by_symbol: Mapping[str, Sequence[Bar]], settings: Settings,
+def check_watchlist(bars_by_symbol: Mapping[str, PriceSeries], settings: Settings,
                     rs_reference: Sequence[float]) -> List[TtResult]:
     """check() every stock, its RS rated against rs_reference (sorted scores of the reference
     fund's companies), never against the other stocks given."""
-    return [check(sym, bars, rs_rating(rs_score([b.close for b in bars]), rs_reference), settings)
+    return [check(sym, bars, rs_rating(rs_score(bars.close), rs_reference), settings)
             for sym, bars in bars_by_symbol.items()]
 
 

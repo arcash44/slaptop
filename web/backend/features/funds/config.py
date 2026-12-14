@@ -67,16 +67,42 @@ MAX_ROWS = 0              # holdings listed per fund; 0 = all of them
 TOP_N_SUMMARY = 10        # the "Top 10 = 36%" figure above the table
 OTHER_SECTOR = "Other"    # sector name for companies the issuer gives none
 OTHER_LABEL = "Cash and other holdings"   # heading above cash, futures and holdings not listed in the US
-CONCENTRATION_HINT = ("How many equal-weight stocks the fund behaves like (1 / the sum of "
-                      "squared weights). Far below the number of companies = concentrated.")
+# The summary line above the table ("503 companies · Largest: NVDA 7.9% · Top 10 = 36.2% · ..."),
+# and the line that replaces the table or sits above it. funds.js fills in each {name}.
+HOLDINGS_TEXTS = {
+    "companies": {"one": "{n} company", "other": "{n} companies"},
+    "largest": "Largest: {symbol} {weight}",
+    "top": "Top {n} = {weight}",
+    "behaves_like": "Behaves like {n} equal-weight stocks",
+    "behaves_like_hint": ("How many equal-weight stocks the fund behaves like (1 / the sum of squared "
+                          "weights). Far below the number of companies = concentrated."),   # on hover
+    "as_of": "As of {date}",
+    "stale": "Couldn't refresh today; showing the last copy",
+    "source": "Source:",
+    "loading": "Loading holdings…",
+    "failed": "Couldn't load holdings.",
+    "no_match": "No holdings match that filter.",
+    "showing": "Showing {shown} of {total} companies",
+}
 
 
 # ---------------------------------------------------------------- today's move
 # The card above the table: the fund's approximate move today, and the holdings that moved it
-# most. Prices for all of them come in one snapshot request (2 Alpaca calls on the free plan).
+# most. Prices come in one snapshot request (2 Alpaca calls on the free plan) for the ones no
+# other fund asked about within MOVERS_CACHE_SECONDS: each stock's price is shared by every fund.
 MOVERS_HOLDINGS = 100     # checked over this many largest companies (most of any fund's weight)
 MOVERS_SHOWN = 5          # holdings listed as pushing up, and as pulling down
-MOVERS_CACHE_SECONDS = 60   # reuse a fund's prices this long, for every visitor and copy
+MOVERS_CACHE_SECONDS = 60   # reuse each stock's price, and each fund's card, this long (every visitor and copy)
+# The card's words ("Today · SPY about +0.84%", "NVDA +0.42 pts (+3.0%)", ...); funds.js fills
+# in each {name}. "today" and "last" are named after the movers' session (movers_service.py).
+MOVERS_TEXTS = {
+    "today": "Today",
+    "last": "Last session",                                     # the market is closed today
+    "title": "{when} · {fund} about {move}%",
+    "mover": "{symbol} {points} pts ({change}%)",
+    "covered": "From its largest companies, {weight} of the fund.",
+    "delayed": "Prices may be delayed up to 15 minutes.",       # on Alpaca's free plan
+}
 
 
 # ---------------------------------------------------------------- fund search

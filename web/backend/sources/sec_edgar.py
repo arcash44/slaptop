@@ -7,30 +7,33 @@ U.S. government data. https://www.sec.gov/os/accessing-edgar-data
     frames                 one EPS figure for EVERY company for one period, e.g. CY2026Q2:
                            ~100 requests cover the whole market's last six years, whatever
                            the fund size
-    companyconcept         every EPS figure ONE company has filed: used only for companies
-                           the frames can't complete (the frames keep one figure per period)
+    companyconcept         every figure ONE company has filed for one concept (e.g. diluted
+                           EPS): used only for companies the frames can't complete (the frames
+                           keep one figure per period)
 
 Everything downloaded is kept in storage (local disk now, S3 on AWS) for max_age seconds,
-in a compact form, through core/storage.cached_download: if the SEC can't be reached, the last
-copy is used. Frames for periods that ended OLD_FRAME_YEARS ago or more are kept for
-old_max_age instead (they almost never change). The frames are merged once a day into one
-EPS index (sec/eps-index/<day>.json), so a run reads one file, not a hundred. Unlike fund holdings, that copy isn't marked stale on the page: filings change
-once a quarter, so a copy from an earlier day almost always holds the same figures (and a
-late filing shows up as "stale_earnings" in the P/E results anyway). The SEC allows 10 requests
-a second and asks every client to identify itself (SEC_USER_AGENT); both are respected here,
-over one pooled connection (sources/http.py).
+in a compact form, through core/storage.cached_download (one download at a time for the whole
+site): if the SEC can't be reached, the last copy is used. Frames for periods that ended
+OLD_FRAME_YEARS ago or more are kept for old_max_age instead (they almost never change). The
+frames are merged into one EPS index (sec/eps-index.json, rebuilt once max_age old), so a run
+reads one file, not a hundred; it and the ticker list are also remembered in this process for
+MEMORY_SECONDS, so a run doesn't re-read megabytes from storage. Unlike fund holdings, that
+copy isn't marked stale on the page: filings change once a quarter, so a copy from an earlier
+day almost always holds the same figures (and a late filing shows up as "stale_earnings" in the
+P/E results anyway). The SEC allows 10 requests a second and asks every client to identify
+itself (SEC_USER_AGENT); both are respected here, over one pooled connection (sources/http.py).
 
-Returns Facts (a figure for a period) only: what they mean, e.g. twelve-month EPS, is up to
-the feature that asked (algorithms/earnings.py).
+Returns Facts (a figure for a period) only: what they mean, e.g. twelve-month EPS, and when a
+company has enough of them, is up to the feature that asked (algorithms/input_service.py).
 """
 from __future__ import annotations
 
-import json
 import logging
+import math
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
-from typing import Callable, Dict, List, NamedTuple, Optional, Sequence
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 import requests
 
@@ -49,6 +52,9 @@ PER_SECOND = 9                   # requests a second, for the whole site (core/b
                                  # allows 10, counted per user, not per machine
 WORKERS = 4                      # requests in flight at once (still paced to PER_SECOND)
 OLD_FRAME_YEARS = 2              # a frame whose period ended this long ago is kept for old_max_age
+INDEX_BUILD_SECONDS = 120        # building the EPS index (~100 paced requests) takes up to this:
+                                 # how long another server copy waits for it instead of building
+MEMORY_SECONDS = 300             # the ticker list and the EPS index are remembered in this process
 
 log = logging.getLogger(__name__)
 
@@ -58,7 +64,7 @@ class Fact(NamedTuple):
     start: date
     end: date
     value: float
-    filed: Optional[date] = None     # date of the filing it's from (company_facts only; the
+    filed: Optional[date] = None     # date of the filing it's from (company_concept only; the
                                      # frames don't say)
 
 
@@ -71,6 +77,7 @@ def sec_ticker(symbol: str) -> str:
     return symbol.upper().replace(".", "-")
 
 
+# ---------------------------------------------------------------- frames: period names
 def frame_periods(today: date, quarters: int, years: int) -> List[str]:
     """The SEC frame names for a company's recent EPS: the last `quarters` finished calendar
     quarters (CY2026Q3, ...) and the last `years` years (CY2026, ...)."""
@@ -97,6 +104,7 @@ class SecEdgar:
     def __init__(self, user_agent: Callable[[], str] = lambda: get_settings().sec_user_agent):
         self._user_agent = user_agent
         self.session = http.session(pool_size=WORKERS)
+        self._memory: Dict[str, Tuple[float, Any]] = {}     # storage key -> (read at, value)
 
     # ---------------------------------------------------------------- public
     def bulk_facts(self, symbols: Sequence[str], concepts: Sequence[str], today: date, max_age: float,
@@ -109,33 +117,43 @@ class SecEdgar:
         return {symbol: [_fact(row) for row in index.get(str(ciks[sec_ticker(symbol)]), [])]
                 for symbol in symbols if sec_ticker(symbol) in ciks}
 
-    def company_facts(self, symbols: Sequence[str], concepts: Sequence[str], max_age: float,
-                      wanted: Callable[[str, List[Fact]], bool]) -> Dict[str, List[Fact]]:
-        """Every figure each company has filed, with its filing date: one request per concept,
-        in preference order, stopping once wanted(symbol, facts so far) is true."""
+    def company_concept(self, symbols: Sequence[str], concept: str, max_age: float) -> Dict[str, List[Fact]]:
+        """Every figure each company has filed for one concept, with its filing date: one
+        request per company (companies the SEC doesn't list are left out)."""
         ciks = self._ciks(max_age)
         found = {s: ciks[sec_ticker(s)] for s in symbols if sec_ticker(s) in ciks}
-
-        def lookup(symbol: str) -> List[Fact]:
-            return self._company(found[symbol], concepts, max_age, lambda facts: wanted(symbol, facts))
         with ThreadPoolExecutor(WORKERS) as pool:
-            return dict(zip(found, pool.map(lookup, found)))
+            return dict(zip(found, pool.map(lambda symbol: self._concept(found[symbol], concept, max_age), found)))
 
     # ---------------------------------------------------------------- cached downloads
+    def _remembered(self, key: str, max_age: float, download: Callable[[], Any], wait: float = 60) -> Any:
+        """cached_download's value, remembered in this process for MEMORY_SECONDS: the
+        whole-market files are needed by every P/E run, and reading and parsing megabytes from
+        storage (S3) each time would cost more than the run. Per process on purpose: through
+        the shared cache those megabytes would cross the network every time instead."""
+        now = time.monotonic()
+        read_at, value = self._memory.get(key, (-math.inf, None))
+        if now - read_at < MEMORY_SECONDS:
+            return value
+        value = cached_download(key, max_age, download, wait).value
+        self._memory[key] = (now, value)
+        return value
+
     def _ciks(self, max_age: float) -> Dict[str, int]:
         def download():
             data = self._get(TICKERS_URL)
             return {row["ticker"].upper(): int(row["cik_str"]) for row in (data or {}).values()}
-        return cached_download("sec/company_tickers.json", max_age, download).value
+        return self._remembered("sec/company_tickers.json", max_age, download)
 
     def _eps_index(self, concepts: Sequence[str], today: date, max_age: float, history_years: int,
                    old_max_age: float) -> Dict[str, list]:
         """{cik: [[start, end, value]]}: every frame of the last history_years merged, concepts in
-        preference order. Built once a day for the whole site (cached_download's lock)."""
+        preference order. Built once per max_age for the whole site (other copies wait for it)."""
         old = today - timedelta(days=OLD_FRAME_YEARS * 365)
 
         def build():
-            jobs = [(c, p) for c in concepts for p in frame_periods(today, 4 * history_years + 1, history_years + 1)]
+            periods = frame_periods(today, 4 * history_years + 1, history_years + 1)
+            jobs = [(c, p) for c in concepts for p in periods]
             with ThreadPoolExecutor(WORKERS) as pool:
                 frames = list(pool.map(
                     lambda job: self._frame(*job, old_max_age if period_end(job[1]) < old else max_age), jobs))
@@ -143,10 +161,9 @@ class SecEdgar:
             for frame in frames:
                 for cik, rows in frame.items():
                     index.setdefault(cik, []).extend(rows)
-            log.info("SEC EPS index for %s: %d companies, %d KB", today, len(index),
-                     len(json.dumps(index)) // 1024)
+            log.info("SEC EPS index built on %s: %d companies", today, len(index))
             return index
-        return cached_download(f"sec/eps-index/{today.isoformat()}.json", max_age, build).value
+        return self._remembered("sec/eps-index.json", max_age, build, wait=INDEX_BUILD_SECONDS)
 
     def _frame(self, concept: str, period: str, max_age: float) -> Dict[str, list]:
         """{cik: [[start, end, value]]} for one concept and period ({} if the SEC has none yet)."""
@@ -159,25 +176,18 @@ class SecEdgar:
             return out
         return cached_download(f"sec/frames/{concept}/{period}.json", max_age, download).value
 
-    def _company(self, cik: int, concepts: Sequence[str], max_age: float,
-                 enough: Callable[[List[Fact]], bool]) -> List[Fact]:
-        """One company's facts: concepts in preference order until enough(facts so far), and for
-        each period the most recently filed figure (a later filing may restate it). Stored as
-        [[start, end, value, filed]]."""
+    def _concept(self, cik: int, concept: str, max_age: float) -> List[Fact]:
+        """One company's figures for one concept: for each period the most recently filed one (a
+        later filing may restate it). Stored as [[start, end, value, filed]]."""
         def download():
-            out = []
-            for concept in concepts:
-                data = self._get(CONCEPT_URL.format(cik=cik, concept=concept)) or {}
-                latest: Dict[tuple, list] = {}
-                for row in sorted(data.get("units", {}).get(UNIT, []), key=lambda r: r.get("filed", "")):
-                    if "start" in row:
-                        latest[(row["start"], row["end"])] = [row["start"], row["end"], row["val"],
-                                                              row.get("filed")]
-                out += latest.values()
-                if enough([_fact(row) for row in out]):
-                    break
-            return out
-        return [_fact(row) for row in cached_download(f"sec/companies/v3/{cik}.json", max_age, download).value]
+            data = self._get(CONCEPT_URL.format(cik=cik, concept=concept)) or {}
+            latest: Dict[tuple, list] = {}
+            for row in sorted(data.get("units", {}).get(UNIT, []), key=lambda r: r.get("filed", "")):
+                if "start" in row:
+                    latest[(row["start"], row["end"])] = [row["start"], row["end"], row["val"], row.get("filed")]
+            return list(latest.values())
+        kept = cached_download(f"sec/companies/{cik}/{concept}.json", max_age, download)
+        return [_fact(row) for row in kept.value]
 
     # ---------------------------------------------------------------- HTTP
     def _get(self, url: str) -> Optional[dict]:

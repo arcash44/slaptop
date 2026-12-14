@@ -87,7 +87,10 @@ def test_check_catches_config_mistakes():
         ({"FIB_RATIO": 0.7}, "FIB_RATIO must be one of FIB_RATIO_CHOICES"),               # default not a button
         ({"FIB_TOUCH_DAYS": 0}, "touch_days"),                                           # its Settings refuse it
         ({"DEFAULT_ALGORITHM": "nope"}, "DEFAULT_ALGORITHM"),
-        ({"COLUMN_GUIDES": {**config.COLUMN_GUIDES, "trend_template": []}}, "COLUMN_GUIDES has nothing for trend_template"),
+        ({"COLUMN_GUIDES": {**config.COLUMN_GUIDES, "trend_template": []}},
+         "COLUMN_GUIDES for trend_template needs rating and signal"),
+        ({"COLUMN_GUIDES": {**config.COLUMN_GUIDES, "pe_ratio": config.COLUMN_GUIDES["pe_ratio"][1:]}},
+         "COLUMN_GUIDES for pe_ratio needs rating and signal"),                     # no rating guide
     ]:
         with pytest.raises(ValueError, match=error):
             CatalogService(cfg=copy_config(config, **changes)).check()

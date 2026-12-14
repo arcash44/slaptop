@@ -34,7 +34,7 @@
   {% endfor %}{% endif %}
   {% block head %}{% endblock %}
 </head>
-<body data-page="{{ page | default('') }}">
+<body data-page="{{ page | default('') }}" data-request-messages='{{ site.REQUEST_MESSAGES | tojson }}'>
   {% if page != "home" %}
   <header class="topbar">
     <div class="container">

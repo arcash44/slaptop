@@ -27,14 +27,14 @@ Algorithms feature: run signals (Fibonacci, Trend Template, RSI(2), P/E) across 
         templates/algorithms/guides/       the column guides: one info page per results column
             _layout.html, _sketches.html   their shared frame (breadcrumb, tabs, prev/next) and pictures
             index.html, <key>/<column>.html   the list, and each page (config.COLUMN_GUIDES)
-        static/ algorithms.js (the results table, shared), an algorithm's own cell renderers
-                (fibonacci.js, pe_ratio.js, rsi2_pullback.js, trend_template.js), algorithms.css,
-                icon.svg
+        static/ algorithms.js (the results table, shared), each algorithm's own cell renderers
+                (<key>.js, loaded for every key in ALGORITHMS), algorithms.css, icon.svg
 
 Uses the Funds feature's service for funds, labels, stand-ins and holdings.
 """
 from ...core.features import Feature
 from . import config
+from .algorithms import ALGORITHMS
 from .api import router as api_router
 from .pages import router as page_router
 from .service import runs
@@ -48,8 +48,8 @@ feature = Feature(
     api_router=api_router,
     order=config.TILE_ORDER,
     styles=["algorithms.css"],
-    scripts=["algorithms.js",                                   # the results table, then each
-             "fibonacci.js", "pe_ratio.js", "rsi2_pullback.js", "trend_template.js"],  # algorithm's own cells
+    scripts=["algorithms.js", *(f"{key}.js" for key in ALGORITHMS)],   # the results table, then
+                                                                      # each algorithm's own cells
     accent=config.TILE_ACCENT,
     img_sources=[config.LOGO_URL] if config.LOGO_URL else [],   # company logos (page CSP)
     jobs=[runs.precompute],                                     # python -m server.warm

@@ -5,7 +5,7 @@ from datetime import date, timedelta
 import pytest
 
 from backend.features.algorithms.algorithms import pe_ratio as pe
-from backend.features.algorithms.algorithms.bars import Bar
+from backend.features.algorithms.algorithms.bars import Bar, PriceSeries
 from backend.features.algorithms.algorithms.earnings import EpsFact, TtmEps
 from backend.features.algorithms.algorithms.rated import Report
 from fakes import site_settings
@@ -16,12 +16,15 @@ TODAY = date(2026, 12, 4)
 
 
 def bars(price: float, days: int = 5):
-    return [Bar(TODAY - timedelta(days=i), price, price, price, price, 1e6) for i in reversed(range(days))]
+    return PriceSeries.of(Bar(TODAY - timedelta(days=i), price, price, price, price, 1e6) for i in range(days))
 
 
 def weeks(close: float, n: int):
-    """n weekly bars, oldest first, the last one this week."""
-    return [Bar(TODAY - timedelta(weeks=i), close, close, close, close, 1e6) for i in reversed(range(n))]
+    """n weekly bars, the last one this week."""
+    return PriceSeries.of(Bar(TODAY - timedelta(weeks=i), close, close, close, close, 1e6) for i in range(n))
+
+
+NO_BARS = PriceSeries.of([])
 
 
 def years(*eps: float, ended_days_ago: int = 40, filed_after: int = 30):
@@ -49,8 +52,8 @@ def ttm(value: float, end: str) -> TtmEps:
 def test_pe_history_uses_the_ttm_public_each_week():
     history = [(date(2026, 1, 10), ttm(5.0, "2025-12-01")), (date(2026, 3, 1), ttm(-1.0, "2026-02-01")),
                (date(2026, 4, 1), ttm(10.0, "2026-03-01"))]
-    weekly = [Bar(date(2026, m, d), 0, 0, 0, 100.0, None) for m, d in
-              [(1, 5), (1, 12), (2, 23), (3, 2), (3, 30), (4, 6)]]
+    weekly = PriceSeries.of(Bar(date(2026, m, d), 100.0, 100.0, 100.0, 100.0, None) for m, d in
+                            [(1, 5), (1, 12), (2, 23), (3, 2), (3, 30), (4, 6)])
     assert pe.pe_history(weekly, history) == [20.0, 20.0, 10.0]
     # Jan 5: nothing public yet; Mar 2 and 30: a loss (skipped); Apr 6: the new TTM
     assert pe.pe_history(weekly, []) == []
@@ -59,17 +62,18 @@ def test_pe_history_uses_the_ttm_public_each_week():
 def test_growth_compares_with_the_ttm_public_a_year_ago():
     history = [(date(2025, 1, 15), ttm(4.0, "2024-12-31")), (date(2025, 11, 1), ttm(5.0, "2025-09-30")),
                (date(2026, 2, 1), ttm(6.0, "2025-12-31"))]
-    assert pe.growth(history, date(2026, 12, 4)) == pytest.approx(20.0)       # 6 vs 5 (public 2025-11-01)
-    assert pe.growth(history, date(2026, 1, 20)) == pytest.approx(50.0)       # 6 vs 4
-    assert pe.growth(history, date(2025, 12, 1)) is None                      # nothing public a year before
-    assert pe.growth([(date(2025, 1, 15), ttm(-2.0, "2024-12-31"))] + history[2:], date(2026, 2, 1)) is None
+    latest = history[-1][1]
+    assert pe.growth(history, latest, date(2026, 12, 4)) == pytest.approx(20.0)   # 6 vs 5 (public 2025-11-01)
+    assert pe.growth(history, latest, date(2026, 1, 20)) == pytest.approx(50.0)   # 6 vs 4
+    assert pe.growth(history, latest, date(2025, 12, 1)) is None                  # nothing public a year before
+    assert pe.growth([(date(2025, 1, 15), ttm(-2.0, "2024-12-31"))] + history[2:], latest, date(2026, 2, 1)) is None
 
 
-def test_growth_measures_the_latest_period_whatever_its_public_day():
+def test_growth_measures_the_ttm_the_pe_uses_whatever_its_public_day():
     """The P/E uses the latest TTM in the filings, so growth does too, even if (by the lag) it
     isn't counted as public yet."""
     history = [(date(2025, 3, 31), ttm(5.0, "2024-12-31")), (date(2026, 12, 10), ttm(5.5, "2026-09-30"))]
-    assert pe.growth(history, date(2026, 12, 4)) == pytest.approx(10.0)
+    assert pe.growth(history, history[1][1], date(2026, 12, 4)) == pytest.approx(10.0)
 
 
 # ---------------------------------------------------------------- suspect earnings
@@ -183,7 +187,7 @@ def test_unknown_growth_is_never_a_yes():
 
 
 @pytest.mark.parametrize("price_bars,facts,reason", [
-    ([], years(5.0), "no_price"),
+    (NO_BARS, years(5.0), "no_price"),
     (bars(100.0), [], "no_earnings"),
     (bars(100.0), years(5.0, ended_days_ago=400), "stale_earnings"),
     (bars(100.0), years(-2.0), "losing_money"),
@@ -200,8 +204,19 @@ def test_stocks_that_are_left_out(price_bars, facts, reason):
 
 def test_how_old_earnings_may_be_is_a_setting():
     facts = years(5.0, ended_days_ago=300)
-    assert pe.check("X", bars(100.0), [], facts, S).reasons == ["stale_earnings"]
-    assert pe.check("X", bars(100.0), [], facts, replace(S, earnings_max_age_days=365)).eligible
+    assert pe.check("X", bars(100.0), NO_BARS, facts, S).reasons == ["stale_earnings"]
+    assert pe.check("X", bars(100.0), NO_BARS, facts, replace(S, earnings_max_age_days=365)).eligible
+
+
+def test_filings_too_old_to_touch_the_history_are_skipped(monkeypatch):
+    """Only facts that ended within history_years + 2 years are worked through: older ones (here
+    absurd ones, 20 years back) can't change a TTM any week of the history used."""
+    ancient = years(*[1000.0] * 3, ended_days_ago=20 * 365)
+    seen = []
+    real = pe.ttm_history
+    monkeypatch.setattr(pe, "ttm_history", lambda facts, *a: seen.append(list(facts)) or real(facts, *a))
+    with_old = pe.check("X", bars(90.0), HISTORY, FACTS + ancient, S)
+    assert seen == [FACTS] and with_old == pe.check("X", bars(90.0), HISTORY, FACTS, S)
 
 
 def test_a_past_week_uses_only_earnings_public_then():
@@ -218,7 +233,7 @@ def test_a_past_week_uses_only_earnings_public_then():
 # ---------------------------------------------------------------- the list
 def test_check_watchlist_passes_each_stock_its_own_data():
     results = pe.check_watchlist({"A": bars(90.0), "B": bars(90.0)}, S,
-                                 earnings={"A": FACTS}, weekly_prices={"A": HISTORY})
+                                 earnings={"A": FACTS}, weekly_prices={"A": HISTORY, "B": HISTORY})
     assert [(r.symbol, r.rating, r.reasons) for r in results] == [("A", 5, []), ("B", None, ["no_earnings"])]
 
 
@@ -230,7 +245,7 @@ def test_report_orders_by_rating_then_cheapest_for_itself_young_last():
                pe.PeResult("Q", reasons=["suspect_earnings"])]
     data = pe.report(results, EVERY_ONE)
     assert [r["symbol"] for r in data["top"]] == ["S", "B", "A", "Y"]
-    assert data["counts"] == {"checked": 6, "measured": 4, "shown": 4, "yes": 0, "left_out": 2,
+    assert data["counts"] == {"checked": 6, "measured": 4, "shown": 4, "yes": 1, "left_out": 2,
                               "no_price": 0, "no_earnings": 0, "stale_earnings": 0, "losing_money": 1,
                               "suspect_earnings": 1}
     assert data["ratings"] == {"5": 1, "4": 0, "3": 3, "2": 0, "1": 0}

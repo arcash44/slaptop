@@ -3,11 +3,21 @@ Algorithms pages (pages.py): the results page for every algorithm, what it runs 
 messages. URLs and redirects: test_navigation.py; the services behind it: test_algorithm_*.py.
 """
 import re
+from pathlib import Path
 
 import pytest
 
-from backend.features.algorithms import config
+from backend.features.algorithms import config, feature
 from backend.features.algorithms.algorithms import ALGORITHMS
+from fakes import data_texts, main_html
+
+STATIC = Path(__file__).resolve().parents[1] / "frontend/features/algorithms/static"
+
+
+def test_every_algorithm_brings_its_own_cell_script():
+    """The feature loads the shared table's script, then one per algorithm: each must exist."""
+    assert feature.scripts == ["algorithms.js", *(f"{key}.js" for key in ALGORITHMS)]
+    assert all((STATIC / script).exists() for script in feature.scripts)
 
 
 @pytest.mark.parametrize("key", list(ALGORITHMS))
@@ -25,6 +35,7 @@ def test_every_algorithm_page(client, key):
     assert "Type a fund or a stock" in client.get(f"/algorithms/{key}/search?q=").text
     assert 'action="/algorithms/' + key + '/search"' in page.text      # the run-on search, in the panel
     assert 'data-result-base="/algorithms/' + key + '?stock="' in page.text
+    assert data_texts(page.text) == config.RESULTS_TEXTS                # algorithms.js's words
 
 
 def test_fibonacci_page_api_url_and_ratio_buttons(client):
@@ -93,7 +104,7 @@ def test_one_stock_page(client):
 def test_fund_page_links_to_its_holdings(client):
     page = client.get("/algorithms/fibonacci?fund=DIA").text
     stock = client.get("/algorithms/fibonacci?stock=AAPL").text            # a stock: its chart, no holdings
-    assert 'href="/stock/AAPL"' in stock and 'href="/funds' not in stock.split("<main>")[1]
+    assert 'href="/stock/AAPL"' in stock and 'href="/funds' not in main_html(stock)
     assert 'href="/funds?fund=DIA"' in page and "Running on up to" in page
     assert 'href="/algorithms/pe_ratio?fund=DIA"' in page                 # picker keeps the fund
 

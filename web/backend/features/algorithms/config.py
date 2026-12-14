@@ -53,9 +53,9 @@ PRECOMPUTE_FUNDS = None           # the scheduled precompute (`python -m server.
                                   # algorithm and setting choice on these funds; None = every
                                   # SCAN_FUNDS button
 RATINGS_KEEP_DAYS = 400           # saved 1-5 ratings (algorithm_ratings) older than this are
-                                  # deleted: up to ~1,600 stocks x (4 Fibonacci ratios + P/E +
-                                  # RSI(2) + Trend Template) a day add up (~11,200 rows a day,
-                                  # ~4.5M rows kept)
+                                  # deleted once per precompute run (not on every save): up to
+                                  # ~1,600 stocks x (4 Fibonacci ratios + P/E + RSI(2) + Trend
+                                  # Template) a day add up (~11,200 rows a day, ~4.5M rows kept)
 
 
 # ---------------------------------------------------------------- how settings are named
@@ -149,7 +149,8 @@ TT_MAX_EXTENDED_PCT = 25.0        # ... close at most this % above the 50-day (n
 TT_TIGHT_ATR_RATIO = 0.8          # ... ATR(10) / ATR(50) at most this (volatility contracting) ...
 TT_DRY_VOLUME_RATIO = 0.9         # ... and 10-day / 50-day average volume at most this (drying up).
                                   # Both ratios are community conventions, not Minervini's numbers
-TT_NEAR_MISS_RULES = ("near_52w_high", "relative_strength", "ma200_rising")   # 3 stars: 7 of 8, missing one of these
+# 3 stars: 7 of the 8 rules, the one missing being one of these.
+TT_NEAR_MISS_RULES = ("near_52w_high", "relative_strength", "ma200_rising")
 # The RS rating's reference (strength_service.py: not a Trend Template setting, so not TT_).
 RS_REFERENCE_FUND = "SPY"         # RS ratings rank each stock against this fund's companies
                                   # (any fund with a holdings source; SPY = the S&P 500)
@@ -245,7 +246,8 @@ COLUMN_GUIDES = {
         ("signal", "Signal", "YES or NO, and every reason a stock gets a NO or is left out."),
     ],
     "trend_template": [
-        ("rating", "Rating", "How strong the uptrend is, and whether it's a leader in a tight base, from 1 to 5 stars."),
+        ("rating", "Rating",
+         "How strong the uptrend is, and whether it's a leader in a tight base, from 1 to 5 stars."),
         ("rs", "RS", "12-month strength, ranked 1-99 against one fixed set of stocks."),
         ("base", "Base", "Whether the latest days are tight and quiet: volatility contracting, volume drying up."),
         ("rules", "Rules", "How many of Minervini's eight rules the stock passes, and which it fails."),
@@ -333,3 +335,17 @@ LINK_TEXT = "Run algorithms on {symbol}"   # other pages' link to the default al
 NO_DEFAULT_MESSAGE = "Pick a fund or search for a stock to run this on."   # DEFAULT_FUND not found
 SEARCH_EMPTY_MESSAGE = "Type a fund or a stock."
 SEARCH_NO_MATCH_MESSAGE = 'No fund or stock matched "{query}".'
+# The results' own words, around every algorithm's (its TEXTS): the summary line ("15 companies
+# checked · 9 fit · 2 YES · showing 9"), how a rating changed, the note when no company fits,
+# and the spinner and errors of a run. algorithms.js fills in each {name}.
+RESULTS_TEXTS = {
+    "companies": {"one": "{n} company", "other": "{n} companies"},
+    "summary": {"checked": "{companies} checked", "fit": "{n} fit", "yes": "{n} YES", "shown": "showing {n}"},
+    "stars": "Rated {n} of 5",                                    # the stars, for screen readers
+    "change": {"new": "new", "up": "↑ from {n}", "down": "↓ from {n}"},
+    "left_out": {"stock": "{symbol} doesn't fit this algorithm",
+                 "fund": "None of the {companies} in {fund} fit this algorithm right now"},
+    "running": "{seconds}s so far, first runs on big funds can take a minute",
+    "gave_up": "This is taking much longer than usual. Try again in a few minutes.",
+    "failed": "Couldn't run the algorithm.",
+}

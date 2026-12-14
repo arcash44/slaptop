@@ -1,14 +1,13 @@
 """
 Today's move of a fund, approximately, and the holdings that moved it most: each of the
 MOVERS_HOLDINGS largest companies' weight x its change since the previous close. Prices come in
-one snapshot request (2 Alpaca calls), kept MOVERS_CACHE_SECONDS for every visitor and copy.
+one snapshot request (2 Alpaca calls) for the companies no other fund asked for lately: each
+stock's price, and each fund's answer, is kept MOVERS_CACHE_SECONDS for every visitor and copy.
 Its own service: its own dependency (prices) and a much shorter cache than the holdings.
 """
 from __future__ import annotations
 
-from typing import Dict, Optional
-
-import pandas as pd
+from typing import Dict
 
 from ...core import clock
 from ...core.cache import ttl_cache
@@ -33,15 +32,17 @@ class MoversService:
         """
         data = self.funds.holdings(symbol)
         largest = data["holdings"][:self.cfg.MOVERS_HOLDINGS]
-        prices = self.market.snapshots([c["symbol"] for c in largest]) if largest else pd.DataFrame()
-        changes = self._changes(prices)
+        answer = {"fund": data["fund"], "delayed": self.market.delayed}
+        if not largest:                                     # no companies (e.g. cash only)
+            return {**answer, "session": "last", "covered_weight": 0, "move_pct": 0, "up": [], "down": []}
+        prices = self.market.snapshots([c["symbol"] for c in largest], self.cfg.MOVERS_CACHE_SECONDS)
+        changes = {symbol: row["change_pct"] for symbol, row in prices.items()}
         moved = stats.contributions({c["symbol"]: c["weight"] for c in largest}, changes)
         names = {c["symbol"]: c["name"] for c in largest}
         rows = [{**m, "name": names[m["symbol"]], "points": round(m["points"], 3)} for m in moved]
         return {
-            "fund": data["fund"],
+            **answer,
             "session": "today" if self._traded_today(prices) else "last",
-            "delayed": self.market.delayed,
             "covered_weight": round(sum(m["weight"] for m in moved), 1),
             "move_pct": round(sum(m["points"] for m in moved), 2),
             "up": [r for r in rows if r["points"] > 0][:self.cfg.MOVERS_SHOWN],
@@ -49,18 +50,10 @@ class MoversService:
         }
 
     @staticmethod
-    def _changes(prices: pd.DataFrame) -> Dict[str, Optional[float]]:
-        """{symbol: % change since the previous close}, None where it isn't known."""
-        if prices.empty:
-            return {}
-        return {s: None if pd.isna(v) else float(v) for s, v in prices["change_pct"].items()}
-
-    @staticmethod
-    def _traded_today(prices: pd.DataFrame) -> bool:
+    def _traded_today(prices: Dict[str, dict]) -> bool:
         """Some price is from a trade today (New York); else the market is closed today."""
-        if prices.empty:
-            return False
-        return any(not pd.isna(t) and t.date() == clock.market_today() for t in prices["price_time"])
+        today = clock.market_today().isoformat()
+        return any((row["price_time"] or "").startswith(today) for row in prices.values())
 
 
 movers = MoversService()

@@ -26,10 +26,12 @@ def test_every_need_has_a_loader():
 
 def test_earnings_come_in_bulk_then_per_company_for_the_gaps():
     fake = source(config.EARNINGS_SOURCE)
-    fake.bulk_calls.clear(), fake.company_calls.clear()
+    fake.bulk_calls.clear(), fake.concept_calls.clear()
     facts = inputs.load("earnings", ["AAPL", "TSLA", "GS", "XOM", "ZZZZ"], {})
     assert fake.bulk_calls == [["AAPL", "TSLA", "GS", "XOM", "ZZZZ"]]
-    assert fake.company_calls == [["GS", "XOM", "ZZZZ"]]                 # missing or out of date only
+    first, *rest = config.EARNINGS_CONCEPTS
+    assert fake.concept_calls == [(first, ["GS", "XOM", "ZZZZ"]),        # missing or out of date only,
+                                  *((concept, ["XOM", "ZZZZ"]) for concept in rest)]   # GS current after one
     assert set(facts) == {"AAPL", "TSLA", "GS", "XOM"}
     assert facts["XOM"][0] == facts["XOM"][1]                            # per-company figures first
     assert all(isinstance(f, EpsFact) for fs in facts.values() for f in fs)   # sources' Facts -> EpsFacts
@@ -50,19 +52,15 @@ def test_weekly_prices_are_split_adjusted_history():
 
 
 def test_the_per_company_lookup_stops_once_a_twelve_month_eps_is_current(monkeypatch):
-    """GS's figures come one at a time (the fake SEC's stand-in for one concept at a time): its
-    first is a fiscal year 40 days old, a current TTM, so nothing more is asked for. The bulk
-    request gets the history years and the long refresh for old frames."""
+    """GS's first concept holds a fiscal year 40 days old, a current TTM, so no other concept is
+    asked for. The bulk request gets the history years and the long refresh for old frames."""
     fake = source(config.EARNINGS_SOURCE)
-    asked, offered = [], []
-    real_bulk, real_company = fake.bulk_facts, fake.company_facts
+    fake.concept_calls.clear()
+    asked = []
+    real_bulk = fake.bulk_facts
     monkeypatch.setattr(fake, "bulk_facts", lambda *a: asked.append(a[4:]) or real_bulk(*a))
-
-    def company(symbols, concepts, max_age, wanted):
-        return real_company(symbols, concepts, max_age, lambda s, f: offered.append(len(f)) or wanted(s, f))
-    monkeypatch.setattr(fake, "company_facts", company)
     facts = inputs.earnings(["GS"], {})
-    assert len(facts["GS"]) == 1 and offered == [1]
+    assert len(facts["GS"]) == 1 and fake.concept_calls == [(config.EARNINGS_CONCEPTS[0], ["GS"])]
     assert asked == [(config.HISTORY_YEARS + 1, config.EARNINGS_OLD_FRAME_REFRESH_DAYS * 86400)]
 
 
@@ -80,9 +78,10 @@ def test_recent_splits_are_applied_to_filed_eps(fake_market, monkeypatch):
     ])
     assert inputs.recent_splits()["AAPL"] == [[(date.today() - timedelta(days=10)).isoformat(), 4.0]]
     fake = source(config.EARNINGS_SOURCE)
-    fake.company_calls.clear()
+    fake.concept_calls.clear()
     facts = inputs.earnings(["AAPL", "MSFT"], prices.bars(["AAPL", "MSFT"], 10))
-    assert fake.company_calls == [["AAPL"]] and facts["AAPL"][0].value == 1.5   # 6.0 / 4
+    assert fake.concept_calls == [(config.EARNINGS_CONCEPTS[0], ["AAPL"])]          # current after one
+    assert facts["AAPL"][0].value == 1.5                                            # 6.0 / 4
     [row] = runs.results(runs.make("pe_ratio", stock="AAPL"))["top"]
     assert row["eps"] == 1.5
 

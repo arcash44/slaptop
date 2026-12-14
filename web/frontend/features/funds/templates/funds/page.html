@@ -9,6 +9,7 @@
 {% block content %}
 <section class="funds" {% if fund and fund.available %}data-funds data-selected="{{ fund.symbol }}"
          data-holdings-api="{{ api('/funds/{symbol}/holdings') }}" data-movers-api="{{ api('/funds/{symbol}/movers') }}"
+         data-movers-seconds="{{ cfg.MOVERS_CACHE_SECONDS }}"
          data-stock-base="{{ path_prefix('stock_page') }}"{% endif %}>
   {% if on_toggle %}
     {% with title=cfg.PAGE_TITLE, subtitle=cfg.PAGE_SUBTITLE, back=False %}{% include "funds/_header.html" %}{% endwith %}

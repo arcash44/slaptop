@@ -1,6 +1,7 @@
 {% extends "algorithms/guides/_layout.html" %}
 {# The Price → Level column: price, level, zone_low / zone_high (backend algorithms/fibonacci.py,
-   steps 6-7). The level: params.ratio (?ratio=, FIB_RATIO by default). Settings: FIB_LOG_SCALE, FIB_TOLERANCE_ATR, FIB_ATR_DAYS. #}
+   steps 6-7). The level: params.ratio (?ratio=, FIB_RATIO by default). Settings: FIB_LOG_SCALE, FIB_TOLERANCE_ATR, FIB_ATR_DAYS.
+   Words: texts.cells (fibonacci.CELLS). #}
 {% import "algorithms/guides/_sketches.html" as sketch %}
 {% set level = "%.1f%%" | format(params.ratio * 100) %}
 
@@ -10,7 +11,7 @@
   <div class="guide__card">
     <div class="guide__sample guide__cell">
       <span>$129.86 <span class="muted">→</span> $128.12</span>
-      <span class="algo-sub muted">zone $117.07–$139.17</span>
+      <span class="algo-sub muted">{{ texts.cells.zone.format(low="$117.07", high="$139.17") }}</span>
     </div>
     <div class="guide__body">
       <p class="guide__text"><strong>Today's price → the level.</strong> The latest closing price, then the

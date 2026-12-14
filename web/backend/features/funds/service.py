@@ -9,7 +9,6 @@ on what a fund is, what it's called, and whether its holdings can be loaded.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from itertools import islice
 from typing import Callable, List, Optional, Tuple
 
 from ...core.cache import ttl_cache
@@ -104,10 +103,17 @@ class FundsService:
         featured = set(self.cfg.FUNDS)
         matches = self.market.search_funds(query, limit=self.cfg.SEARCH_POOL)
         matches.sort(key=lambda m: -(m["score"] + (self.cfg.FEATURED_BOOST if m["symbol"] in featured else 0)))
-        found = ((m, self.resolve(m["symbol"])) for m in matches)
-        return [{"symbol": m["symbol"], "display_name": m["display_name"], "exchange": m.get("exchange"),
-                 "score": m["score"], "match": m["match"], "available": fund.available}
-                for m, fund in islice(((m, f) for m, f in found if f), limit or self.cfg.SEARCH_SUGGESTIONS)]
+        wanted = limit or self.cfg.SEARCH_SUGGESTIONS
+        found = []
+        for m in matches:
+            fund = self.resolve(m["symbol"])
+            if fund:
+                found.append({"symbol": m["symbol"], "display_name": m["display_name"],
+                              "exchange": m.get("exchange"), "score": m["score"], "match": m["match"],
+                              "available": fund.available})
+                if len(found) == wanted:
+                    break
+        return found
 
     def best_match(self, query: str) -> Optional[str]:
         """Best fund ticker for a submitted search, or None."""

@@ -5,7 +5,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from backend.features.algorithms.algorithms import Bar
+from backend.features.algorithms.algorithms import Bar, PriceSeries
 from backend.features.algorithms.algorithms.indicators import (
     atr, avg_volume, down_streak, pct_change, percentile, rsi_series, slope, sma)
 
@@ -75,13 +75,15 @@ def test_pct_change_and_slope():
 
 
 def test_avg_volume_skips_unknown_volume():
-    """Today's bar has no volume while the market is open (bars.Bar): the average is over the
+    """Today's bar has no volume while the market is open (bars.PriceSeries): the average is over the
     last N bars whose volume is known, so a partial day never makes a stock look quiet."""
     day = date(2026, 12, 1)
-    bars = [Bar(day + timedelta(days=i), 10, 10, 10, 10, v) for i, v in enumerate([100, 200, 300, 400, None])]
+    bars = PriceSeries.of(Bar(day + timedelta(days=i), 10, 10, 10, 10, v)
+                          for i, v in enumerate([100, 200, 300, 400, None]))
     assert avg_volume(bars, 2) == 350 and avg_volume(bars, 4) == 250 and avg_volume(bars, 50) == 250
-    assert avg_volume(bars[-1:], 5) is None and avg_volume([], 5) is None and avg_volume(bars, 0) is None
-    priced = [Bar(day + timedelta(days=i), c, c, c, c, v) for i, (c, v) in enumerate([(10, 100), (20, 100), (30, None)])]
+    assert avg_volume(bars[-1:], 5) is None and avg_volume(bars[:0], 5) is None and avg_volume(bars, 0) is None
+    priced = PriceSeries.of(Bar(day + timedelta(days=i), c, c, c, c, v)
+                            for i, (c, v) in enumerate([(10, 100), (20, 100), (30, None)]))
     assert avg_volume(priced, 5, dollars=True) == 1500                      # close x shares: (1,000 + 2,000) / 2
 
 

@@ -8,7 +8,7 @@ from datetime import date, timedelta
 import pytest
 
 from backend.features.algorithms import config
-from backend.features.algorithms.algorithms import Bar
+from backend.features.algorithms.algorithms import Bar, PriceSeries
 from backend.features.algorithms.algorithms.trend_template import YEAR, rs_score
 from backend.features.algorithms.strength_service import StrengthService, strength
 from fakes import copy_config
@@ -17,8 +17,8 @@ FUND = types.SimpleNamespace(kind="fund", symbol="SPY", available=True)
 
 
 def bars(start, end, n=YEAR + 1):
-    return [Bar(date(2024, 1, 1) + timedelta(days=i), c, c, c, c, 1e6)
-            for i, c in enumerate(start + (end - start) * i / n for i in range(n))]
+    return PriceSeries.of(Bar(date(2024, 1, 1) + timedelta(days=i), c, c, c, c, 1e6)
+                          for i, c in enumerate(start + (end - start) * i / n for i in range(n)))
 
 
 class Targets:
@@ -52,7 +52,7 @@ def service(prices=None, **cfg):
 def test_the_reference_is_every_member_scored_and_sorted():
     fake = Prices()
     got = service(fake).reference()
-    assert got == sorted([rs_score([b.close for b in bars(50, 150)]), 0.0])      # NEW: too young to score
+    assert got == sorted([rs_score(bars(50, 150).close), 0.0])      # NEW: too young to score
     assert fake.asked == [(["UP", "FLAT", "NEW"], config.TT_LOOKBACK_DAYS)]
 
 
@@ -81,4 +81,5 @@ def test_check_needs_a_fund_with_holdings(fund):
 
 def test_the_shipped_reference_fund_is_fine():
     strength.check()
-    assert strength.reference() == sorted(strength.reference()) and strength.reference()
+    reference = strength.reference()
+    assert reference and reference == sorted(reference)

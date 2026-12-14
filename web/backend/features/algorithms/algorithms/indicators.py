@@ -3,11 +3,12 @@ Indicators shared by every algorithm, computed with TA-Lib (https://ta-lib.org).
 
 TA-Lib is the standard open-source technical-analysis library (BSD license, in use since
 2001); its definitions match the textbook ones (e.g. Wilder's RSI). This file only adapts
-it to plain lists of closes (oldest first) and returns None when there isn't enough data,
-so callers can treat "not enough history" explicitly. Credited on the site's /credits page.
+it to a series' columns (bars.PriceSeries: arrays, oldest first; lists work too) and returns
+None when there isn't enough data, so callers can treat "not enough history" explicitly.
+Credited on the site's /credits page.
 
-Volume is read only through avg_volume(), which skips today's bar while the session is open
-(its volume is None: bars.Bar), so no rule compares a partial day with full ones.
+Volume is read only through avg_volume(), which skips the bar still forming (its volume is
+NaN: bars.PriceSeries), so no rule compares a partial period with full ones.
 """
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ from typing import Optional, Sequence
 import numpy as np
 import talib
 
-from .bars import Bar
+from .bars import PriceSeries
 
 
 def _last(values: np.ndarray, ago: int = 0) -> Optional[float]:
@@ -66,10 +67,11 @@ def pct_change(values: Sequence[float], periods: int) -> Optional[float]:
 
 
 def slope(values: Sequence[float]) -> float:
-    """Least-squares slope per step over all the values (TA-Lib LINEARREG_SLOPE); 0 if < 2."""
+    """Least-squares slope per step over all the values (TA-Lib LINEARREG_SLOPE); 0 if < 2.
+    The window is every value, so the last one is always defined."""
     if len(values) < 2:
         return 0.0
-    return _last(talib.LINEARREG_SLOPE(_array(values), timeperiod=len(values)))
+    return float(talib.LINEARREG_SLOPE(_array(values), timeperiod=len(values))[-1])
 
 
 def down_streak(closes: Sequence[float]) -> int:
@@ -80,12 +82,13 @@ def down_streak(closes: Sequence[float]) -> int:
     return n
 
 
-def avg_volume(bars: Sequence[Bar], days: int, dollars: bool = False) -> Optional[float]:
+def avg_volume(bars: PriceSeries, days: int, dollars: bool = False) -> Optional[float]:
     """Average shares traded a day (dollars=True: close x shares) over the last `days` bars whose
-    volume is known (completed days); None if no bar's volume is known."""
-    known = [b.volume * (b.close if dollars else 1) for b in bars if b.volume is not None]
-    known = known[max(len(known) - days, 0):]
-    return sum(known) / len(known) if known else None
+    volume is known (completed periods); None if no bar's volume is known."""
+    known = ~np.isnan(bars.volume)
+    traded = bars.volume[known] * (bars.close[known] if dollars else 1)
+    recent = traded[max(len(traded) - days, 0):]
+    return float(recent.mean()) if len(recent) else None
 
 
 def percentile(value: float, sorted_values: Sequence[float]) -> Optional[float]:

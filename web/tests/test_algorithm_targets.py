@@ -26,14 +26,19 @@ def test_find_is_the_kind_the_ticker_really_is():
     assert targets.find("ZZZ") is None and targets.find("") is None
 
 
+def test_asked_lets_stock_win_over_fund():
+    assert targets.asked("SPY", "aapl") == ("aapl", "stock")
+    assert targets.asked("spy", "") == ("spy", "fund") and targets.asked("", "") == ("", "fund")
+
+
 def test_require_raises_for_the_wrong_kind_or_an_unknown_ticker():
-    assert targets.require(fund="dia").symbol == "DIA"
-    assert targets.require(fund="SPY", stock="aapl").symbol == "AAPL"      # stock= wins
-    for asked, error in [({"fund": "AAPL"}, "AAPL isn't a fund we recognize"),
-                         ({"stock": "ZZZ"}, "ZZZ isn't a stock we recognize"),
-                         ({"stock": "SPY"}, "SPY isn't a stock we recognize")]:   # a fund isn't a stock
+    assert targets.require("dia").symbol == "DIA"
+    assert targets.require("aapl", "stock").symbol == "AAPL"
+    for symbol, kind, error in [("AAPL", "fund", "AAPL isn't a fund we recognize"),
+                                ("ZZZ", "stock", "ZZZ isn't a stock we recognize"),
+                                ("SPY", "stock", "SPY isn't a stock we recognize")]:   # a fund isn't a stock
         with pytest.raises(UnknownSymbol, match=error):
-            targets.require(**asked)
+            targets.require(symbol, kind)
 
 
 def test_search_takes_an_exact_ticker_then_the_best_name():

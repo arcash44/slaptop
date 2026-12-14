@@ -76,7 +76,7 @@
 .funds__other-title { font-size: var(--text-base); margin-bottom: var(--space-2); }
 .funds__table td.funds__other-weight { text-align: right; font-variant-numeric: tabular-nums; }
 
-@media (max-width: 640px) {
+@media (max-width: 640px) {   /* --bp-narrow (themes/default.css) */
   .funds__col-weight { width: var(--funds-weight-col-width-narrow); }
   .funds__sector { grid-template-columns: 1fr 1fr; }
   .weight__bar { display: none; }

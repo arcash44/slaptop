@@ -1,7 +1,8 @@
 // Funds page (templates/funds/page.html): the toggle bar switches funds; the panel shows today's
 // move, the sectors, every company by weight (filter by text and by sector), and the rest
 // (cash and other holdings). Data: /api/v1/funds/<F>/holdings and .../movers, from data-*
-// URLs. Each fund's rows are built once and kept; filtering only hides rows.
+// URLs; words: the panel's data-texts (config.py HOLDINGS_TEXTS, MOVERS_TEXTS). Each fund's rows
+// are built once and kept; filtering only hides rows.
 (function () {
   const root = document.querySelector("[data-funds]");
   if (!root) return;
@@ -21,54 +22,54 @@
   // Table options from backend/features/funds/config.py
   const showBars = panel.dataset.weightBars !== "false";
   const maxRows = parseInt(panel.dataset.maxRows, 10) || 0;   // 0 = all
+  const { holdings: TEXTS, movers: MOVER_TEXTS } = JSON.parse(panel.dataset.texts);
   const HOLDINGS_API = root.dataset.holdingsApi;   // ".../funds/{symbol}/holdings", from the server
   const MOVERS_API = root.dataset.moversApi;       // ".../funds/{symbol}/movers"
+  const MOVERS_MS = Number(root.dataset.moversSeconds) * 1000;   // the server's own cache time
   const STOCK_BASE = root.dataset.stockBase;       // stock page path, + SYMBOL
   const api = (url, symbol) => url.replace("{symbol}", encodeURIComponent(symbol));
 
   const holdings = new Map();   // fund -> {data, rows}: rows built once, reattached on toggling back
-  const movers = new Map();     // fund -> movers answer
+  const movers = new Map();     // fund -> {data, at}: its movers answer, and when it came
   let current = root.dataset.selected;
   let sector = new URL(window.location).searchParams.get("sector") || "";
 
   // ---------------------------------------------------------------- toggle and URL state
   // Each fund switch is a real history entry (/funds?fund=DIA), so Back/Forward step through the
   // funds viewed; arrow keys replace the entry instead. The sector filter is kept in the URL too
-  // (?sector=Energy), and a new fund starts with none.
-  const sectorState = urlState("sector", {
-    value: sector, fallback: "",
-    onChange: (next) => { sector = next || ""; applyFilters(); },
-  });
+  // (?sector=Energy), and a new fund starts with none. Back/Forward: one handler restores both.
+  const sectorState = urlState("sector", { value: sector, fallback: "" });
 
-  function selectFund(symbol, nextSector) {
-    if (symbol === current) return;
+  function selectFund(symbol) {
     current = symbol;
-    sector = nextSector;
     filter.value = "";
     root.querySelectorAll("[data-fund-links]").forEach((p) => { p.hidden = p.dataset.fundLinks !== symbol; });
     load(symbol);
   }
 
   const toggle = $("[data-funds-toggle]");
-  if (toggle) {
-    const row = window.slaptop.toggle(toggle, {
-      onSelect: (tab, how) => {
-        fundState.set(tab.dataset.fund, how === "key" ? "replace" : "push");
-        sectorState.set("", "replace");
-        panel.setAttribute("aria-labelledby", tab.id);
-        selectFund(tab.dataset.fund, "");
-      },
-    });
-    const fundState = urlState("fund", {
-      value: current,
-      onChange: (fund) => {
-        const tab = row.tabs.find((t) => t.dataset.fund === fund) || row.tabs[0];
-        row.select(tab);
-        panel.setAttribute("aria-labelledby", tab.id);
-        selectFund(tab.dataset.fund, new URL(window.location).searchParams.get("sector") || "");
-      },
-    });
-  }
+  const row = toggle && window.slaptop.toggle(toggle, {
+    onSelect: (tab, how) => {
+      if (tab.dataset.fund === current) return;
+      fundState.set(tab.dataset.fund, how === "key" ? "replace" : "push");
+      sectorState.set("", "replace");
+      sector = "";
+      panel.setAttribute("aria-labelledby", tab.id);
+      selectFund(tab.dataset.fund);
+    },
+  });
+  const fundState = toggle && urlState("fund", { value: current });
+
+  // Back / Forward: the entry's sector, and its fund if that changed (a toggle page's ?fund=).
+  window.addEventListener("popstate", () => {
+    const params = new URL(window.location).searchParams;
+    sector = params.get("sector") || "";
+    const tab = row && (row.tabs.find((t) => t.dataset.fund === params.get("fund")) || row.tabs[0]);
+    if (!tab || tab.dataset.fund === current) return applyFilters();
+    row.select(tab);
+    panel.setAttribute("aria-labelledby", tab.id);
+    selectFund(tab.dataset.fund);
+  });
 
   // ---------------------------------------------------------------- load
   // The state line: a message instead of the table (loading, an error), or a note above it.
@@ -82,17 +83,17 @@
   async function load(symbol) {
     nameEl.textContent = symbol;
     metaEl.replaceChildren();
-    sectorsEl.hidden = otherEl.hidden = true;
+    sectorsEl.hidden = otherEl.hidden = moversEl.hidden = true;
     loadMovers(symbol);
     if (holdings.has(symbol)) return render(holdings.get(symbol));
     tbody.replaceChildren();
-    setState("Loading holdings…", false);
+    setState(TEXTS.loading, false);
     try {
       const { data } = await fetchJSON(api(HOLDINGS_API, symbol));
       holdings.set(symbol, { data, rows: data.holdings.map(companyRow) });
       if (symbol === current) render(holdings.get(symbol));
     } catch (e) {
-      if (symbol === current) setState(e.message || "Couldn't load holdings.", false);
+      if (symbol === current) setState(e.message || TEXTS.failed, false);
     }
   }
 
@@ -110,23 +111,26 @@
   // "503 companies · Largest: NVDA 7.9% · Top 10 = 36.2% · Behaves like 61 equal-weight stocks ·
   // As of 2026-12-09 · Source: State Street"; what "behaves like" means on hover.
   function summary(data) {
-    const parts = [`${data.count.toLocaleString()} companies`];
-    if (data.largest) parts.push(`Largest: ${data.largest.symbol} ${format.pct(data.largest.weight)}`);
-    parts.push(`Top ${data.top_n} = ${format.pct(data.top_weight)}`);
+    const parts = [format.plural(data.count, TEXTS.companies)];
+    if (data.largest) {
+      parts.push(format.fill(TEXTS.largest, { symbol: data.largest.symbol, weight: format.pct(data.largest.weight) }));
+    }
+    parts.push(format.fill(TEXTS.top, { n: data.top_n, weight: format.pct(data.top_weight) }));
     const nodes = [parts.join(" · ")];
     if (data.effective_holdings != null) {
-      const behaves = el("span", "funds__concentration", `Behaves like ${Math.round(data.effective_holdings)} equal-weight stocks`);
-      behaves.title = metaEl.dataset.concentrationHint;
+      const behaves = el("span", "funds__concentration",
+                         format.fill(TEXTS.behaves_like, { n: Math.round(data.effective_holdings) }));
+      behaves.title = TEXTS.behaves_like_hint;
       nodes.push(" · ", behaves);
     }
     const tail = [];
-    if (data.as_of) tail.push(`As of ${data.as_of}`);
-    if (data.stale) tail.push("Couldn't refresh today; showing the last copy");
+    if (data.as_of) tail.push(format.fill(TEXTS.as_of, { date: data.as_of }));
+    if (data.stale) tail.push(TEXTS.stale);
     const link = el("a", "", data.source);
     link.href = data.source_url;
     link.target = "_blank";
     link.rel = "noopener";
-    nodes.push(` · ${tail.concat("Source: ").join(" · ")}`, link);
+    nodes.push(` · ${tail.concat(TEXTS.source).join(" · ")} `, link);
     metaEl.replaceChildren(...nodes);
   }
 
@@ -140,7 +144,7 @@
       button.type = "button";
       button.dataset.sector = s.name;
       button.append(el("span", "funds__sector-name", s.name), weightCell(s.weight, max));
-      button.title = `${s.count} ${s.count === 1 ? "company" : "companies"}`;
+      button.title = format.plural(s.count, TEXTS.companies);
       return button;
     }));
     cssVars.apply(sectorsEl);
@@ -201,8 +205,10 @@
       b.setAttribute("aria-pressed", String(b.dataset.sector === sector));
     });
     const total = entry.rows.length;
-    if (!matching) setState("No holdings match that filter.", false);
-    else setState(q || sector ? `Showing ${matching.toLocaleString()} of ${total.toLocaleString()} companies` : "", true);
+    if (!matching) setState(TEXTS.no_match, false);
+    else if (q || sector) {
+      setState(format.fill(TEXTS.showing, { shown: matching.toLocaleString(), total: total.toLocaleString() }), true);
+    } else setState("", true);
   }
 
   filter.addEventListener("input", applyFilters);
@@ -222,33 +228,39 @@
 
   // ---------------------------------------------------------------- movers
   // "Today · SPY about +0.84%", the holdings pushing it up and pulling it down, and how much of
-  // the fund that covers. Loaded on its own: if it fails, the card stays hidden.
+  // the fund that covers. Loaded on its own: if it fails, the card keeps what it showed (or stays
+  // hidden). An answer is reused for MOVERS_MS, then asked again: on coming back to the fund, and
+  // every MOVERS_MS while the page is in view.
   async function loadMovers(symbol) {
-    moversEl.hidden = true;
-    try {
-      if (!movers.has(symbol)) movers.set(symbol, (await fetchJSON(api(MOVERS_API, symbol))).data);
-      if (symbol === current) showMovers(movers.get(symbol));
-    } catch (e) {
-      // the table doesn't depend on it
+    const kept = movers.get(symbol);
+    if (!kept || Date.now() - kept.at >= MOVERS_MS) {
+      try {
+        movers.set(symbol, { data: (await fetchJSON(api(MOVERS_API, symbol))).data, at: Date.now() });
+      } catch (e) {
+        // the table doesn't depend on it
+      }
     }
+    if (symbol === current && movers.has(symbol)) showMovers(movers.get(symbol).data);
   }
+
+  setInterval(() => { if (!document.hidden) loadMovers(current); }, MOVERS_MS);
 
   function moverList(rows, direction) {
     return rows.map((m) => {
-      const item = el("span", `funds__mover funds__mover--${direction}`,
-        `${m.symbol} ${format.signed(m.points, 2)} pts (${format.signed(m.change_pct)}%)`);
+      const item = el("span", `funds__mover funds__mover--${direction}`, format.fill(MOVER_TEXTS.mover, {
+        symbol: m.symbol, points: format.signed(m.points, 2), change: format.signed(m.change_pct) }));
       item.title = m.name;
       return item;
     });
   }
 
   function showMovers(data) {
-    const when = data.session === "today" ? "Today" : "Last session";
-    $("[data-movers-title]").textContent = `${when} · ${data.fund.symbol} about ${format.signed(data.move_pct, 2)}%`;
+    $("[data-movers-title]").textContent = format.fill(MOVER_TEXTS.title, {
+      when: MOVER_TEXTS[data.session], fund: data.fund.symbol, move: format.signed(data.move_pct, 2) });
     $("[data-movers-up]").replaceChildren(...moverList(data.up, "up"));
     $("[data-movers-down]").replaceChildren(...moverList(data.down, "down"));
-    const note = [`From its largest companies, ${format.pct(data.covered_weight, 0)} of the fund.`];
-    if (data.delayed) note.push("Prices may be delayed up to 15 minutes.");
+    const note = [format.fill(MOVER_TEXTS.covered, { weight: format.pct(data.covered_weight, 0) })];
+    if (data.delayed) note.push(MOVER_TEXTS.delayed);
     $("[data-movers-note]").textContent = note.join(" ");
     moversEl.hidden = !(data.up.length || data.down.length);
   }

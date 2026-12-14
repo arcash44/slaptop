@@ -40,7 +40,7 @@
   {# ---- Results: filled by static/algorithms.js from the API ---- #}
   <div class="algos__results" data-algo-results
        data-api="{{ api_url }}" data-logo-url="{{ cfg.LOGO_URL }}" data-chart-range="{{ chart_range }}"
-       data-stock-base="{{ path_prefix('stock_page') }}">
+       data-stock-base="{{ path_prefix('stock_page') }}" data-texts='{{ cfg.RESULTS_TEXTS | tojson }}'>
     <div class="algos__loading" data-algo-loading role="status">
       <span class="spinner" aria-hidden="true"></span>
       <span>{% if target.kind == "stock" %}Running on {{ target.symbol }}…{% else %}Running on up to {{ cfg.MAX_TICKERS }} companies in {{ target.symbol }}…{% endif %}</span>

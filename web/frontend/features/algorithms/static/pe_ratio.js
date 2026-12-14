@@ -4,15 +4,13 @@
 (function () {
   const { el, format } = window.slaptop;
   const { cells } = window.slaptop.algos;
-  const ordinal = new Intl.PluralRules("en-US", { type: "ordinal" });
 
   // "18th percentile" over "median 24.1"; a young company: "new listing".
   cells.pe_range = (r, data) => {
     const words = data.texts.pe_range;
     if (r.young) return el("td", "muted", words.young);
-    const pct = Math.round(r.pe_pct);
-    const td = el("td", "", `${pct}${words.ordinals[ordinal.select(pct)]} ${words.percentile}`);
-    td.appendChild(el("div", "algo-sub muted", `${words.median} ${format.num(r.pe_median)}`));
+    const td = el("td", "", format.fill(words.percentile, { ordinal: format.ordinal(r.pe_pct) }));
+    td.appendChild(el("div", "algo-sub muted", format.fill(words.median, { pe: format.num(r.pe_median) })));
     return td;
   };
 })();
