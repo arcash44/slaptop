@@ -13,7 +13,8 @@ The algorithms in algorithms/ only ever see plain data (Bars, EpsFacts).
 
 Results are kept in storage (core/storage.py, S3 on AWS) for RESULTS_CACHE_SECONDS, so every
 server copy and the scheduled precompute() share them; if a re-run fails, the last results
-come back marked stale.
+come back marked stale. Results are filed under RESULTS_FORMAT, in storage and in memory, so a
+deploy or a local restart never serves results shaped by older code.
 """
 from __future__ import annotations
 
@@ -34,6 +35,12 @@ from .run import Run
 from .target_service import TargetService, targets
 
 log = logging.getLogger(__name__)
+
+# The version of a run's results' shape (their fields, and each row's). Results are kept in
+# memory and storage under it, so raise it whenever that shape changes: results kept by older
+# code are then never read back, fresh or as the stale fallback, and the page's script never
+# gets fields it can't read. tests/test_algorithm_runs.py pins the shape it stands for.
+RESULTS_FORMAT = 1
 
 
 class RunService:
@@ -81,7 +88,8 @@ class RunService:
                            before_start=lambda: throttle.limit("algorithm-runs", client,
                                                                self.cfg.NEW_RUNS_PER_MINUTE, 60))
 
-    @ttl_cache(seconds=lambda self: self.cfg.RESULTS_MEMORY_SECONDS, prefix="algorithms.run",
+    @ttl_cache(seconds=lambda self: self.cfg.RESULTS_MEMORY_SECONDS,
+               prefix=f"algorithms.run.v{RESULTS_FORMAT}",
                wait=lambda self: self.cfg.RUN_TIMEOUT_SECONDS)
     def results(self, run: Run) -> dict:
         """
@@ -97,7 +105,7 @@ class RunService:
 
     @staticmethod
     def _storage_key(run: Run) -> str:
-        return f"algorithms/results/{run.key}.json"
+        return f"algorithms/results/v{RESULTS_FORMAT}/{run.key}.json"
 
     def _stored(self, run: Run) -> Optional[dict]:
         """The fresh results in storage (another copy or the precompute ran it), or None."""

@@ -13,7 +13,7 @@ from backend.features.algorithms.algorithms import fibonacci as fib
 from backend.features.algorithms.catalog_service import CatalogService, catalog
 from backend.features.algorithms.input_service import InputService
 from backend.features.algorithms.run import Run
-from backend.features.algorithms.service import RunService, runs
+from backend.features.algorithms.service import RESULTS_FORMAT, RunService, runs
 from backend.features.algorithms.target_service import targets
 from backend.sources import SecEdgar
 from fakes import copy_config
@@ -206,7 +206,7 @@ def test_results_are_kept_in_storage_and_served_stale_when_a_rerun_fails():
     assert runs.results.peek(run) == (False, None)
     fresh = runs.results(run)
     assert runs.results.peek(run) == (True, fresh) and fresh["stale"] is False
-    assert storage().read_text("algorithms/results/trend_template/fund-DIA.json")
+    assert storage().read_text(f"algorithms/results/v{RESULTS_FORMAT}/trend_template/fund-DIA.json")
     runs.results.cache_clear()
 
     class Failing(RunService):
@@ -217,6 +217,55 @@ def test_results_are_kept_in_storage_and_served_stale_when_a_rerun_fails():
     assert stale["stale"] is True and stale["counts"] == fresh["counts"]
     with pytest.raises(RuntimeError, match="Alpaca down"):                    # nothing kept: the error
         failing.results(runs.make("trend_template", "XLK"))
+
+
+# The shape RESULTS_FORMAT stands for: a fund run's fields (beyond these, an algorithm's own)
+# and each row's. If this test fails, the shape changed: raise RESULTS_FORMAT in service.py so
+# results kept by the old code are never served, then update the pin to match.
+PINNED_FORMAT = 1
+RESULT_FIELDS = {"algorithm", "compared", "counts", "fund", "generated_at", "kind", "ratings", "settings",
+                 "stale", "texts", "top"}
+OWN_FIELDS = {"fibonacci": {"stages"}}
+ROW_FIELDS = {"eligible", "name", "previous_rating", "price", "price_date", "rating", "rating_label",
+              "reason_text", "reasons", "signal", "symbol", "weight"}
+OWN_ROW_FIELDS = {
+    "pe_ratio": {"earnings_yield_pct", "eps", "growth_pct", "method", "pe", "pe_median", "pe_pct", "peg",
+                 "period_end", "young"},
+    "fibonacci": {"atr", "confluence", "distance_atr", "distance_pct", "gain_pct", "invalidation", "level",
+                  "pullback_days", "pullback_low", "quiet_pullback", "rally_days", "rally_dip", "ratio",
+                  "retrace", "scale", "stage", "swing_high", "swing_high_date", "swing_low",
+                  "swing_low_date", "touch_high", "trend", "trend_rising", "trend_slope", "zone_high",
+                  "zone_low"},
+    "trend_template": {"above_low_pct", "atr_ratio", "below_high_pct", "extended_pct", "failed", "high52",
+                       "low52", "ma150", "ma200", "ma50", "passed", "quiet_volume", "rising_long",
+                       "rs_rating", "tight", "volume_ratio"},
+    "rsi2_pullback": {"above_trend_pct", "below_exit", "cum_rsi", "dollar_volume", "down_days", "exit_sma",
+                      "intraday", "recently_oversold", "rsi", "trend_rising", "trend_sma"},
+}
+
+
+@pytest.mark.parametrize("key", list(ALGORITHMS))
+def test_results_keep_the_shape_their_format_stands_for(key):
+    data = loose_fibonacci().results(runs.make(key, "SPY"))      # Fibonacci needs loose filters for rows
+    changed = f"{key}'s results changed shape: raise RESULTS_FORMAT, then update this test's pin"
+    assert RESULTS_FORMAT == PINNED_FORMAT, "RESULTS_FORMAT was raised: update this test's pin to match"
+    assert set(data) == RESULT_FIELDS | OWN_FIELDS.get(key, set()), changed
+    assert data["top"] and all(set(r) == ROW_FIELDS | OWN_ROW_FIELDS[key] for r in data["top"]), changed
+
+
+def test_raising_the_results_format_leaves_older_results_unread(monkeypatch):
+    """After a deploy (or a local restart) that raised RESULTS_FORMAT, results kept by the old
+    code are neither served nor used as the stale fallback: a failed run is the error."""
+    run = runs.make("trend_template", "DIA")
+    runs.results(run)
+    runs.results.cache_clear()
+
+    class Failing(RunService):
+        def _compute(self, run):
+            raise RuntimeError("Alpaca down")
+    monkeypatch.setattr("backend.features.algorithms.service.RESULTS_FORMAT", RESULTS_FORMAT + 1)
+    with pytest.raises(RuntimeError, match="Alpaca down"):
+        Failing().results(run)
 
 
 def test_a_long_run_keeps_going_in_the_background():
