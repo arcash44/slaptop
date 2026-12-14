@@ -265,10 +265,10 @@ secrets come from Secrets Manager, never baked into the image.
      the review itself says no change unless the owner asks) explicitly answered.
   3. Take your time. Every fix is written the best way, by the rules above, not the quickest.
   4. When every finding is addressed, do one final scan of the whole branch
-     (`git diff main...HEAD`) against docs/code-review.md's points of emphasis.
+     (`git diff master...HEAD`) against docs/code-review.md's points of emphasis.
   5. Run every check a merge needs: the full suite with coverage at 100%, plus anything else
      the change touches (lock file, `.env.example`, the AWS checklist).
-  6. Leave the branch fully ready to merge to main and deploy: every change on it makes sense
+  6. Leave the branch fully ready to merge to master and deploy: every change on it makes sense
      and agrees with the code around it.
   7. Commit all the review's changes in one final commit on the branch.
   8. Once the review is fully addressed and the branch is ready to merge, delete the review

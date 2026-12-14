@@ -6,8 +6,8 @@ rules are the bar every finding is measured against.
 
 ## What to review
 
-- **The whole branch, not the last commit.** Diff against the main branch
-  (`git diff main...HEAD`), and read every changed file in full, not only the hunks.
+- **The whole branch, not the last commit.** Diff against the master branch
+  (`git diff master...HEAD`), and read every changed file in full, not only the hunks.
 - **The code the change touches.** Callers, callees, templates, JS, CSS, tests and docs of
   anything that changed. A change is only done when everything around it agrees with it.
 - **Don't change code during a review.** The only output is the review file (below).
