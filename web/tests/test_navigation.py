@@ -4,6 +4,8 @@ Every link should land on the same canonical URL the search bar would.
 """
 import re
 
+from fakes import main_html
+
 
 def go(client, url):
     r = client.get(url, follow_redirects=False)
@@ -21,15 +23,6 @@ def test_search_and_links_reach_the_same_stock_page(client):
     for row in data["top"][:8]:
         assert go(client, f"/search?q={row['symbol']}") == (303, f"/stock/{row['symbol']}")
         assert client.get(f"/stock/{row['symbol']}", follow_redirects=False).status_code == 200
-
-
-def test_funds_urls_are_canonical(client):
-    assert go(client, "/funds?fund=dia") == (301, "/funds?fund=DIA")
-    assert go(client, "/funds?fund=XLF") == (303, "/funds/XLF")       # not a toggle fund
-    assert go(client, "/funds?fund=ZZZ") == (303, "/funds/ZZZ")
-    assert client.get("/funds/ZZZ").status_code == 404                  # friendly message
-    assert go(client, "/funds/spy") == (301, "/funds/SPY")
-    assert go(client, "/funds/search?q=dow") == (303, "/funds/DIA")
 
 
 def test_algorithms_urls_are_canonical(client):
@@ -81,17 +74,20 @@ def test_chip_links_are_already_canonical(client):
 
 def test_pages_link_to_each_other(client):
     nav = '<a class="nav__link" href="/funds"'
-    for url in ["/stock/AAPL", "/funds", "/funds/XLK", "/algorithms/fibonacci"]:
+    for url in ["/stock/AAPL", "/funds", "/funds/XLF", "/algorithms/fibonacci"]:
         page = client.get(url).text
         assert nav in page and 'href="/algorithms"' in page, url        # top-bar sections
     assert 'aria-current="page">Funds' in client.get("/funds").text
     spy = client.get("/stock/SPY").text
-    assert 'href="/funds/SPY"' in spy and 'href="/algorithms/pe_ratio?fund=SPY"' in spy
-    assert 'href="/funds/' not in client.get("/stock/AAPL").text.split("<main>")[1]   # not a fund
+    assert 'href="/funds?fund=SPY"' in spy and 'href="/algorithms/pe_ratio?fund=SPY"' in spy
+    assert 'href="/funds' not in main_html(client.get("/stock/AAPL").text)    # not a fund
     assert 'href="/algorithms/pe_ratio?stock=AAPL"' in client.get("/stock/AAPL").text           # one stock
-    fund = client.get("/funds/XLK").text
-    assert 'href="/algorithms/pe_ratio?fund=XLK"' in fund and 'href="/stock/XLK"' in fund
-    assert 'href="/funds/DIA"' in client.get("/algorithms/fibonacci?fund=DIA").text
+    fund = client.get("/funds/XLF").text
+    assert 'href="/algorithms/pe_ratio?fund=XLF"' in fund and 'href="/stock/XLF"' in fund
+    toggle = client.get("/funds?fund=XLK").text                         # the toggle page links too
+    assert 'data-fund-links="XLK">' in toggle and 'href="/algorithms/pe_ratio?fund=XLK"' in toggle
+    dia = client.get("/algorithms/fibonacci?fund=DIA").text
+    assert 'href="/funds?fund=DIA"' in dia and 'href="/stock/DIA"' in dia
 
 
 def test_stock_chart_range_urls(client):
@@ -108,7 +104,7 @@ def test_every_link_on_the_site_works(client):
     """Crawl every page reachable from the home page (and a stock, a fund, and a one-stock run):
     every internal link answers 200, and only the stable entry URLs redirect (by design)."""
     entry = re.compile(r"^/algorithms(\?(fund|stock)=[A-Z.]+)?$|^/search\?q=")
-    seen, queue, broken, stray = set(), ["/", "/stock/SPY", "/funds/XLK", "/algorithms/pe_ratio?stock=AAPL"], [], []
+    seen, queue, broken, stray = set(), ["/", "/stock/SPY", "/funds/XLF", "/algorithms/pe_ratio?stock=AAPL"], [], []
     while queue:
         url = queue.pop()
         if url in seen:

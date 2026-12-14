@@ -1,19 +1,24 @@
 """
-Funds feature: config-driven toggle funds, labels, holdings, fund search, pages/API.
+Funds feature: config-driven toggle funds, labels, holdings and their summary, fund search,
+one URL per fund, today's movers, pages and API.
 
 Unit tests build a FundsService with their own settings and fake sources (fund()); the
 end-to-end tests go through the app client.
 """
+import types
 from dataclasses import replace
 
 import pytest
 
+from backend.core import clock
 from backend.core.errors import UnknownSymbol
 from backend.core.storage import storage
 from backend.features.funds import config
+from backend.features.funds.movers_service import MoversService
 from backend.features.funds.service import Fund, FundsService, funds
+from backend.features.funds.view_service import FundViewService, views
 from backend.sources import market
-from fakes import FakeHoldingsSource, copy_config
+from fakes import CashOnlyHoldings, FakeHoldingsSource, copy_config, data_texts, main_html
 
 
 def fund_service(source=None, scope="", **changes) -> FundsService:
@@ -89,17 +94,44 @@ def test_the_source_lookup_decides_what_is_available():
 
 
 # ---------------------------------------------------------------- holdings
-def test_holdings_sorted_ranked_and_linked(client):
+def test_holdings_are_companies_ranked_by_weight(client):
     data = client.get("/api/v1/funds/SPY/holdings").json()
     weights = [h["weight"] for h in data["holdings"]]
     assert weights == sorted(weights, reverse=True)
-    assert [h["rank"] for h in data["holdings"]] == list(range(1, data["count"] + 1))
-    by_name = {h["name"]: h for h in data["holdings"]}
-    assert by_name["Apple Inc."]["has_page"] and by_name["Apple Inc."]["symbol"] == "AAPL"
-    assert not by_name["Not Listed Co"]["has_page"] and not by_name["Us Dollar"]["has_page"]
+    assert [h["rank"] for h in data["holdings"]] == list(range(1, data["count"] + 1))   # no gaps
+    apple = next(h for h in data["holdings"] if h["symbol"] == "AAPL")
+    assert apple == {"rank": 1, "symbol": "AAPL", "name": "Apple Inc.", "weight": 7.1,
+                     "sector": "Information Technology"}
+    assert next(h for h in data["holdings"] if h["symbol"] == "IPO")["sector"] == config.OTHER_SECTOR   # none given
     assert data["top_n"] == config.TOP_N_SUMMARY
     assert data["top_weight"] == pytest.approx(sum(weights[: config.TOP_N_SUMMARY]), abs=0.01)
+    assert data["largest"] == {"symbol": "AAPL", "name": "Apple Inc.", "weight": 7.1}
     assert data["source"] == "Fake Issuer" and data["as_of"] == "2026-12-03"
+
+
+def test_cash_futures_and_unlisted_holdings_are_other():
+    """Not companies: not counted, ranked or in the sectors, but listed under OTHER_LABEL."""
+    data = fund_service().holdings("SPY")
+    assert {o["name"] for o in data["other"]} == {"Us Dollar", "S&P500 Emini Fut Dec26", "Not Listed Co"}
+    assert data["other"][0] == {"symbol": "ESZ6", "name": "S&P500 Emini Fut Dec26", "weight": 0.3}   # by weight
+    assert data["other_weight"] == pytest.approx(0.41) and data["count"] + len(data["other"]) == 18
+    assert all(o["symbol"] not in {h["symbol"] for h in data["holdings"]} for o in data["other"])
+
+
+def test_the_summary_measures_concentration_and_sectors():
+    data = fund_service().holdings("SPY")
+    company_weight = sum(h["weight"] for h in data["holdings"])
+    assert sum(s["weight"] for s in data["sectors"]) == pytest.approx(company_weight, abs=0.05)
+    assert sum(s["count"] for s in data["sectors"]) == data["count"]
+    assert data["sectors"][0] == {"name": "Information Technology", "weight": 19.8, "count": 3}
+    assert 1 < data["effective_holdings"] < data["count"]                # top-heavy: fewer than 15
+    xlk = fund_service().holdings("XLK")
+    assert xlk["effective_holdings"] == pytest.approx(2.99, abs=0.01) and len(xlk["sectors"]) == 1
+
+
+def test_a_fund_with_no_companies_has_no_largest():
+    data = fund_service(CashOnlyHoldings()).holdings("SPY")
+    assert (data["count"], data["largest"], data["effective_holdings"], data["sectors"]) == (0, None, None, [])
 
 
 def test_top_n_follows_config():
@@ -113,7 +145,7 @@ def test_holdings_are_kept_in_storage():
     service.holdings("XLK")
     service.holdings.cache_clear()
     service.holdings("XLK")                                           # read back from storage
-    assert source.calls == 1 and storage().read_text("funds/XLK.json")
+    assert source.calls == 1 and storage().read_text("funds/v2/XLK.json")
 
 
 def test_a_failed_refresh_serves_the_last_copy_marked_stale():
@@ -128,6 +160,7 @@ def test_a_failed_refresh_serves_the_last_copy_marked_stale():
 def test_holdings_errors(client):
     assert client.get("/api/v1/funds/QQQ/holdings").status_code == 503   # no source for Invesco
     detail = client.get("/api/v1/funds/QQQ/holdings").json()["detail"]
+    assert detail == funds.unavailable_message(funds.resolve("QQQ"))
     assert "SPDR" in detail and "closest one available: SPYG (Large-cap growth)" in detail
     assert "closest" not in client.get("/api/v1/funds/TQQQ/holdings").json()["detail"]   # no stand-in
     assert client.get("/api/v1/funds/XLE/holdings").status_code == 502   # source failed
@@ -167,40 +200,151 @@ def test_search_uses_the_market_it_was_given():
     assert hit["symbol"] == "XLK" and hit["exchange"] is None and hit["available"]
 
 
-# ---------------------------------------------------------------- pages
+# ---------------------------------------------------------------- pages: one URL per fund
 def test_typed_text_that_cant_be_a_ticker_never_reaches_a_redirect(client):
     r = client.get("/funds?fund=a%20b%26c", follow_redirects=False)
     assert r.status_code == 404 and "location" not in r.headers
 
 
-def test_funds_page_spellings(client):
-    r = client.get("/funds?fund=dia", follow_redirects=False)                  # canonical spelling
-    assert r.status_code == 301 and r.headers["location"] == "/funds?fund=DIA"
-    r = client.get("/funds?fund=XLF", follow_redirects=False)                  # not on the toggle bar
-    assert r.status_code == 303 and r.headers["location"] == "/funds/XLF"
-    r = client.get("/funds/xlk", follow_redirects=False)
-    assert r.status_code == 301 and r.headers["location"] == "/funds/XLK"
-    assert client.get("/funds/ZZZZ").status_code == 404
+@pytest.mark.parametrize("url,status,location", [
+    ("/funds?fund=dia", 301, "/funds?fund=DIA"),          # canonical spelling
+    ("/funds/SPY", 301, "/funds?fund=SPY"),               # a toggle fund has one page: the toggle's
+    ("/funds/spy", 301, "/funds?fund=SPY"),
+    ("/funds/dia", 301, "/funds?fund=DIA"),
+    ("/funds?fund=XLF", 303, "/funds/XLF"),               # off the bar: its own page
+    ("/funds/xlf", 301, "/funds/XLF"),
+    ("/funds/search?q=dow", 303, "/funds?fund=DIA"),      # search lands on the one URL
+    ("/funds?fund=spy&sector=Energy", 301, "/funds?fund=SPY&sector=Energy"),   # the sector filter
+    ("/funds/SPY?sector=Energy", 301, "/funds?fund=SPY&sector=Energy"),        # is kept
+    ("/funds?fund=XLF&sector=Real+Estate", 303, "/funds/XLF?sector=Real+Estate"),
+    ("/funds/xlf?sector=Energy", 301, "/funds/XLF?sector=Energy"),
+])
+def test_every_fund_has_one_url(client, url, status, location):
+    r = client.get(url, follow_redirects=False)
+    assert (r.status_code, r.headers["location"]) == (status, location)
 
 
-def test_fund_search_pages(client):
-    r = client.get("/funds/search?q=dow", follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/funds/DIA"
+def test_only_a_chosen_fund_is_canonical(client):
+    """/funds shows DEFAULT_FUND, but its URL is /funds?fund=<DEFAULT_FUND> (funds.js writes it)."""
+    assert 'rel="canonical"' not in client.get("/funds").text
+    assert 'rel="canonical"' in client.get(f"/funds?fund={config.DEFAULT_FUND}").text
+    assert 'rel="canonical"' in client.get("/funds/XLF").text
+
+
+def test_pages_that_render(client):
+    assert client.get("/funds/ZZZZ").status_code == 404 and client.get("/funds?fund=ZZZZ").status_code == 404
     r = client.get("/funds/search?q=qqqqzzzzxxxx")
     assert r.status_code == 404 and "No fund matched" in r.text
     r = client.get("/funds/search?q=")
-    assert r.status_code == 200 and "Type a fund name" in r.text
+    assert r.status_code == 200 and "Type a fund name" in r.text and "data-funds" not in r.text
 
 
-def test_single_fund_page(client):
-    page = client.get("/funds/XLK").text
-    assert "Technology Select Sector SPDR Fund" in page and 'href="/algorithms/pe_ratio?fund=XLK"' in page
-    qqq = client.get("/funds/QQQ").text
-    assert 'href="/algorithms/pe_ratio?fund=QQQ"' not in qqq                    # no source: no algorithms link
+def test_the_toggle_page(client):
+    page = client.get("/funds?fund=XLK").text
+    assert 'data-selected="XLK"' in page and 'aria-selected="true"' in page and "data-funds-toggle" in page
+    assert 'data-movers-api="/api/v1/funds/{symbol}/movers"' in page and "data-fund-table" in page
+    assert f'data-movers-seconds="{config.MOVERS_CACHE_SECONDS}"' in page   # how often the card refreshes
+    for symbol in config.FUNDS:                                            # each toggle fund's links,
+        assert f'data-fund-links="{symbol}"' in page                       # all but XLK's hidden
+    assert 'data-fund-links="XLK">' in page and 'data-fund-links="SPY" hidden>' in page
+    assert config.OTHER_LABEL in page and config.HOLDINGS_TEXTS["loading"] in page
+    assert data_texts(page) == {"holdings": config.HOLDINGS_TEXTS, "movers": config.MOVERS_TEXTS}   # funds.js's words
+    assert 'class="funds__col-company"' in page
 
 
-def test_other_pages_link_to_a_funds_holdings(app):
-    import types
+def test_a_fund_off_the_bar(client):
+    page = client.get("/funds/XLF").text
+    assert "Financial Select Sector SPDR Fund" in page and "data-funds-toggle" not in page
+    assert 'href="/algorithms/pe_ratio?fund=XLF"' in page and "data-fund-links" not in page
+    assert "← All funds" in page and "data-fund-table" in page
+
+
+def test_a_fund_without_a_source_shows_why_and_its_stand_in(client):
+    page = client.get("/funds/QQQ").text
+    assert "No holdings data source is set up for QQQ yet" in page
+    assert 'href="/funds?fund=SPYG"' in page and "See SPYG (Large-cap growth)" in page
+    assert "data-fund-table" not in page and "data-holdings-api" not in page    # no API request
+    assert 'href="/algorithms/pe_ratio?fund=QQQ"' not in page                   # nothing to run on
+    assert "closest" not in client.get("/funds/TQQQ").text and "See " not in main_html(client.get("/funds/TQQQ").text)
+
+
+def test_other_pages_link_to_a_funds_one_url(app):
     request = types.SimpleNamespace(app=app)
-    assert funds.link(request, "dia") == ("/funds/DIA", "See what's in DIA")
-    assert funds.link(request, "AAPL") is None
+    assert views.link(request, "dia") == ("/funds?fund=DIA", "See what's in DIA")
+    assert views.link(request, "XLF") == ("/funds/XLF", "See what's in XLF")
+    assert views.link(request, "AAPL") is None
+
+
+def test_with_no_toggle_funds_the_page_is_empty_not_broken(app):
+    bare = FundViewService(funds=fund_service(FUNDS=[]), cfg=copy_config(config, FUNDS=[]))
+    page = bare.funds_page(types.SimpleNamespace(app=app), "")
+    assert page.context["fund"] is None and page.context["toggle"] == [] and not page.context["message"]
+
+
+# ---------------------------------------------------------------- today's move
+def snapshots(changes, traded_on=None):
+    """Snapshots as MarketData.snapshots returns them: {symbol: {change_pct, price_time, ...}}."""
+    when = f"{traded_on or clock.market_today().isoformat()}T10:30:00-05:00"
+    return {s: {"change_pct": change, "price_time": when} for s, change in changes.items()}
+
+
+class Prices:
+    """A fake MarketData for movers: the snapshots it's given, and what it was asked for."""
+    def __init__(self, rows, delayed=True):
+        self.rows, self.delayed, self.asked = rows, delayed, []
+
+    def snapshots(self, symbols, max_age):
+        self.asked.append((symbols, max_age))
+        return {s: self.rows[s] for s in symbols if s in self.rows}
+
+
+def mover_service(prices, scope, **changes):
+    service = MoversService(funds=fund_service(scope=scope), market=prices, cfg=copy_config(config, **changes))
+    service.cache_scope = scope
+    return service
+
+
+def test_movers_add_up_each_holdings_weight_times_its_move():
+    prices = Prices(snapshots({"NVDA": 3.0, "MSFT": -1.0, "AAPL": None}))
+    data = mover_service(prices, "xlk").movers("XLK")
+    assert prices.asked == [(["NVDA", "AAPL", "MSFT"], config.MOVERS_CACHE_SECONDS)]   # the largest, at once
+    assert data["up"] == [{"symbol": "NVDA", "name": "NVIDIA Corporation", "weight": 14.0,
+                           "change_pct": 3.0, "points": 0.42}]
+    assert [d["symbol"] for d in data["down"]] == ["MSFT"] and data["down"][0]["points"] == -0.12
+    assert data["move_pct"] == 0.3 and data["covered_weight"] == 26.0       # AAPL's move unknown: left out
+    assert data["session"] == "today" and data["delayed"] is True and data["fund"]["symbol"] == "XLK"
+
+
+def test_movers_settings_and_sessions():
+    prices = Prices(snapshots({s: 1.0 for s in ("AAPL", "MSFT", "NVDA", "AMZN")}, traded_on="2020-01-02"),
+                    delayed=False)
+    data = mover_service(prices, "spy", MOVERS_HOLDINGS=4, MOVERS_SHOWN=2).movers("SPY")
+    assert prices.asked[0][0] == ["AAPL", "MSFT", "NVDA", "AMZN"]           # MOVERS_HOLDINGS largest
+    assert [u["symbol"] for u in data["up"]] == ["AAPL", "MSFT"] and data["down"] == []   # MOVERS_SHOWN
+    assert data["session"] == "last" and data["delayed"] is False           # no trade today: closed
+
+
+def test_movers_are_reused_for_a_minute():
+    prices = Prices(snapshots({"NVDA": 1.0}))
+    service = mover_service(prices, "cached")
+    assert service.movers("XLK") == service.movers("XLK") and len(prices.asked) == 1
+
+
+def test_movers_with_no_prices_or_no_companies():
+    data = mover_service(Prices(snapshots({})), "none").movers("XLK")
+    assert (data["up"], data["down"], data["move_pct"], data["session"]) == ([], [], 0, "last")
+
+    prices = Prices(snapshots({}))
+    empty = MoversService(funds=fund_service(CashOnlyHoldings(), scope="cash"), market=prices)
+    empty.cache_scope = "cash"
+    data = empty.movers("SPY")
+    assert prices.asked == []                                               # nothing to ask for
+    assert {k: data[k] for k in ("session", "covered_weight", "move_pct", "up", "down")} == {
+        "session": "last", "covered_weight": 0, "move_pct": 0, "up": [], "down": []}
+
+
+def test_movers_api(client):
+    data = client.get("/api/v1/funds/DIA/movers").json()
+    assert data["fund"]["symbol"] == "DIA" and {"up", "down", "move_pct", "session", "delayed"} <= set(data)
+    assert client.get("/api/v1/funds/QQQ/movers").status_code == 503       # the holdings' errors
+    assert client.get("/api/v1/funds/AAPL/movers").status_code == 404

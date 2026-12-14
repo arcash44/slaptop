@@ -1,6 +1,6 @@
 {% extends "algorithms/guides/_layout.html" %}
 {# The Distance column: distance_pct and distance_atr (backend algorithms/fibonacci.py, step 6),
-   which breaks ties in the ranking (fibonacci.rank). #}
+   which breaks ties in the ranking (fibonacci.rank). Words: texts.cells (fibonacci.CELLS). #}
 {% import "algorithms/guides/_sketches.html" as sketch %}
 
 {% block guide %}
@@ -9,7 +9,7 @@
   <div class="guide__card">
     <div class="guide__sample guide__cell">
       <span class="algo-distance">1.36%</span>
-      <span class="algo-sub muted">+0.2 ATR</span>
+      <span class="algo-sub muted">{{ texts.cells.distance_atr.format(n="+0.2") }}</span>
     </div>
     <div class="guide__body">
       <p class="guide__text"><strong>Top: the distance in percent.</strong> How far today's closing price is

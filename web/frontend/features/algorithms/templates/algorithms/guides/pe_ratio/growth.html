@@ -1,0 +1,39 @@
+{% extends "algorithms/guides/_layout.html" %}
+{# The EPS growth and PEG columns: growth_pct and peg (backend algorithms/pe_ratio.py: growth). #}
+
+{% block guide %}
+<section class="card">
+  <h2 class="guide__heading">What the cells show</h2>
+  <div class="guide__card">
+    <div class="guide__sample guide__cell"><span>12.5%</span></div>
+    <div class="guide__body">
+      <p class="guide__text"><strong>EPS growth:</strong> twelve-month earnings per share now against the
+        twelve months that were public 52 weeks ago. Empty when there's nothing from a year ago, or it was a
+        loss.</p>
+    </div>
+  </div>
+  <div class="guide__card">
+    <div class="guide__sample guide__cell"><span>1.5</span></div>
+    <div class="guide__body">
+      <p class="guide__text"><strong>PEG:</strong> P/E ÷ EPS growth, when earnings grew. A P/E of 18 with 12%
+        growth is a PEG of 1.5. Under 1, the price is low for how fast earnings are growing.</p>
+    </div>
+  </div>
+</section>
+
+<section class="card">
+  <h2 class="guide__heading">Why it matters: value traps</h2>
+  <p class="guide__text">The cheapest stocks are often cheap because their earnings are falling, and many never
+    recover. So:</p>
+  <dl class="guide__list">
+    <dt>Down more than {{ "%g" | format(-cfg.PE_TRAP_DECLINE_PCT) }}%</dt>
+    <dd>Rated 1, however cheap it looks.</dd>
+    <dt>Shrinking, or unknown</dt>
+    <dd>Never a YES: at most 3 stars.</dd>
+    <dt>Up {{ "%g" | format(cfg.PE_STRONG_GROWTH_PCT) }}% or more, PEG at most {{ "%g" | format(cfg.PE_STRONG_MAX_PEG) }}</dt>
+    <dd>What a cheap stock needs for 5 stars.</dd>
+  </dl>
+  <p class="guide__plain">Earnings that grew more than {{ "%g" | format(cfg.PE_MAX_TTM_JUMP) }} times in a year, or fell to
+    under a {{ "%g" | format(cfg.PE_MAX_TTM_JUMP) }}th, are taken as a filing error and the stock is left out.</p>
+</section>
+{% endblock %}

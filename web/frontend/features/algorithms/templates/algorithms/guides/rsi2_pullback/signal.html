@@ -1,0 +1,63 @@
+{% extends "algorithms/guides/_layout.html" %}
+{# The Signal column: YES / NO and the reason under a NO (backend algorithms/rsi2_pullback.py).
+   Texts (rsi2_pullback.TEXTS): texts.reasons; texts.excluded are the reasons a stock is left out. #}
+
+{% set no_help = {
+  "dipping": "RSI(" ~ cfg.RSI2_RSI_PERIOD ~ ") at or below " ~ "%g" | format(cfg.RSI2_DIP_RSI) ~ " but above " ~ "%g" | format(cfg.RSI2_MAX_RSI) ~ " (3 stars).",
+  "drifting": "Below its " ~ cfg.RSI2_EXIT_SMA ~ "-day average with RSI at most " ~ "%g" | format(cfg.RSI2_WATCH_RSI) ~ " (2 stars).",
+  "bounced": "Oversold in the last " ~ cfg.RSI2_RECENT_DAYS ~ " days and already back above its " ~ cfg.RSI2_EXIT_SMA ~ "-day average (2 stars).",
+  "no_dip": "Nothing to buy: in an uptrend, not dipping (1 star).",
+} %}
+{% set left_out_help = {
+  "not_enough_data": "Fewer than " ~ cfg.RSI2_TREND_SMA ~ " days of prices, e.g. a new listing.",
+  "low_price": "A close under $" ~ "%g" | format(cfg.RSI2_MIN_PRICE) ~ ". Our limit, not Connors': very cheap stocks move erratically.",
+  "thin_trading": "Under $" ~ (cfg.RSI2_MIN_DOLLAR_VOLUME / 1e6) | round | int ~ "M traded a day (close × volume, averaged over the last " ~ cfg.RSI2_VOLUME_DAYS ~ " completed days). Our limit, not Connors'.",
+  "no_uptrend": "At or below its " ~ cfg.RSI2_TREND_SMA ~ "-day average: Connors buys dips only in uptrends.",
+} %}
+
+{% block guide %}
+<section class="guide__cards" aria-label="YES and NO">
+  <section class="card guide__card" id="yes">
+    <div class="guide__sample"><span><span class="algo-badge algo-badge--yes">YES</span></span></div>
+    <div class="guide__body">
+      <p class="guide__meaning">Oversold and still below its {{ cfg.RSI2_EXIT_SMA }}-day average.</p>
+      <ul class="guide__points">
+        <li><a href="{{ guide_url('rsi') }}">RSI({{ cfg.RSI2_RSI_PERIOD }})</a> at or below {{ "%g" | format(cfg.RSI2_MAX_RSI) }}.</li>
+        <li>The price is under the <a href="{{ guide_url('exit') }}">exit average</a>: it hasn't bounced yet.</li>
+      </ul>
+      <p class="guide__plain">A YES is always rated 4 or 5 stars.</p>
+    </div>
+  </section>
+  <section class="card guide__card" id="no">
+    <div class="guide__sample">
+      <span><span class="algo-badge">NO</span></span>
+      <span class="algo-sub muted">{{ texts.reasons.dipping }}</span>
+    </div>
+    <div class="guide__body">
+      <p class="guide__meaning">In an uptrend, but not a YES. The reason shows under the badge.</p>
+    </div>
+  </section>
+</section>
+
+<section class="card">
+  <h2 class="guide__heading">Every reason for a NO</h2>
+  <dl class="guide__list">
+    {% for code, help in no_help.items() %}
+    <dt>{{ texts.reasons[code] }}</dt>
+    <dd>{{ help }}</dd>
+    {% endfor %}
+  </dl>
+</section>
+
+<section class="card" id="left-out">
+  <h2 class="guide__heading">Stocks that aren't listed at all</h2>
+  <p class="guide__text">These don't fit the pattern, so they never get a row, a signal or a rating. The
+    summary line above the results counts them (hover it for the numbers).</p>
+  <dl class="guide__list">
+    {% for code in texts.excluded %}
+    <dt>{{ texts.reasons[code] }}</dt>
+    <dd>{{ left_out_help[code] }}</dd>
+    {% endfor %}
+  </dl>
+</section>
+{% endblock %}

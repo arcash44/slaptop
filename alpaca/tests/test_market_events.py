@@ -1,4 +1,6 @@
 """data_stream.market and data_stream.events: clock, calendar, assets, screeners, news, corporate actions."""
+from datetime import date, timedelta
+
 import pandas as pd
 
 import data_stream as ds
@@ -47,6 +49,15 @@ def test_corporate_actions():
     assert list(ds.get_dividends("NVDA")["rate"]) == [0.24, 0.25]
     splits = ds.get_splits(["NVDA"])
     assert list(splits["kind"]) == ["reverse_splits", "forward_splits"] and list(splits["ratio"]) == [0.1, 4.0]
+
+
+def test_market_wide_splits_are_never_cut_short(fake_alpaca, monkeypatch):
+    """Market-wide, thousands of splits come back over many pages: none is dropped (the client's
+    default limit, 1,000, would keep only the oldest)."""
+    monkeypatch.setattr(fake_alpaca.corporate_actions, "market_splits", [
+        (f"S{i}", 1, 2, date(2020, 1, 1) + timedelta(days=i)) for i in range(1500)])
+    splits = ds.get_splits(None, start="7y")
+    assert len(splits) == 1500 and splits["symbol"].iloc[-1] == "S1499"
 
 
 def test_no_splits(monkeypatch):

@@ -14,6 +14,17 @@ DATA_NOTICE = "Live prices come from IEX; full-market (SIP) data may be delayed 
 ADVICE_NOTICE = "Not investment advice."
 FOOTER = f"Market data from Alpaca. {DATA_NOTICE} {ADVICE_NOTICE}"
 
+# What a page says when a request to the API fails and the answer has no message of its own
+# (core/static/js/fetch.js reads them from <body data-request-messages>).
+REQUEST_MESSAGES = {
+    "busy": "Too many requests in a short time. Wait a moment and try again.",       # 429
+    "unavailable": "A data source didn't answer. Try again in a moment.",           # 502, 503, not JSON
+    "slow": "This is taking longer than usual. Try again in a minute.",             # 504, timed out
+    "failed": "Something went wrong on our side. Try again in a moment.",          # other 5xx
+    "rejected": "That request didn't work.",                                        # other 4xx
+    "offline": "Couldn't reach the server. Check your connection and try again.",   # no answer
+}
+
 # ---------------------------------------------------------------- landing page
 # "Try ..." links under the search box. A ticker (all caps) opens its page directly; anything
 # else goes through search, as if typed.

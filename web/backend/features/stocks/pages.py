@@ -14,10 +14,11 @@ from fastapi import APIRouter, Query, Request
 
 from ...core.pages import search_or_home
 from ...templating import page_renderer
+from . import config
 from .service import stocks
 
 router = APIRouter(include_in_schema=False)
-render_page = page_renderer(__package__, "stock")
+render_page = page_renderer(__package__, "stock", cfg=config)
 
 
 @router.get("/stock/{symbol}")

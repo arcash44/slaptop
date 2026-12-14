@@ -153,6 +153,27 @@ def test_cached_download_rechecks_after_waiting_its_turn(monkeypatch):
     assert storage.cached_download("t/b.json", 60, lambda: 1 / 0).value == {"done": True}
 
 
+def test_a_download_another_copy_is_making_is_waited_for(monkeypatch):
+    """Copy A holds the shared claim and writes the file; copy B (this call) waits for it and
+    downloads nothing, so a cold start costs one download for the whole site."""
+    monkeypatch.setattr(cache, "_POLL_SECONDS", (0.01,))
+    claim_key = "slaptop:storage:t/shared.json" + cache.CLAIM_SUFFIX
+    assert cache.claim(claim_key, 60)                                     # copy A's claim
+    threading.Timer(0.05, lambda: storage.write_json("t/shared.json", {"by": "A"})).start()
+    assert storage.cached_download("t/shared.json", 60, lambda: 1 / 0, wait=5).value == {"by": "A"}
+
+
+def test_a_claim_on_a_download_that_never_comes_is_given_up_on(monkeypatch):
+    monkeypatch.setattr(cache, "_POLL_SECONDS", (0.01,))
+    assert cache.claim("slaptop:storage:t/stuck.json" + cache.CLAIM_SUFFIX, 60)   # a copy that died
+    assert storage.cached_download("t/stuck.json", 60, lambda: {"by": "B"}, wait=0.05).value == {"by": "B"}
+
+
+def test_a_download_releases_its_claim():
+    storage.cached_download("t/once.json", 60, lambda: {"n": 1})
+    assert cache.claim("slaptop:storage:t/once.json" + cache.CLAIM_SUFFIX, 60)    # free again
+
+
 def test_broken_storage_never_breaks_the_page(monkeypatch, caplog):
     monkeypatch.setattr(storage, "storage", lambda: BrokenStorage())
     with caplog.at_level(logging.WARNING):

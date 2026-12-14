@@ -13,6 +13,8 @@ import pytest
 from backend import settings as settings_mod
 from backend import templating
 from backend.core import cache, clock, db, features, navigation, search, storage
+from backend.core import config as site
+from fakes import data_texts, main_html
 
 
 # ---------------------------------------------------------------- app + landing page
@@ -33,6 +35,12 @@ def test_feature_static_files_served(client):
         for name in f.styles + f.scripts + (["icon.svg"] if f.show_tile else []):
             assert client.get(f"{f.static_mount}/{name}").status_code == 200, f"{f.key}/{name}"
     assert client.get("/static/css/base.css").status_code == 200
+
+
+def test_every_page_hands_fetch_js_its_messages(client):
+    """fetch.js's messages for a failed request (core config.py), on the home page and the error page."""
+    for url in ("/", "/no-such-page"):
+        assert data_texts(client.get(url).text, "data-request-messages") == site.REQUEST_MESSAGES, url
 
 
 def test_unknown_page_is_friendly_404_and_api_404_is_json(client):
@@ -112,10 +120,10 @@ def test_links_for_lists_every_other_features_page_for_a_ticker(client):
     """Templates call links_for(symbol): each feature with a link_for offers its page, a page
     never links to its own feature, and a feature with nothing for the ticker is left out."""
     stock = client.get("/stock/SPY").text                     # a fund: holdings and algorithms
-    assert 'href="/funds/SPY"' in stock and 'href="/algorithms/pe_ratio?fund=SPY"' in stock
-    assert 'href="/stock/SPY"' not in stock.split("<main>")[1]   # not its own page
-    fund = client.get("/funds/XLK").text
-    assert 'href="/stock/XLK"' in fund and 'href="/funds/XLK"' not in fund.split("<main>")[1]
+    assert 'href="/funds?fund=SPY"' in stock and 'href="/algorithms/pe_ratio?fund=SPY"' in stock
+    assert 'href="/stock/SPY"' not in main_html(stock)   # not its own page
+    fund = client.get("/funds/XLF").text
+    assert 'href="/stock/XLF"' in fund and 'href="/funds/XLF"' not in main_html(fund)
     assert 'href="/funds/AAPL"' not in client.get("/stock/AAPL").text   # not a fund: no holdings link
 
 

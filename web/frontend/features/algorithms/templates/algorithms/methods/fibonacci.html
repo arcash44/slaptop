@@ -1,5 +1,7 @@
 {# Fibonacci golden ratio (backend: algorithms/fibonacci.py, settings: FIB_* in config.py).
-   explain(): the method in a few sentences, with the settings it runs with. #}
+   explain(): the method in a few sentences, with the settings it runs with.
+   columns(): its result columns (page.html, _column.html); each is a cell drawn by
+   static/fibonacci.js. #}
 {% macro explain() -%}
   For each stock, find its latest big rally of the last
   {{ (cfg.FIB_LOOKBACK_DAYS / 365) | round | int }} years: up at least {{ cfg.FIB_MIN_GAIN_PCT | round | int }}%
@@ -10,12 +12,21 @@
   {{ "%.1f" | format(params.ratio * 100) }}% retracement is measured on a
   {{ "log" if cfg.FIB_LOG_SCALE else "straight-line" }} scale, with a zone of
   {{ cfg.FIB_TOLERANCE_ATR }} average true range either side.
-  <strong>YES</strong> = a daily low reached the zone in the last {{ cfg.FIB_TOUCH_DAYS }} days, closes are
-  now rising, and {% if cfg.FIB_MIN_CONFLUENCE > 1 %}{{ cfg.FIB_MIN_CONFLUENCE }} other kinds of{% else %}other{% endif %}
+  <strong>YES</strong> = the lowest low of the last {{ cfg.FIB_TOUCH_DAYS }} days reached the zone, a later
+  close has cleared the high of that day, and {% if cfg.FIB_MIN_CONFLUENCE > 1 %}{{ cfg.FIB_MIN_CONFLUENCE }} other kinds of{% else %}other{% endif %}
   support line up with the level (the {{ cfg.FIB_SMA_DAYS }}-day average, an old high, a smaller swing's
   Fibonacci level, or an RSI washout).
   Each stock that fits is rated 1&ndash;5 on its own: 4 is a YES, 5 a YES with
   {{ cfg.FIB_RATING_MIN_SUPPORT }}+ kinds of support after a clean rally; 3 is bouncing or at the level
   with support, 2 at or nearing the level, 1 drifting away or fallen through
   (<a href="{{ guide_url() }}">what each column means</a>).
+{%- endmacro %}
+
+{% from "algorithms/_column.html" import column with context %}
+{% macro columns() -%}
+  {{ column("distance", "Distance", cell="distance") }}
+  {{ column("level", "Price → Level", cell="level", wide=True) }}
+  {{ column("rally", "Rally", cell="rally", wide=True) }}
+  {{ column("stage", "Stage", cell="stage") }}
+  {{ column("support", "Support", cell="support", wide=True) }}
 {%- endmacro %}

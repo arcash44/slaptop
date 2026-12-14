@@ -1,0 +1,46 @@
+{% extends "algorithms/guides/_layout.html" %}
+{# The Rating column: RSI(2)'s 1-5 stars (rules: backend algorithms/rsi2_pullback.py, top of the
+   file). Names and one-line meanings: texts.ratings (rsi2_pullback.RATINGS); numbers: cfg.RSI2_*.
+   The cards and the ranking section are shared (_rating.html); this page gives the details. #}
+{% import "algorithms/guides/_rating.html" as rating with context %}
+
+{% set exit = cfg.RSI2_EXIT_SMA ~ "-day average" %}
+{% set details = {
+  5: {"points": [
+        "RSI(" ~ cfg.RSI2_RSI_PERIOD ~ ") at or below " ~ "%g" | format(cfg.RSI2_DEEP_RSI) ~ ": Connors' own cut-off.",
+        "Today's and yesterday's RSI add up to at most " ~ "%g" | format(cfg.RSI2_DEEP_CUM_RSI) ~ ": two days of selling, not one bad day.",
+        "Still below its " ~ exit ~ ", so it hasn't bounced yet.",
+        "Its " ~ cfg.RSI2_TREND_SMA ~ "-day average is higher than " ~ cfg.RSI2_TREND_RISING_DAYS ~ " trading days ago: the uptrend is still rising."],
+      "plain": "The textbook setup: a real washout in a healthy uptrend."},
+  4: {"points": [
+        "RSI(" ~ cfg.RSI2_RSI_PERIOD ~ ") at or below " ~ "%g" | format(cfg.RSI2_MAX_RSI) ~ ", and still below its " ~ exit ~ ": a YES."],
+      "plain": "Connors' buy signal. It misses a 5 on depth, on one day of selling instead of two, or on a 200-day average that has flattened out."},
+  3: {"points": [
+        "RSI(" ~ cfg.RSI2_RSI_PERIOD ~ ") at or below " ~ "%g" | format(cfg.RSI2_DIP_RSI) ~ ", still below its " ~ exit ~ "."],
+      "plain": "Dipping toward oversold. One more down day would likely make it a 4."},
+  2: {"points": [
+        "Either below its " ~ exit ~ " with RSI(" ~ cfg.RSI2_RSI_PERIOD ~ ") at most " ~ "%g" | format(cfg.RSI2_WATCH_RSI) ~ ": drifting lower;",
+        "or oversold in the last " ~ cfg.RSI2_RECENT_DAYS ~ " days and already back above its " ~ exit ~ ": the bounce has happened."],
+      "plain": "Worth a look, but there's nothing to buy right now."},
+  1: {"points": [
+        "In a long-term uptrend, but neither dipping nor just bounced."],
+      "plain": "No setup. Most stocks in an uptrend are here on most days."},
+} %}
+
+{% block guide %}
+<p class="guide__intro">
+  The method buys a <strong>short, sharp dip</strong> in a stock that's in a long-term uptrend, and sells when
+  it bounces back to its {{ exit }}. The stars say how deep the dip is and whether it has bounced yet.
+  Only stocks above their {{ cfg.RSI2_TREND_SMA }}-day average are rated: a dip below it is a breakdown,
+  not a pullback.
+</p>
+<p class="guide__intro">
+  Each stock is judged on its own chart, never against the other stocks in a scan: any number of
+  stocks can get any rating, and a 4 means the same thing on every fund and every day. During market
+  hours the latest price is used, so a rating can change by the close (the Price column says
+  “{{ texts.intraday }}”).
+</p>
+
+{{ rating.cards(details) }}
+{{ rating.ranking("the most oversold stock (lowest RSI)") }}
+{% endblock %}

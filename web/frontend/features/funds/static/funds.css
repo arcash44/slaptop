@@ -23,11 +23,11 @@
 .funds__table td, .funds__table th { vertical-align: middle; }
 .funds__col-rank { width: var(--col-rank-width); }
 .funds__col-symbol { width: var(--col-symbol-width); }
-.funds__col-weight { width: 40%; }
+.funds__col-weight { width: var(--funds-weight-col-width); }
 .funds__table td.funds__rank { color: var(--color-text-muted); text-align: left; }
 .funds__table th.funds__col-rank { text-align: left; }
 .funds__table td.funds__company { text-align: left; }
-.funds__table th:nth-child(2) { text-align: left; }
+.funds__table th.funds__col-company { text-align: left; }
 .funds__table td.funds__symbol, .funds__table th.funds__col-symbol { text-align: left; font-weight: var(--weight-medium); }
 
 /* Weight cell: thin bar (length = weight, relative to the largest holding) + exact % */
@@ -43,7 +43,41 @@
 }
 .weight__value { min-width: var(--number-col-width); text-align: right; font-variant-numeric: tabular-nums; }
 
-@media (max-width: 640px) {
-  .funds__col-weight { width: 45%; }
+/* ---- Other features' links, today's move, sectors, other holdings ------- */
+.funds__links { margin: 0 0 var(--space-4); }
+.funds__links[hidden], .funds__movers[hidden], .funds__sectors[hidden], .funds__other[hidden] { display: none; }
+
+.funds__movers { margin-bottom: var(--space-4); padding-bottom: var(--space-4);
+                 border-bottom: var(--border-width) solid var(--color-border); }
+.funds__movers-title { font-size: var(--text-base); }
+.funds__movers-list { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-2) var(--space-4);
+                      margin: var(--space-3) 0; font-size: var(--text-sm); }
+.funds__movers-list dt { color: var(--color-text-muted); }
+.funds__movers-list dd { margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.funds__mover { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.funds__mover--up { color: var(--funds-up); }
+.funds__mover--down { color: var(--funds-down); }
+.funds__movers-note { font-size: var(--text-xs); margin: 0; }
+
+.funds__concentration { text-decoration: underline dotted; cursor: help; }
+
+.funds__sectors { display: flex; flex-direction: column; gap: var(--space-1); margin-bottom: var(--space-4); }
+.funds__sector {
+  display: grid; grid-template-columns: var(--funds-sector-name-width) 1fr; align-items: center;
+  gap: var(--space-3); padding: var(--space-1) var(--space-2); border: var(--border-width) solid transparent;
+  border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; font-size: var(--text-sm);
+  text-align: left; cursor: pointer;
+}
+.funds__sector:hover { background: var(--color-surface-2); }
+.funds__sector[aria-pressed="true"] { border-color: var(--color-accent); background: var(--color-surface-2); }
+
+.funds__state--note { padding: var(--space-2) 0; }
+.funds__other { margin-top: var(--space-6); }
+.funds__other-title { font-size: var(--text-base); margin-bottom: var(--space-2); }
+.funds__table td.funds__other-weight { text-align: right; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 640px) {   /* --bp-narrow (themes/default.css) */
+  .funds__col-weight { width: var(--funds-weight-col-width-narrow); }
+  .funds__sector { grid-template-columns: 1fr 1fr; }
   .weight__bar { display: none; }
 }

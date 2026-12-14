@@ -14,6 +14,9 @@ from ...core.errors import InvalidParam, NotFound
 from . import config
 from .algorithms import ALGORITHMS, Algorithm, Param
 
+SHARED_GUIDES = ("rating", "signal")      # every results table has these columns (page.html), so
+                                          # every algorithm needs their guides
+
 
 class CatalogService:
     """The algorithms and their settings."""
@@ -33,8 +36,12 @@ class CatalogService:
 
     # ---------------------------------------------------------------- settings
     def setting(self, algo: Algorithm, name: str):
-        """A per-algorithm config value, e.g. setting(algo, "LOOKBACK_DAYS") -> config.RSI2_LOOKBACK_DAYS."""
-        return getattr(self.cfg, f"{algo.prefix}_{name}")
+        """A per-algorithm config value, e.g. setting(algo, "LOOKBACK_DAYS") -> config.RSI2_LOOKBACK_DAYS.
+        Raises ValueError if config doesn't have it (check() asks for every one at startup)."""
+        attr = f"{algo.prefix}_{name}"
+        if not hasattr(self.cfg, attr):
+            raise ValueError(f"algorithms config: {attr} is missing")
+        return getattr(self.cfg, attr)
 
     def settings(self, algo: Algorithm, cls, **overrides):
         """A Settings or Report dataclass from config: field <name> comes from <PREFIX>_<NAME>,
@@ -83,20 +90,24 @@ class CatalogService:
 
     def check(self) -> None:
         """Fail loudly at startup on a settings mistake: a misspelled <PREFIX>_ name, a missing
-        one, a default that isn't a choice, or a value its Settings rejects."""
+        one, a default that isn't a choice, a value its Settings rejects, or an algorithm
+        without the SHARED_GUIDES."""
         if self.cfg.DEFAULT_ALGORITHM not in self.algorithms:
             raise ValueError(f"algorithms config: DEFAULT_ALGORITHM {self.cfg.DEFAULT_ALGORITHM!r} "
                              f"isn't one of {', '.join(self.algorithms)}")
-        by_prefix = {a.prefix: a for a in self.all()}
+        known = {a.prefix: (a, self.config_names(a)) for a in self.all()}
         for name in dir(self.cfg):
-            algo = by_prefix.get(name.split("_", 1)[0])
-            if algo and name.isupper() and name not in self.config_names(algo):
+            algo, names = known.get(name.split("_", 1)[0], (None, []))
+            if algo and name.isupper() and name not in names:
                 raise ValueError(f"algorithms config: {name} isn't a setting of {algo.key} "
-                                 f"(known: {', '.join(self.config_names(algo))})")
+                                 f"(known: {', '.join(names)})")
         for algo in self.all():
-            for required in ("LOOKBACK_DAYS", "CHART_RANGE"):
-                if not hasattr(self.cfg, f"{algo.prefix}_{required}"):
-                    raise ValueError(f"algorithms config: {algo.prefix}_{required} is missing")
+            guides = {column for column, _, _ in self.cfg.COLUMN_GUIDES.get(algo.key, ())}
+            if not set(SHARED_GUIDES) <= guides:
+                raise ValueError(f"algorithms config: COLUMN_GUIDES for {algo.key} needs "
+                                 f"{' and '.join(SHARED_GUIDES)} (every results table has them)")
+            self.setting(algo, "LOOKBACK_DAYS")
+            self.setting(algo, "CHART_RANGE")
             for p in algo.params:
                 if self.param_default(algo, p) not in self.param_choices(algo)[p.name]:
                     raise ValueError(f"algorithms config: {algo.prefix}_{p.name.upper()} must be one of "

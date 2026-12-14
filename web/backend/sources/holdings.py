@@ -22,8 +22,7 @@ class Holding:
     symbol: str                 # ticker as the source gives it ("BRK.B", or "" for cash etc.)
     name: str
     weight: float               # percent of the fund, e.g. 7.91 means 7.91%
-    shares: Optional[float] = None
-    sector: Optional[str] = None
+    sector: Optional[str] = None  # GICS sector as the source gives it (None: not given)
 
 
 @dataclass

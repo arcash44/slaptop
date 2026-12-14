@@ -9,7 +9,7 @@ from route names (one place for every URL); path parameters are URL-encoded here
     navigation.to_result(url)      303: a search or form led here
     navigation.to_default(url)     307: a section's default page (which may change)
 
-    Page("funds/fund.html", {...}, status=404)   what a service decides a page route shows:
+    Page("funds/page.html", {...}, status=404)   what a service decides a page route shows:
     Page.go(navigation.to_canonical(url))        a template and its context, or a redirect.
                                                  The route only hands it to its render_page().
 

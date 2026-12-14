@@ -1,26 +1,20 @@
 """
-Funds logic: which listings are funds, the toggle-bar funds, fund search, holdings sorted
-by weight, and what the funds pages show.
+Fund data: which listings are funds, the toggle-bar funds, fund search, and holdings sorted by
+weight with their summary (concentration, sectors). What the pages show is view_service.py.
 
-What to show is configured in config.py (displayed funds, labels, page text, sources). Other
-features (algorithms) use `funds` for fund lookups, labels, stand-ins and holdings, so every
-page agrees on what a fund is, what it's called, and whether its holdings can be loaded.
+What to show is configured in config.py (displayed funds, labels, sources). Other features
+(algorithms) use `funds` for fund lookups, labels, stand-ins and holdings, so every page agrees
+on what a fund is, what it's called, and whether its holdings can be loaded.
 """
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from itertools import islice
 from typing import Callable, List, Optional, Tuple
 
-from fastapi import Request
-
-from ...core import navigation
 from ...core.cache import ttl_cache
-from ...core.errors import UnknownSymbol, Unavailable, unknown_symbol_message
-from ...core.navigation import Page
-from ...core.search import clean_query, looks_like_ticker
+from ...core.errors import UnknownSymbol, Unavailable
 from ...sources import HoldingsSnapshot, MarketData, market, source
-from . import config
+from . import config, stats
 
 
 @dataclass(frozen=True)
@@ -38,8 +32,7 @@ class HoldingsUnavailable(Unavailable):
 
 
 class FundsService:
-    """Funds: which listings are funds, the toggle-bar funds, fund search, holdings by weight,
-    and the funds pages."""
+    """Funds: which listings are funds, the toggle-bar funds, fund search, and holdings by weight."""
 
     def __init__(self, market: MarketData = market,
                  source: Callable[[str], Optional[object]] = source, cfg=config):
@@ -108,12 +101,19 @@ class FundsService:
             return []
         # The toggle-bar funds get a small boost so ties go to them ("spdr dow" -> DIA).
         featured = set(self.cfg.FUNDS)
-        matches = self.market.search_funds(query, limit=200)   # wide pool so the boost can lift featured funds
+        matches = self.market.search_funds(query, limit=self.cfg.SEARCH_POOL)
         matches.sort(key=lambda m: -(m["score"] + (self.cfg.FEATURED_BOOST if m["symbol"] in featured else 0)))
-        found = ((m, self.resolve(m["symbol"])) for m in matches)
-        return [{"symbol": m["symbol"], "display_name": m["display_name"], "exchange": m.get("exchange"),
-                 "score": m["score"], "match": m["match"], "available": fund.available}
-                for m, fund in islice(((m, f) for m, f in found if f), limit or self.cfg.SEARCH_SUGGESTIONS)]
+        wanted = limit or self.cfg.SEARCH_SUGGESTIONS
+        found = []
+        for m in matches:
+            fund = self.resolve(m["symbol"])
+            if fund:
+                found.append({"symbol": m["symbol"], "display_name": m["display_name"],
+                              "exchange": m.get("exchange"), "score": m["score"], "match": m["match"],
+                              "available": fund.available})
+                if len(found) == wanted:
+                    break
+        return found
 
     def best_match(self, query: str) -> Optional[str]:
         """Best fund ticker for a submitted search, or None."""
@@ -124,99 +124,54 @@ class FundsService:
     @ttl_cache(seconds=lambda self: self.cfg.HOLDINGS_CACHE_SECONDS)
     def holdings(self, symbol: str) -> dict:
         """
-        Every holding in the fund, largest weight first, ready for JSON. Raises UnknownSymbol
-        (not a fund), HoldingsUnavailable (no source) or SourceError (source failed).
+        The fund's companies, largest weight first and ranked 1..n, with its summary (count,
+        top-N weight, the largest, effective holdings, sectors), and everything else it holds
+        (cash, futures, holdings not listed in the US) as "other". Ready for JSON. Raises
+        UnknownSymbol (not a fund), HoldingsUnavailable (no source) or SourceError (source failed).
         """
         fund = self.require(symbol)
         snap = self._load_snapshot(fund)
-        rows = sorted(snap.holdings, key=lambda h: h.weight, reverse=True)
-        holdings = []
-        for rank, h in enumerate(rows, start=1):
+        companies, other = [], []
+        for h in sorted(snap.holdings, key=lambda h: h.weight, reverse=True):
             company = self.market.company(h.symbol)
-            holdings.append({
-                "rank": rank,
-                "symbol": company.symbol if company else h.symbol,
-                "name": company.display_name if company else h.name,
-                "weight": round(h.weight, 4),
-                "shares": h.shares,
-                "has_page": company is not None,   # links to /stock/<symbol> when True
-            })
+            weight = round(h.weight, 4)
+            if company is None:
+                other.append({"symbol": h.symbol, "name": h.name, "weight": weight})
+            else:
+                companies.append({"rank": len(companies) + 1, "symbol": company.symbol,
+                                  "name": company.display_name, "weight": weight,
+                                  "sector": h.sector or self.cfg.OTHER_SECTOR})
+        effective = stats.effective_holdings([c["weight"] for c in companies])
         return {
             "fund": asdict(fund),
             "as_of": snap.as_of,
             "stale": snap.stale,                   # True: today's download failed, this is the last copy
             "source": snap.source,
             "source_url": snap.source_url,
-            "count": len(holdings),
+            "count": len(companies),
             "top_n": self.cfg.TOP_N_SUMMARY,
-            "top_weight": round(sum(h["weight"] for h in holdings[:self.cfg.TOP_N_SUMMARY]), 2),
-            "holdings": holdings,
+            "top_weight": round(sum(c["weight"] for c in companies[:self.cfg.TOP_N_SUMMARY]), 2),
+            "largest": {k: companies[0][k] for k in ("symbol", "name", "weight")} if companies else None,
+            "effective_holdings": None if effective is None else round(effective, 1),
+            "sectors": stats.sector_weights(companies),
+            "holdings": companies,
+            "other": other,
+            "other_weight": round(sum(o["weight"] for o in other), 2),
         }
+
+    def unavailable_message(self, fund: Fund) -> str:
+        """Why a fund's holdings can't be shown, with the funds that can and its stand-in."""
+        alt = self.stand_in(fund.symbol)
+        return (f"No holdings data source is set up for {fund.symbol} yet. "
+                f"Holdings are currently available for {self.supported_examples()}."
+                + (f" The closest one available: {alt.symbol} ({alt.label})." if alt else ""))
 
     def _load_snapshot(self, fund: Fund) -> HoldingsSnapshot:
         """The fund's holdings from its source, which keeps them in storage (local disk now, S3 on
         AWS) for HOLDINGS_REFRESH_HOURS and falls back to the last copy if a download fails."""
         if not fund.available:
-            alt = self.stand_in(fund.symbol)
-            raise HoldingsUnavailable(
-                f"No holdings data source is set up for {fund.symbol} yet. "
-                f"Holdings are currently available for {self.supported_examples()}."
-                + (f" The closest one available: {alt.symbol} ({alt.label})." if alt else ""))
+            raise HoldingsUnavailable(self.unavailable_message(fund))
         return self.source(fund.source).fetch(fund.symbol, max_age=self.cfg.HOLDINGS_REFRESH_HOURS * 3600)
-
-    # ---------------------------------------------------------------- pages
-    def funds_page(self, request: Request, fund: str) -> Page:
-        """/funds?fund=: the toggle bar with that fund selected (none: DEFAULT_FUND). A fund that
-        isn't on the toggle bar goes to its own page; a misspelled one to the canonical spelling."""
-        if not fund:
-            selected = self.default_fund()
-        elif not looks_like_ticker(fund):
-            return self._unknown_fund(fund)
-        else:
-            selected = self.toggle_fund(fund)
-            if selected is None:
-                return Page.go(navigation.to_result(navigation.path(request, "fund_page", symbol=fund.upper())))
-            if selected.symbol != fund:
-                return Page.go(navigation.to_canonical(
-                    navigation.path(request, "funds_page", query={"fund": selected.symbol})))
-        toggle = self.toggle_funds()
-        symbol = selected.symbol if selected else ""
-        return Page("funds/funds.html", {
-            "funds": toggle,
-            "selected": symbol,
-            "selected_index": next((i for i, f in enumerate(toggle) if f.symbol == symbol), 0),
-            "canonical": True,
-        })
-
-    def fund_page(self, request: Request, symbol: str) -> Page:
-        """/funds/<FUND>: any fund's own page (canonical spelling: its ticker)."""
-        fund = self.resolve(symbol) if looks_like_ticker(symbol) else None
-        if fund is None:
-            return self._unknown_fund(symbol)
-        if fund.symbol != symbol:
-            return Page.go(navigation.to_canonical(navigation.path(request, "fund_page", symbol=fund.symbol)))
-        return Page("funds/fund.html", {"fund": fund, "canonical": True})
-
-    def search_page(self, request: Request, q: str) -> Page:
-        """/funds/search?q=: the best matching fund's page, else a message (404 for no match)."""
-        query = clean_query(q)
-        symbol = self.best_match(query)
-        if symbol:
-            return Page.go(navigation.to_result(navigation.path(request, "fund_page", symbol=symbol)))
-        message = self.cfg.SEARCH_NO_MATCH_MESSAGE.format(query=query) if query else self.cfg.SEARCH_EMPTY_MESSAGE
-        return Page("funds/fund.html", {"fund": None, "query": query, "message": message},
-                    status=404 if query else 200)
-
-    def link(self, request: Request, symbol: str) -> Optional[Tuple[str, str]]:
-        """Other pages' link to a fund's holdings (Feature.link_for); None if it isn't a fund."""
-        fund = self.resolve(symbol)
-        if fund is None:
-            return None
-        return navigation.path(request, "fund_page", symbol=fund.symbol), self.cfg.LINK_TEXT.format(symbol=fund.symbol)
-
-    def _unknown_fund(self, typed: str) -> Page:
-        return Page("funds/fund.html", {"fund": None, "query": typed,
-                                        "message": unknown_symbol_message(typed, "fund")}, status=404)
 
 
 funds = FundsService()

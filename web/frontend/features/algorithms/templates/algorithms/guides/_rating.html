@@ -1,0 +1,53 @@
+{# What every algorithm's Rating guide shares (guides/<key>/rating.html):
+
+     {% import "algorithms/guides/_rating.html" as rating with context %}
+     {{ rating.cards(details) }}         one card per rating, 5 down to 1: its stars, name and
+                                         meaning (texts.ratings), then details[n].points (the rules
+                                         behind it) and details[n].plain (what it means in practice)
+     {{ rating.ranking(tiebreak) }}      how the results list is chosen and ordered; tiebreak says
+                                         which of two stocks with the same rating comes first
+
+   The list sizes are the shared cfg.ALWAYS_SHOW_RATING and cfg.MAX_SHOWN. #}
+
+{% macro stars(n) -%}
+  <span class="algo-rating algo-rating--{{ n }}">
+    <span class="algo-rating__stars guide__stars" aria-label="{{ n }} of 5 stars">{{ "★" * n }}{{ "☆" * (5 - n) }}</span>
+  </span>
+{%- endmacro %}
+
+{% macro cards(details) -%}
+<section class="guide__cards" aria-label="The ratings">
+  {% for n in range(5, 0, -1) %}{% set rating = texts.ratings[n | string] %}
+  <section class="card guide__card" id="rating-{{ n }}">
+    <div class="guide__sample">
+      {{ stars(n) }}
+      <span class="guide__name algo-rating--{{ n }}">{{ n }} · {{ rating.label }}</span>
+    </div>
+    <div class="guide__body">
+      <p class="guide__meaning">{{ rating.text }}</p>
+      <ul class="guide__points">{% for line in details[n].points %}<li>{{ line }}</li>{% endfor %}</ul>
+      <p class="guide__plain">{{ details[n].plain }}</p>
+    </div>
+  </section>
+  {% endfor %}
+</section>
+{%- endmacro %}
+
+{% macro ranking(tiebreak) -%}
+<section class="card" id="ranking">
+  <h2 class="guide__heading">How the results list is ranked</h2>
+  <p class="guide__text">The results show one list, best setup first: highest rating at the top, and for the
+    same rating, {{ tiebreak }} first.</p>
+  <dl class="guide__list">
+    <dt>{{ cfg.ALWAYS_SHOW_RATING }} stars and up</dt>
+    <dd>Always shown, every one of them, however many there are.</dd>
+    <dt>Below {{ cfg.ALWAYS_SHOW_RATING }} stars</dt>
+    <dd>Fill in after those, best first, until the list has {{ cfg.MAX_SHOWN }} stocks.</dd>
+  </dl>
+  {% set change = cfg.RESULTS_TEXTS.change %}
+  <p class="guide__text">Under a rating, <span class="algo-rating__change algo-rating__change--up">{{ change.up.format(n=3) }}</span>
+    or <span class="algo-rating__change algo-rating__change--down">{{ change.down.format(n=4) }}</span> is how it changed since
+    the last day this scan ran, and <span class="algo-rating__change">{{ change.new }}</span> means it wasn't rated then.
+    An unchanged rating shows nothing.</p>
+</section>
+{%- endmacro %}

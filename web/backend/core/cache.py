@@ -169,15 +169,16 @@ def release(key: str) -> None:
         fail_open("release", lambda: delete(key), None)
 
 
-def _wait_for(key: str, seconds: float) -> Tuple[bool, Any]:
-    """Another server is computing this key: wait for its value (or for its claim to go)."""
+def wait_for(look: Callable[[], Tuple[bool, Any]], claim_key: str, seconds: float) -> Tuple[bool, Any]:
+    """Another server holds `claim_key` while it computes a value: poll look() -> (found, value)
+    until it finds it, the claim goes, or `seconds` pass. Shared by ttl_cache and storage."""
     deadline, polls = time.monotonic() + seconds, 0
     while True:
-        found, value = get(key)
+        found, value = look()
         if found:
             return found, value
-        if not get(key + CLAIM_SUFFIX)[0] or time.monotonic() >= deadline:
-            return get(key)                   # it finished (or gave up): one last look
+        if not get(claim_key)[0] or time.monotonic() >= deadline:
+            return look()                     # it finished (or gave up): one last look
         time.sleep(_POLL_SECONDS[min(polls, len(_POLL_SECONDS) - 1)])
         polls += 1
 
@@ -251,7 +252,7 @@ class _Cached:
             wait = self._read(self._wait)
             claimed = claim(key + CLAIM_SUFFIX, wait)
             if not claimed:                           # another server is on it
-                found, value = _wait_for(key, wait)
+                found, value = wait_for(lambda: get(key), key + CLAIM_SUFFIX, wait)
                 if found:
                     return value
             try:

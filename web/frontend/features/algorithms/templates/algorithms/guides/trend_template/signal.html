@@ -1,0 +1,52 @@
+{% extends "algorithms/guides/_layout.html" %}
+{# The Signal column: YES / NO and the rules failed under a NO (backend
+   algorithms/trend_template.py). Texts: texts.reasons; texts.excluded leave a stock out. #}
+
+{% set left_out_help = {
+  "not_enough_data": "Less than a year of prices, e.g. a new listing.",
+  "below_200_day": "At or below its 200-day average: in Stage 3 or 4, not a weak Stage 2.",
+} %}
+
+{% block guide %}
+<section class="guide__cards" aria-label="YES and NO">
+  <section class="card guide__card" id="yes">
+    <div class="guide__sample"><span><span class="algo-badge algo-badge--yes">YES</span></span></div>
+    <div class="guide__body">
+      <p class="guide__meaning">Passes all eight <a href="{{ guide_url('rules') }}">rules</a>.</p>
+      <p class="guide__plain">A YES is always rated 4 or 5 stars.</p>
+    </div>
+  </section>
+  <section class="card guide__card" id="no">
+    <div class="guide__sample">
+      <span><span class="algo-badge">NO</span></span>
+      <span class="algo-sub muted">{{ texts.reasons.near_52w_high }}</span>
+    </div>
+    <div class="guide__body">
+      <p class="guide__meaning">In an uptrend, but failing at least one rule: the first one shows under the badge;
+        hover it to see every one.</p>
+    </div>
+  </section>
+</section>
+
+<section class="card">
+  <h2 class="guide__heading">Every reason for a NO</h2>
+  <dl class="guide__list">
+    {% for key in texts.rules %}
+    <dt>{{ texts.reasons[key] }}</dt>
+    <dd><a href="{{ guide_url('rules') }}">Rule {{ loop.index }}</a>.</dd>
+    {% endfor %}
+  </dl>
+</section>
+
+<section class="card" id="left-out">
+  <h2 class="guide__heading">Stocks that aren't listed at all</h2>
+  <p class="guide__text">These aren't Trend Template candidates, so they never get a row, a signal or a rating. The
+    summary line above the results counts them (hover it for the numbers).</p>
+  <dl class="guide__list">
+    {% for code in texts.excluded %}
+    <dt>{{ texts.reasons[code] }}</dt>
+    <dd>{{ left_out_help[code] }}</dd>
+    {% endfor %}
+  </dl>
+</section>
+{% endblock %}

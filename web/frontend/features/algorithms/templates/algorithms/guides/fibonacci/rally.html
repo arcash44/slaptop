@@ -1,6 +1,7 @@
 {% extends "algorithms/guides/_layout.html" %}
 {# The Rally column: gain_pct, retrace, swing_low / swing_high and their dates (backend
-   algorithms/fibonacci.py, steps 1-5). Settings: FIB_MIN_GAIN_PCT, FIB_SWING_FALL_PCT, ... #}
+   algorithms/fibonacci.py, steps 1-5). Settings: FIB_MIN_GAIN_PCT, FIB_SWING_FALL_PCT, ...
+   Words: texts.cells (fibonacci.CELLS). #}
 {% import "algorithms/guides/_sketches.html" as sketch %}
 {% set level = "%.1f%%" | format(params.ratio * 100) %}
 
@@ -8,20 +9,23 @@
 <section class="card">
   <h2 class="guide__heading">What the cell shows</h2>
   <div class="guide__card">
+    {% set gain = texts.cells.rally.gain.format(n=182) %}
+    {% set retracement = texts.cells.rally.retracement.format(pct="60%") %}
+    {% set length = texts.cells.rally_length.years.format(n="1.4") %}
     <div class="guide__sample guide__cell">
-      <span><span class="algo-swing">▲ +182%</span><span class="muted"> · retracement 60%</span></span>
-      <span class="algo-sub muted">$86.26 → $242.98 · over 1.4 years</span>
+      <span><span class="algo-swing">{{ gain }}</span><span class="muted"> · {{ retracement }}</span></span>
+      <span class="algo-sub muted">$86.26 → $242.98 · {{ length }}</span>
     </div>
     <div class="guide__body">
       <dl class="guide__list">
-        <dt><span class="algo-swing">▲ +182%</span></dt>
+        <dt><span class="algo-swing">{{ gain }}</span></dt>
         <dd>How much the stock rose, from the rally's low to its peak.</dd>
-        <dt>retracement 60%</dt>
+        <dt>{{ retracement }}</dt>
         <dd>How much of the rally today's price has undone: 0% is still at the peak, 100% is back at
           the low. A {{ level }} retracement is right on the level.</dd>
         <dt>$86.26 → $242.98</dt>
         <dd>The rally's low and its peak (daily lows and highs).</dd>
-        <dt>over 1.4 years</dt>
+        <dt>{{ length }}</dt>
         <dd>How long the rally took, from the low to the peak. Hover the cell for the exact dates.</dd>
       </dl>
     </div>

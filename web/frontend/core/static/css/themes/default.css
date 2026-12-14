@@ -118,6 +118,9 @@
   --algo-rating-3:          var(--color-accent);    /* Building: blue */
   --algo-rating-2:          var(--algo-muted);
   --algo-rating-1:          var(--algo-muted);
+  /* ... and how it changed since the last scan (↑ from 3, ↓ from 4) */
+  --algo-rating-up:         var(--algo-good);
+  --algo-rating-down:       var(--algo-bad);
   /* the Stage column, by stage */
   --algo-stage-bouncing:    var(--algo-good);
   --algo-stage-testing:     var(--algo-text);
@@ -144,6 +147,13 @@
   --sketch-dash:            5 4;                      /* dashed level lines */
   --sketch-text:            12px;                     /* labels inside a sketch */
   --sketch-dot:             4.5px;                    /* radius of a marked point */
+
+  /* ---- Funds page ------------------------------------------------------- */
+  --funds-up:               var(--color-up);          /* today's move: holdings pushing the fund up */
+  --funds-down:             var(--color-down);        /* ... and pulling it down */
+  --funds-weight-col-width:   40%;     /* the holdings table's weight column (bar + %) */
+  --funds-weight-col-width-narrow: 45%;   /* ... on phones (no bar) */
+  --funds-sector-name-width:  14em;    /* sector names beside their bars */
 
   /* ---- Typography ------------------------------------------------------- */
   --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;

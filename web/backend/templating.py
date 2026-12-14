@@ -61,7 +61,7 @@ def page_renderer(package: str, page: str, **shared):
     What one feature's page routes answer with. In a feature's pages.py:
 
         render_page = page_renderer(__package__, "funds", cfg=config)
-        return render_page(request, funds.fund_page(request, symbol))     # a navigation.Page
+        return render_page(request, views.fund_page(request, symbol))     # a navigation.Page
 
     Every page then gets its Feature (CSS/JS), body data-page="<page>", and `shared`.
     """

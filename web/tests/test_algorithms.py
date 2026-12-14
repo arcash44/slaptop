@@ -3,18 +3,28 @@ Algorithms pages (pages.py): the results page for every algorithm, what it runs 
 messages. URLs and redirects: test_navigation.py; the services behind it: test_algorithm_*.py.
 """
 import re
+from pathlib import Path
 
 import pytest
 
-from backend.features.algorithms import config
+from backend.features.algorithms import config, feature
 from backend.features.algorithms.algorithms import ALGORITHMS
+from fakes import data_texts, main_html
+
+STATIC = Path(__file__).resolve().parents[1] / "frontend/features/algorithms/static"
+
+
+def test_every_algorithm_brings_its_own_cell_script():
+    """The feature loads the shared table's script, then one per algorithm: each must exist."""
+    assert feature.scripts == ["algorithms.js", *(f"{key}.js" for key in ALGORITHMS)]
+    assert all((STATIC / script).exists() for script in feature.scripts)
 
 
 @pytest.mark.parametrize("key", list(ALGORITHMS))
 def test_every_algorithm_page(client, key):
     algo = ALGORITHMS[key]
     page = client.get(f"/algorithms/{key}?fund=SPY")
-    assert page.status_code == 200 and f'data-algo-layout="{algo.layout}"' in page.text
+    assert page.status_code == 200 and "data-algo-table" in page.text           # the one results table
     assert 'aria-current="page">' + algo.title in page.text             # picker shows it selected
     assert 'aria-current="page">Algorithms' in page.text                 # top-bar section
     assert f'href="/algorithms/{key}?fund=DIA"' in page.text            # fund buttons stay on this page
@@ -25,6 +35,7 @@ def test_every_algorithm_page(client, key):
     assert "Type a fund or a stock" in client.get(f"/algorithms/{key}/search?q=").text
     assert 'action="/algorithms/' + key + '/search"' in page.text      # the run-on search, in the panel
     assert 'data-result-base="/algorithms/' + key + '?stock="' in page.text
+    assert data_texts(page.text) == config.RESULTS_TEXTS                # algorithms.js's words
 
 
 def test_fibonacci_page_api_url_and_ratio_buttons(client):
@@ -48,10 +59,24 @@ def test_pages_show_their_columns(client, key, column):
 
 def test_pe_page(client):
     page = client.get("/algorithms/pe_ratio?fund=DIA").text
-    assert "Lowest P/E first" in page and 'data-group="unranked" data-hide-empty' in page
+    for header in ('data-metric="pe" data-format="num">', 'data-cell="pe_range">',
+                   'data-metric="growth_pct" data-format="pct">', 'data-metric="peg" data-format="num">',
+                   'data-metric="price" data-format="money">', 'data-metric="period_end" data-format="text">'):
+        assert header in page, header                                    # its columns, in the rated table
+    assert "data-algo-table" in page and "data-ratings-url=" in page
     assert f"more than {config.EARNINGS_MAX_AGE_DAYS}" in page          # explanation follows config
+    assert f"last {config.HISTORY_YEARS} years" in page and "aaii.com" in page
     assert "sec.gov" in page                                             # cites where EPS comes from
-    assert f"RSI({config.RSI2_RSI_PERIOD})" in client.get("/algorithms/rsi2_pullback?fund=DIA").text
+
+
+def test_rsi2_page(client):
+    page = " ".join(client.get("/algorithms/rsi2_pullback?fund=DIA").text.split())   # as a browser shows it
+    for header in ('data-cell="price">', 'data-metric="rsi" data-format="num">',
+                   'data-metric="cum_rsi" data-format="num">', 'data-metric="down_days" data-format="text">',
+                   'data-metric="exit_sma" data-format="money">', 'data-metric="above_trend_pct" data-format="pct">'):
+        assert header in page, header
+    assert f"RSI({config.RSI2_RSI_PERIOD})" in page and f"under ${config.RSI2_MIN_PRICE:g}" in page
+    assert "autochartist.com" in page and "connorsrsi" in page
 
 
 def test_fund_without_holdings(client):
@@ -78,7 +103,9 @@ def test_one_stock_page(client):
 
 def test_fund_page_links_to_its_holdings(client):
     page = client.get("/algorithms/fibonacci?fund=DIA").text
-    assert 'href="/funds/DIA"' in page and "Running on up to" in page
+    stock = client.get("/algorithms/fibonacci?stock=AAPL").text            # a stock: its chart, no holdings
+    assert 'href="/stock/AAPL"' in stock and 'href="/funds' not in main_html(stock)
+    assert 'href="/funds?fund=DIA"' in page and "Running on up to" in page
     assert 'href="/algorithms/pe_ratio?fund=DIA"' in page                 # picker keeps the fund
 
 
@@ -141,3 +168,12 @@ def test_page_without_the_default_fund_explains_instead_of_failing(client, monke
 def test_unknown_algorithm_page_is_404(client):
     assert client.get("/algorithms/nope").status_code == 404
     assert client.get("/algorithms/nope/search?q=x").status_code == 404
+
+
+def test_trend_template_page(client):
+    page = client.get("/algorithms/trend_template?fund=DIA").text
+    for header in ('data-metric="rs_rating" data-format="rank">', 'data-metric="below_high_pct" data-format="pct">',
+                   'data-cell="base">', 'data-cell="rules">'):
+        assert header in page, header                                    # its columns, in the rated table
+    assert f"{config.TT_MIN_RS}+" in page and f"against the {config.RS_REFERENCE_FUND}" in page   # follows config
+    assert "tradingview.com" in page                                      # cites its sources

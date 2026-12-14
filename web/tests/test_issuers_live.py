@@ -12,7 +12,7 @@ pytestmark = pytest.mark.live
 
 
 def test_state_street_holdings_still_parse():
-    snap = Ssga().fetch("SPY")
+    snap = Ssga().download("SPY")
     assert len(snap.holdings) > 400 and snap.as_of
     assert any(h.symbol == "AAPL" for h in snap.holdings)
 
@@ -22,10 +22,10 @@ def test_every_scan_fund_has_holdings():
     from backend.features.algorithms import config
     from backend.features.algorithms.target_service import targets
     missing = []
-    for sf in config.SCAN_FUNDS:
-        fund = targets.find(sf.symbol)
+    for symbol in (s for group in config.SCAN_FUNDS.values() for s in group):
+        fund = targets.find(symbol)
         if fund is None or not fund.available or not targets.members(fund):
-            missing.append(sf.symbol)
+            missing.append(symbol)
     assert not missing, missing
 
 
@@ -33,8 +33,8 @@ def test_every_funds_tab_has_holdings():
     """Each tab in the Funds page's toggle bar resolves and its holdings download."""
     from backend.features.funds import config
     from backend.features.funds.service import funds
-    missing = [t.symbol for t in config.FUNDS
-               if funds.resolve(t.symbol) is None or not funds.holdings(t.symbol)["holdings"]]
+    missing = [symbol for symbol in config.FUNDS
+               if funds.resolve(symbol) is None or not funds.holdings(symbol)["holdings"]]
     assert not missing, missing
 
 

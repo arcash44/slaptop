@@ -120,11 +120,12 @@ def _listed(symbol: str, d: date) -> bool:
 
 
 def _bar(symbol: str, t0: datetime, t1: datetime, stamp: datetime) -> dict:
+    """One bar; 1-6M shares, so every company trades like a big one (tens of $M a day)."""
     o, c = price_at(symbol, t0), price_at(symbol, t1)
     mid = price_at(symbol, t0 + (t1 - t0) / 2)
     return {"symbol": symbol, "timestamp": stamp, "open": o, "close": c,
             "high": round(max(o, c, mid) * 1.002, 2), "low": round(min(o, c, mid) * 0.998, 2),
-            "volume": 1000.0 + _seed(symbol) % 5000, "trade_count": 100.0, "vwap": round((o + c) / 2, 2)}
+            "volume": 1e6 + _seed(symbol) % 5000 * 1000, "trade_count": 100.0, "vwap": round((o + c) / 2, 2)}
 
 
 def _frame(rows: List[dict]) -> pd.DataFrame:
@@ -151,6 +152,8 @@ class FakeStockClient:
     def get_stock_bars(self, req):
         start, end = _utc(req.start), min(_utc(req.end) if req.end else _now(), _now())
         unit, amount = req.timeframe.unit_value, req.timeframe.amount_value
+        if unit == TimeFrameUnit.Week:
+            return SimpleNamespace(df=_frame(self._weekly(req, start, end)))
         rows = []
         for sym in filter(_known, _symbols(req)):
             for d in trading_days(start.astimezone(ET).date(), end.astimezone(ET).date()):
@@ -169,6 +172,23 @@ class FakeStockClient:
                         rows.append(_bar(sym, t, t + step, t))
                     t += step
         return SimpleNamespace(df=_frame(rows))
+
+    @staticmethod
+    def _weekly(req, start: datetime, end: datetime) -> List[dict]:
+        """One bar per week, stamped on its Monday (as Alpaca stamps weekly bars), for the weeks
+        that start inside the range: first open to last close of its trading days so far."""
+        first, last = start.astimezone(ET).date(), end.astimezone(ET).date()
+        rows = []
+        for sym in filter(_known, _symbols(req)):
+            weeks = {}
+            for d in trading_days(first - timedelta(days=first.weekday()), last):
+                if _listed(sym, d) and _session(d)[0] <= end:
+                    weeks.setdefault(d - timedelta(days=d.weekday()), []).append(d)
+            for monday, days in weeks.items():
+                if monday >= first:
+                    rows.append(_bar(sym, _session(days[0])[0], _session(days[-1])[1],
+                                     datetime.combine(monday, time(), ET)))
+        return rows
 
     def _ticks(self, req, make):
         start, end = _utc(req.start), min(_utc(req.end) if req.end else _now(), _now())
@@ -292,9 +312,10 @@ class FakeCorporateActionsClient:
         self.market_splits = []
 
     def get_corporate_actions(self, req):
+        """Like Alpaca's: at most req.limit actions, oldest first (None = every one)."""
         if not req.symbols:
             rows = [Obj(id=f"m{i}", symbol=sym, old_rate=old, new_rate=new, ex_date=ex)
-                    for i, (sym, old, new, ex) in enumerate(self.market_splits)]
+                    for i, (sym, old, new, ex) in enumerate(self.market_splits)][:req.limit]
             return Obj(data={"forward_splits": [r for r in rows if r.new_rate >= r.old_rate],
                              "reverse_splits": [r for r in rows if r.new_rate < r.old_rate]})
         sym = req.symbols[0]

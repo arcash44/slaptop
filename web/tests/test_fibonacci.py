@@ -8,11 +8,13 @@ Rules under test, in order:
                at least min_retrace given back, and a pullback no longer than the rally.
                Anything else is left out (not eligible).
   the scale    levels on a log scale by default (straight-line as a setting).
-  the stage    where the price is against the level's ATR zone: breached, bouncing,
-               testing, approaching, above.
+  the stage    where the price is against the level's ATR zone: breached, bouncing (the touch
+               bar reached the zone and a later close cleared its high), testing,
+               approaching, above.
   the signal   YES = bouncing, with at least min_confluence kinds of support at the level.
   the rating   1-5, each stock on its own result, top rule first:
                  5 strong   YES + enough support + clean rally + still near the level
+                            + a quiet pullback + the long-term average rising
                  4 good     YES
                  3 building bouncing without enough support, or testing with support
                  2 watch    testing without support, or approaching
@@ -22,11 +24,11 @@ from datetime import date, timedelta
 
 import pytest
 
-from backend.features.algorithms.algorithms import Bar, clean_bars
+from backend.features.algorithms.algorithms import Bar, PriceSeries
 from backend.features.algorithms.algorithms import fibonacci as fib
 from backend.features.algorithms.algorithms.fibonacci import (
-    EXCLUDED, RATINGS, REASONS, STAGES, FibResult, Rally, confluence, invalidation_ratio, is_strong,
-    pivots, rank, rate)
+    EXCLUDED, RATINGS, REASONS, STAGES, FibResult, confluence, invalidation_ratio, is_strong,
+    pivots, quiet_pullback, rate, touch_bar)
 from fakes import site_settings
 
 # The rally rules and scale the step tests below are written for (the site's own values are
@@ -54,24 +56,20 @@ def report(results, options):
     return fib.report(results, options)
 
 
-def shown(ranked, options):
-    return fib.shown(ranked, options)
-
-
 def find_rally(bars, min_gain_pct=GAIN_PCT, fall_pct=FALL_PCT):
     return fib.find_rally(bars, min_gain_pct, fall_pct)
 
 
 def swing_low(bars, start, peak, min_gain_pct=GAIN_PCT, fall_pct=FALL_PCT):
-    return fib.swing_low(bars, start, peak, min_gain_pct, fall_pct)
+    return fib.swing_low(bars.high.tolist(), bars.low.tolist(), start, peak, min_gain_pct, fall_pct)
 
 
-def fib_level(rally, ratio, log=LOG):
-    return fib.fib_level(rally, ratio, log)
+def fib_level(high, low, ratio, log=LOG):
+    return fib.fib_level(high, low, ratio, log)
 
 
-def retracement(rally, price, log=LOG):
-    return fib.retracement(rally, price, log)
+def retracement(high, low, price, log=LOG):
+    return fib.retracement(high, low, price, log)
 
 
 def rally_dip(bars, rally, log=LOG):
@@ -81,9 +79,13 @@ def rally_dip(bars, rally, log=LOG):
 START = date(2025, 1, 2)
 
 
-def bars_from(closes, spread=1.0):
-    """Daily bars from a list of closes; high/low sit `spread` around the close."""
-    return [Bar(START + timedelta(days=i), c, c + spread, c - spread, c) for i, c in enumerate(closes)]
+def bars_from(closes, spread=1.0, volume=1e6, pullback_volume=None):
+    """Daily bars from a list of closes; high/low sit `spread` around the close. Volume is
+    `volume` a day, or pullback_volume after the peak (the last highest close)."""
+    peak = max(range(len(closes)), key=lambda i: (closes[i], i)) if closes else 0
+    return PriceSeries.of(Bar(START + timedelta(days=i), c, c + spread, c - spread, c,
+                              pullback_volume if pullback_volume is not None and i > peak else volume)
+                          for i, c in enumerate(closes))
 
 
 def line(a, b, n):
@@ -95,7 +97,7 @@ def line(a, b, n):
 RALLY = line(100, 200, 100) + [200]
 APPROACH = RALLY + line(200, 140, 40) + [139, 138, 137, 136, 135]        # above the zone, closing in
 TESTING = RALLY + line(200, 133, 40) + [132, 131.5, 131, 130.7, 130.5]   # in the zone, still falling
-BOUNCE = RALLY + line(200, 131, 40) + [130.5, 130, 130.5, 131.5, 132.5]  # touched it, closes rising
+BOUNCE = RALLY + line(200, 131, 40) + [130.5, 130, 130.5, 131.5, 132.5]  # touched it, closed above that day's high
 BREACHED = RALLY + line(200, 124, 40) + [123.5, 123, 122.5, 122, 121.5]  # below the zone, above 78.6%
 ABOVE = RALLY + line(200, 140, 40) + [140, 140.5, 141, 141.5, 142]       # above the zone, rising
 NO_RSI = Settings(rsi_max=1)            # turns off the RSI washout, to test the other supports alone
@@ -106,7 +108,7 @@ def test_rally_is_the_low_up_to_the_high_not_exceeded_since():
     rally = find_rally(bars_from(line(150, 100, 20) + RALLY + line(200, 150, 30), spread=0))
     assert (rally.low, rally.high) == (100, 200) and rally.gain_pct == pytest.approx(100)
     assert (rally.low_index, rally.high_index) == (20, 121)     # of equal highs (200, 200), the latest
-    assert find_rally([]) is None
+    assert find_rally(bars_from([])) is None
 
 
 def test_the_latest_big_rally_wins_over_an_older_higher_peak():
@@ -187,12 +189,11 @@ def test_min_gain_is_a_setting():
 
 # ---------------------------------------------------------------- the scale
 def test_levels_are_on_a_log_scale_by_default():
-    rally = Rally(10, None, 100, None)
-    assert fib_level(rally, 0.618) == pytest.approx(100 * 10 ** -0.618)         # $24.10
-    assert fib_level(rally, 0.618, log=False) == pytest.approx(44.38)           # straight-line
-    assert fib_level(rally, 0.5) == pytest.approx(10 ** 1.5)                    # halfway, in %
-    assert retracement(rally, 100) == 0 and retracement(rally, 10) == pytest.approx(1)
-    assert retracement(rally, 44.38, log=False) == pytest.approx(0.618)
+    assert fib_level(100, 10, 0.618) == pytest.approx(100 * 10 ** -0.618)       # $24.10
+    assert fib_level(100, 10, 0.618, log=False) == pytest.approx(44.38)         # straight-line
+    assert fib_level(100, 10, 0.5) == pytest.approx(10 ** 1.5)                  # halfway, in %
+    assert retracement(100, 10, 100) == 0 and retracement(100, 10, 10) == pytest.approx(1)
+    assert retracement(100, 10, 44.38, log=False) == pytest.approx(0.618)
 
 
 def test_the_scale_changes_the_answer():
@@ -225,7 +226,7 @@ def test_max_rally_dip_is_a_setting():
 def test_close_through_the_deeper_level_breaks_the_pattern():
     r = check("BROKE", bars_from(RALLY + line(200, 112, 40) + line(112, 135, 20)))
     assert not r.eligible and r.reasons == ["broke_down"]                       # 112 < 78.6% (115.3)
-    assert r.invalidation == pytest.approx(fib_level(Rally(99, None, 201, None), 0.786), abs=1e-3)
+    assert r.invalidation == pytest.approx(fib_level(201, 99, 0.786), abs=1e-3)
     assert r.pullback_low == pytest.approx(112)
 
 
@@ -287,12 +288,63 @@ def test_stages(closes, stage, reasons):
 def test_bounce_is_yes_with_its_numbers():
     r = check("UPCO", bars_from(BOUNCE))
     assert r.signal == "YES" and r.is_yes and r.confluence == ["rsi_washout"]
-    assert r.level == pytest.approx(fib_level(Rally(99, None, 201, None), 0.618), abs=1e-3)
-    assert r.retrace == pytest.approx(retracement(Rally(99, None, 201, None), 132.5), abs=1e-3)
+    assert r.level == pytest.approx(fib_level(201, 99, 0.618), abs=1e-3)
+    assert r.retrace == pytest.approx(retracement(201, 99, 132.5), abs=1e-3)
     assert r.distance_pct == pytest.approx(abs(132.5 - r.level) / r.level * 100, abs=1e-3)
     assert r.rally_dip == 0.028 and r.gain_pct == pytest.approx(103.03)
     d = r.to_dict()
     assert d["reason_text"] == [] and d["confluence"] == ["rsi_washout"]
+
+
+# ---------------------------------------------------------------- the bounce trigger
+def test_the_touch_bar_is_the_lowest_low_of_the_last_touch_days():
+    bars = bars_from([10, 8, 9, 8, 11, 12])
+    assert touch_bar(bars, 5) == 3                                # equal lows: the latest
+    assert touch_bar(bars, 2) == 4 and touch_bar(bars, 99) == 3
+
+
+@pytest.mark.parametrize("tail,stage", [
+    ([130.5, 130, 130.5, 131.5, 132.5], "bouncing"),   # closed above the touch day's high (131)
+    ([130, 130.4, 130.6, 130.8, 130.9], "testing"),    # closes rising, but not above 131: no trigger
+    ([131, 130.8, 130.9, 131, 130], "testing"),        # the touch is today: never a bounce yet
+    ([131, 131, 131, 130, 133], "bouncing"),           # one sharp reversal day
+])
+def test_a_bounce_is_a_close_above_the_touch_bars_high(tail, stage):
+    r = check("X", bars_from(RALLY + line(200, 131, 40) + tail))
+    assert r.stage == stage and r.touch_high == min(tail) + 1
+
+
+def test_no_touch_no_touch_high():
+    r = check("X", bars_from(ABOVE))
+    assert r.stage == "above" and r.touch_high is None
+
+
+# ---------------------------------------------------------------- the 5-star confirmations
+@pytest.mark.parametrize("pullback_volume,quiet", [(5e5, True), (8e5, True), (8.1e5, False), (2e6, False)])
+def test_a_quiet_pullback_trades_lighter_than_the_rally(pullback_volume, quiet):
+    bars = bars_from(BOUNCE, pullback_volume=pullback_volume)
+    assert quiet_pullback(bars, fib.find_rally(bars, GAIN_PCT, FALL_PCT), 0.8) is quiet
+    assert check("X", bars).quiet_pullback is quiet
+
+
+def test_unknown_volume_is_no_quiet_pullback():
+    bars = bars_from(BOUNCE, volume=None)
+    assert quiet_pullback(bars, fib.find_rally(bars, GAIN_PCT, FALL_PCT), 0.8) is None
+    since_peak_unknown = bars_from(BOUNCE)[:len(RALLY)].then(bars_from(BOUNCE, volume=None)[len(RALLY):])
+    assert check("X", since_peak_unknown).quiet_pullback is None
+
+
+def test_the_long_term_trend_is_the_average_against_rating_trend_days_ago():
+    climb = [100.0] * 150 + BOUNCE                                   # the 200-day average rising
+    assert check("X", bars_from(climb)).trend_rising
+    assert not check("X", bars_from(climb), Settings(rating_trend_days=len(climb))).trend_rising   # can't tell
+    assert not check("X", bars_from(BOUNCE)).trend_rising             # too short for a 200-day average
+
+
+def test_a_strong_yes_on_real_bars_is_a_5():
+    r = check("X", bars_from([100.0] * 150 + BOUNCE, pullback_volume=5e5),
+              Settings(rating_min_support=1))
+    assert r.is_yes and r.quiet_pullback and r.trend_rising and r.rating == 5
 
 
 def test_zone_width_is_a_setting():
@@ -338,12 +390,12 @@ def test_the_moving_average_at_the_level_is_support():
 def test_rsi_washout_is_support():
     bars = bars_from(BOUNCE)
     rally = find_rally(bars)
-    assert confluence(bars, rally, 130, 5, Settings()) == ["rsi_washout"]
-    assert confluence(bars, rally, 130, 5, NO_RSI) == []
+    assert confluence(bars, None, rally, 130, 5, Settings()) == ["rsi_washout"]
+    assert confluence(bars, None, rally, 130, 5, NO_RSI) == []
 
 
 def test_pivots_are_the_extremes_of_their_neighbours():
-    bars = bars_from([1, 3, 2, 5, 4, 4, 6, 0, 2], spread=0)
+    bars = bars_from([1, 3, 2, 5, 4, 4, 6, 0.5, 2], spread=0)
     assert pivots(bars, 0, len(bars), 1, "high") == [1, 3, 6]
     assert pivots(bars, 0, len(bars), 1, "low") == [2, 4, 5, 7]
     assert pivots(bars, 2, 5, 1, "high") == [3]                       # only inside [start, end)
@@ -360,11 +412,6 @@ def test_settings_that_cant_work_are_refused(bad):
 def test_missing_data():
     assert check("NONE", []).reasons == ["not_enough_data"]
     assert check("SHORT", bars_from([100 + i for i in range(30)])).reasons == ["not_enough_data"]
-    good = bars_from(line(100, 150, 45))
-    broken = [Bar(START + timedelta(days=200 + i), float("nan"), 0, -1, None) for i in range(40)]
-    assert len(clean_bars(good + broken)) == 45
-    assert clean_bars([None, Bar(None, 1, 1, 1, 1), Bar(START, 10, 9, 11, 10)]) == []
-    assert check("GAPS", good + broken).reasons == ["not_enough_data"]
     # The ATR needs atr_days + 1 bars even if min_days asks for fewer.
     assert check("TINY", bars_from(RALLY[:10]), Settings(min_days=5, atr_days=14)).reasons == ["not_enough_data"]
 
@@ -376,34 +423,11 @@ def test_watchlist_checks_every_stock_in_order():
 
 
 # ---------------------------------------------------------------- the page's list
-def fake(symbol, rating, atr=0.5, eligible=True):
-    """A checked stock with just what ranking looks at."""
-    return FibResult(symbol, eligible=eligible, rating=rating if eligible else None,
-                     distance_atr=atr if eligible else None)
-
-
-def test_rank_is_best_rating_first_then_closest_to_the_level():
-    results = [fake("FAR4", 4, atr=2.0), fake("ONE", 1), fake("NEAR4", 4, atr=-0.3), fake("FIVE", 5, atr=3),
-               fake("OUT", None, eligible=False), fake("A3", 3, atr=1), fake("B3", 3, atr=-1)]
-    assert [r.symbol for r in rank(results)] == ["FIVE", "NEAR4", "FAR4", "A3", "B3", "ONE"]
-
-
-def test_every_3_star_and_up_is_shown_then_fill_to_the_max():
-    ranked = rank([fake(f"G{i}", 4) for i in range(3)] + [fake(f"W{i}", 2) for i in range(10)])
-    assert len(shown(ranked, Report(always_show_rating=3, max_shown=5))) == 5       # 3 good + 2 watch
-    assert len(shown(ranked, Report(always_show_rating=3, max_shown=30))) == 13     # all of them
-
-
-def test_more_3_star_setups_than_the_max_are_all_shown():
-    ranked = rank([fake(f"G{i}", 3) for i in range(40)] + [fake("W", 2)])
-    top = shown(ranked, Report(always_show_rating=3, max_shown=30))
-    assert len(top) == 40 and all(r.rating >= 3 for r in top)          # every 3+, nothing lower
-
-
-def test_the_always_shown_rating_is_a_setting():
-    ranked = rank([fake("S", 5), fake("G", 4), fake("B", 3), fake("W", 2)])
-    assert [r.symbol for r in shown(ranked, Report(always_show_rating=5, max_shown=2))] == ["S", "G"]
-    assert [r.symbol for r in shown(ranked, Report(always_show_rating=5, max_shown=0))] == ["S"]
+def test_ties_go_to_the_stock_closest_to_the_level():
+    """Fibonacci's tiebreak in the shared list (rated.py): the same rating, closest in ATRs first."""
+    results = [FibResult(s, eligible=True, rating=4, distance_atr=atr)
+               for s, atr in [("FAR", 2.0), ("NEAR", -0.3), ("MID", 1.0)]]
+    assert [r["symbol"] for r in report(results, Report())["top"]] == ["NEAR", "MID", "FAR"]
 
 
 def test_one_stock_that_doesnt_fit_is_counted_like_any_other():
@@ -434,8 +458,8 @@ def test_every_reason_has_text():
 # ---------------------------------------------------------------- step 10: the 1-5 rating
 def result(**kw):
     """A stock that fits the pattern; a strong YES unless told otherwise."""
-    base = dict(symbol="X", eligible=True, signal="YES", stage="bouncing",
-                confluence=["sma", "prior_high"], rally_dip=0.1, distance_atr=0.5)
+    base = dict(symbol="X", eligible=True, stage="bouncing", confluence=["sma", "prior_high"],
+                rally_dip=0.1, distance_atr=0.5, quiet_pullback=True, trend_rising=True)
     return FibResult(**{**base, **kw})
 
 
@@ -448,6 +472,9 @@ def test_a_yes_with_everything_going_for_it_is_5():
     dict(confluence=["sma"]),                     # only one kind of support
     dict(rally_dip=0.3),                          # a rally with a deep dip in it
     dict(distance_atr=2.0),                       # already run well away from the level
+    dict(quiet_pullback=False),                   # heavy selling into the level
+    dict(quiet_pullback=None),                    # volume unknown: never promote on missing data
+    dict(trend_rising=False),                     # the long-term average isn't rising
 ])
 def test_a_yes_missing_one_strong_mark_is_4(missing):
     assert rate(result(**missing), Settings()) == 4
@@ -455,7 +482,7 @@ def test_a_yes_missing_one_strong_mark_is_4(missing):
 
 @pytest.mark.parametrize("stage,confluence,expected", [
     ("bouncing", [], 3),                          # bounced, not enough support for a YES
-    ("bouncing", ["sma"], 3),                     # (e.g. min_confluence 2)
+    ("bouncing", ["sma"], 3),                     # (min_confluence 2 here)
     ("testing", ["rsi_washout"], 3),              # at the level, with support
     ("testing", [], 2),                           # at the level, nothing behind it
     ("approaching", ["sma"], 2),                  # not there yet, support or not
@@ -464,7 +491,7 @@ def test_a_yes_missing_one_strong_mark_is_4(missing):
     ("breached", ["sma", "prior_high"], 1),       # fell through
 ])
 def test_no_signals_by_stage(stage, confluence, expected):
-    assert rate(result(signal="NO", stage=stage, confluence=confluence), Settings()) == expected
+    assert rate(result(stage=stage, confluence=confluence), Settings(min_confluence=2)) == expected
 
 
 def test_the_strong_marks_are_settings():

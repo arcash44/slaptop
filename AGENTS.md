@@ -73,6 +73,11 @@ These come from the project owner and apply to every change: features, fixes and
 3. **Organization and separation.** Each feature is as self-contained as possible: its own
    config, services, routes, templates, CSS and JS, and it talks to other features only
    through their services. One file does one job, and its name says what that job is.
+   **Words live on the server.** Every word a visitor reads is in a template, a feature's
+   `config.py` (page text, `*_TEXTS`) or an algorithm's `TEXTS`. Scripts never write their own: they
+   get them from JSON the template renders on their root element (`data-texts='{{ cfg.X_TEXTS |
+   tojson }}'`, in single quotes; fetch.js's from `<body data-request-messages>`) or from the API's
+   `texts`, and fill in `{name}`s with `format.fill` and `format.plural` (`core/static/js/format.js`).
 4. **Readability comes first.** Short functions with plain names, one way of doing each
    thing, docstrings that say why. When a clever version and a plain version both work,
    use the plain one.
@@ -159,7 +164,7 @@ secrets come from Secrets Manager, never baked into the image.
 | `SEC_USER_AGENT` | **required** for P/E | `"slaptop <contact email>"`; the SEC refuses requests without it. Locally in `slaptop/.env` |
 | `DATABASE_URL` | RDS Postgres URL (**secret**) | `postgres://...` works; driver installed from `cloud/requirements.txt` |
 | `CACHE_URL` | `redis://<elasticache>:6379/0` once there are 2+ copies (and on the precompute task) | shared cache so copies don't repeat Alpaca/SEC calls, and the shared call budgets (Alpaca, SEC, per-visitor scans; `web/backend/core/budget.py`). Redis 5+ |
-| `STORAGE_URL` | `s3://<bucket>/cache` | fund holdings, SEC earnings, scan results and earlier days' prices (`algorithms/prices/`, one file per company, rewritten daily); IAM role needs read/write on that prefix |
+| `STORAGE_URL` | `s3://<bucket>/cache` | fund holdings, SEC earnings (frames, per-company filings `sec/companies/<cik>/<concept>.json`, and one EPS index: `sec/eps-index.json`, rebuilt daily), scan results, the RS reference (`algorithms/strength/<fund>.json`) and earlier days' prices (`algorithms/prices/<series>/`, one file per company and series, rewritten daily); IAM role needs read/write on that prefix |
 | `STATIC_URL` | `https://<cloudfront>/static` (optional) | after `cloud/scripts/collect_static.py` + `aws s3 sync` |
 | `DATA_STREAM_CACHE_DIR` | Dockerfile: `/tmp/slaptop-cache` | daily symbol list; per container, rebuilt on start |
 | `ENVIRONMENT` | `production` (Dockerfile) | shown by `/healthz` |
@@ -180,7 +185,11 @@ secrets come from Secrets Manager, never baked into the image.
   (9 requests/s; it counts per user, not per machine) and new scans per visitor
   (`NEW_RUNS_PER_MINUTE`). Without Redis, or while Redis is down, each process counts on its
   own (split `ALPACA_RATE_BUDGET` by hand then); Alpaca's own rate headers and 429 retries are
-  the last guard. To launch for many visitors, do all of these:
+  the last guard. The funds page's "today's move" card costs at most 2 Alpaca calls (one snapshot
+  batch, 1 on a paid plan) per fund every `MOVERS_CACHE_SECONDS` (60), however many visitors look,
+  and asks only for companies no other fund asked about in that time: each stock's snapshot is
+  shared by every fund it's in (`MarketData.snapshots`).
+  To launch for many visitors, do all of these:
   - [ ] Set `CACHE_URL=redis://<elasticache>:6379/0` on **both** the web service and the
         precompute task (ElastiCache Redis 5 or newer: the shared counting uses a Lua script
         with `TIME`). Without it, budgets are per process and `ALPACA_RATE_BUDGET` must be
@@ -196,19 +205,26 @@ secrets come from Secrets Manager, never baked into the image.
 - Several copies: with `CACHE_URL=redis://` a background scan runs once for the whole site (a
   copy that starts one leaves a marker; a poll reaching another copy answers 202 without
   starting it again), and earlier days' prices are shared through S3, so a new copy doesn't
-  download 5 years of prices again. Without Redis each copy runs its own.
+  download 5 years of prices again. So is the Trend Template's RS reference (every
+  `RS_REFERENCE_FUND` company's 12-month strength, `algorithms/strength/<fund>.json`, rebuilt
+  hourly), so each copy doesn't score the S&P 500 again. Every file kept in storage
+  (`core/storage.cached_download`: the RS reference, the SEC's EPS index, fund holdings, scan
+  results) is downloaded or built by one copy at a time: the others wait for its file instead of
+  building their own after a deploy. Without Redis each copy runs its own.
 - Threads and health: sync routes share a pool of `REQUEST_THREADS` (80, `web/backend/main.py`);
   a scan request holds one for at most `RUN_WAIT_SECONDS` (2s). `/healthz` and `/readyz` are
   async, so a full pool never fails a health check (App Runner would restart a busy copy).
-- Memory: a copy keeps up to 2,000 companies' prices (~100 MB), and a big scan briefly builds
-  about 2 million price objects (several hundred MB; `web/backend/features/algorithms/algorithms/README.md`, next step 1).
-  Run 4 GB instances and add a CloudWatch memory alarm (e.g. at 80%) until that step is done.
+- Memory: a copy keeps up to 2,000 companies' prices and volume as arrays (~125 MB); a scan reads
+  slices of them (`PriceSeries`), so even an SPTM scan adds only a few MB. Run 2 GB instances and
+  add a CloudWatch memory alarm (e.g. at 80%).
 - Database: tables are created at startup (`init_db`). The first real table is
   `algorithm_ratings` (`web/backend/features/algorithms/models.py`): every scan, including the
   precompute task, writes each stock's 1-5 rating, so the precompute task needs the same
   `DATABASE_URL` as the web service, and on AWS that must be RDS (each container's SQLite file is
-  lost on restart). It grows by about 6,400 rows per market day; ratings older than
-  `RATINGS_KEEP_DAYS` (400) are deleted as new ones are saved. Add Alembic migrations before
+  lost on restart). It grows by up to about 11,200 rows per market day (Fibonacci's 4 ratios, P/E,
+  RSI(2) and Trend Template, ~1,600 companies each); ratings older than
+  `RATINGS_KEEP_DAYS` (400) are deleted once per precompute run, so the precompute schedule is
+  what keeps the table bounded. Add Alembic migrations before
   the first change to a table that already holds real data, and run them as a deploy step, not
   at startup (see `web/backend/core/db.py`).
 - Accounts (`features/accounts/`, later): CSRF protection on every POST form, session cookies
@@ -226,6 +242,11 @@ secrets come from Secrets Manager, never baked into the image.
 - Run all tests: `alpaca/.venv/bin/python -m pytest --cov`. The default run makes no
   network calls. Live checks against Alpaca and issuers: `pytest -m live`.
 - Every module has tests, and coverage must stay at 100% (`fail_under` in `.coveragerc`).
+  That covers the Python only: there's no JS test runner yet, so the tests check what the
+  server renders for a script (its `data-*` attributes and words) but not what the script
+  does. After changing a script, try it in the browser: on `/funds?fund=DIA`, switch funds,
+  click a sector, then Back; on an algorithm page, watch the table fill after a long run.
+  (Next step: a browser smoke test under its own marker, so the default run stays offline.)
 - New feature: `python web/scripts/new_feature.py <name>` (creates both halves and its tests).
 - Alpaca free plan limits: 200 REST calls per minute and one WebSocket.
   Batch requests and cache results.
@@ -235,3 +256,26 @@ secrets come from Secrets Manager, never baked into the image.
   local settings (e.g. `SEC_USER_AGENT`) in `slaptop/.env` (git-ignored).
 - New setting or outside service? Add it to `.env.example` AND the "Moving to AWS" checklist above.
 - Don't commit or push unless asked.
+- Code reviews: follow [docs/code-review.md](docs/code-review.md) (the owner's points of
+  emphasis and the review file format). A review changes no code; it writes
+  `docs/reviews/<branch>.md`.
+- Addressing a code review (implementing the fixes in `docs/reviews/<branch>.md`):
+  1. Follow every instruction in the review file, including its "Order of work".
+  2. Address every finding, nits included. Skip nothing: each one ends fixed, or (only where
+     the review itself says no change unless the owner asks) explicitly answered.
+  3. Take your time. Every fix is written the best way, by the rules above, not the quickest.
+  4. When every finding is addressed, do one final scan of the whole branch
+     (`git diff main...HEAD`) against docs/code-review.md's points of emphasis.
+  5. Run every check a merge needs: the full suite with coverage at 100%, plus anything else
+     the change touches (lock file, `.env.example`, the AWS checklist).
+  6. Leave the branch fully ready to merge to main and deploy: every change on it makes sense
+     and agrees with the code around it.
+  7. Commit all the review's changes in one final commit on the branch.
+  8. Once the review is fully addressed and the branch is ready to merge, delete the review
+     file (`docs/reviews/<branch>.md`), in that same final commit.
+- Clean up when the task is done. Delete every temporary file you made: scratch scripts,
+  timing runs, baselines and before/after output (keep those in the session scratchpad, never
+  in the repo). Also delete a working document once its work is finished: an implementation
+  plan once it's built, or a review file once all its findings are fixed. The finished state
+  lives in the code, its docstrings and these docs, not in leftover notes. The permanent docs
+  stay: AGENTS.md, CLAUDE.md, the READMEs and docs/code-review.md.

@@ -5,7 +5,7 @@ route calls one method here and renders what it returns.
 """
 from __future__ import annotations
 
-from typing import Dict, List, Mapping, Optional, Tuple
+from typing import Callable, Dict, List, Mapping, Optional, Tuple, Union
 
 from fastapi import Request
 
@@ -19,6 +19,8 @@ from .algorithms import Algorithm
 from .catalog_service import CatalogService, catalog
 from .run import Run
 from .target_service import Target, TargetService, targets
+
+PageUrl = Callable[[Optional[Mapping[str, str]], Mapping[str, float]], str]   # url(on, params)
 
 
 class ViewService:
@@ -66,47 +68,66 @@ class ViewService:
 
     # ---------------------------------------------------------------- what was asked for
     def target_in(self, fund: str, stock: str) -> Optional[Target]:
-        """The ticker in ?fund= / ?stock=, as the kind it really is; None if unknown."""
-        symbol = fund or stock
+        """The ticker asked for (TargetService.asked), as the kind it really is; None if unknown."""
+        symbol, _ = self.targets.asked(fund, stock)
         return self.targets.find(symbol) if looks_like_ticker(symbol) else None
 
-    @staticmethod
-    def typed(fund: str, stock: str) -> Optional[Dict[str, str]]:
+    def typed(self, fund: str, stock: str) -> Optional[Dict[str, str]]:
         """What was typed, as URL query values, if it could be a ticker (a redirect keeps it)."""
-        symbol = fund or stock
-        if not looks_like_ticker(symbol):
-            return None
-        return {"fund" if fund else "stock": symbol.strip().upper()}
+        symbol, kind = self.targets.asked(fund, stock)
+        return {kind: symbol.strip().upper()} if looks_like_ticker(symbol) else None
+
+    def _asked(self, request: Request, algo: Algorithm, fund: str, stock: str, url: PageUrl,
+               unknown: Callable[[str, str, Dict[str, float]], Page],
+               ) -> Union[Page, Tuple[Optional[Target], Dict[str, float]]]:
+        """
+        What an algorithms page's query asks for, read one way for every page: (the target, None
+        if nothing was asked for; the params). Or the Page to answer instead: params that aren't
+        choices are dropped (303), an unknown ticker gets the page's own `unknown(symbol, kind,
+        params)`, and any other spelling is made canonical (301). `url(on, params)` is the
+        page's URL for a target's query and params.
+        """
+        target = self.target_in(fund, stock)
+        try:
+            params = self.catalog.read_params(algo, request.query_params)
+        except InvalidParam:                               # not one of the buttons: drop the params
+            return Page.go(navigation.to_result(url(target.query if target else self.typed(fund, stock), {})))
+        symbol, kind = self.targets.asked(fund, stock)
+        if symbol and target is None:
+            return unknown(symbol, kind, params)
+        redirect = navigation.canonical_redirect(request, url(target.query if target else None, params))
+        return Page.go(redirect) if redirect else (target, params)
 
     # ---------------------------------------------------------------- the pages
     def home_page(self, request: Request, fund: str, stock: str) -> Page:
         """/algorithms[?fund=|?stock=]: the default algorithm, on what was asked for."""
         target = self.target_in(fund, stock)
         algo = self.catalog.get(self.cfg.DEFAULT_ALGORITHM)
-        return Page.go(navigation.to_default(self.page_url(request, algo, target.query if target else self.typed(fund, stock))))
+        query = target.query if target else self.typed(fund, stock)
+        return Page.go(navigation.to_default(self.page_url(request, algo, query)))
 
     def algorithm_page(self, request: Request, algo_key: str, fund: str, stock: str) -> Page:
         """
         /algorithms/<algo>[?fund=|?stock=][&<param>=]: the results page. Nothing chosen: the
         landing page, running DEFAULT_FUND. An unknown ticker: a message (404), never quietly
-        another fund. Params that aren't choices are dropped; spellings made canonical.
+        another fund. Params that aren't choices are dropped; spellings made canonical (_asked).
         """
         algo = self.catalog.get(algo_key)
-        target = self.target_in(fund, stock)
-        try:
-            params = self.catalog.read_params(algo, request.query_params)
-        except InvalidParam:                               # not one of the buttons: drop the params
-            return Page.go(navigation.to_result(
-                self.page_url(request, algo, target.query if target else self.typed(fund, stock))))
-        if not (fund or stock):                            # the page just opened
-            default = self.targets.default()
-            return self._results(request, algo, default, params, landing=True,
-                                 message="" if default else self.cfg.NO_DEFAULT_MESSAGE)
-        if target is None:
-            message = unknown_symbol_message(fund or stock, "stock" if stock else "fund")
-            return self._results(request, algo, None, params, query=fund or stock, message=message, status=404)
-        redirect = navigation.canonical_redirect(request, self.page_url(request, algo, target.query, params))
-        return Page.go(redirect) if redirect else self._results(request, algo, target, params)
+
+        def unknown(symbol: str, kind: str, params: Dict[str, float]) -> Page:
+            return self._results(request, algo, None, params, query=symbol,
+                                 message=unknown_symbol_message(symbol, kind), status=404)
+
+        asked = self._asked(request, algo, fund, stock,
+                            lambda on, params: self.page_url(request, algo, on, params), unknown)
+        if isinstance(asked, Page):
+            return asked
+        target, params = asked
+        if target:
+            return self._results(request, algo, target, params)
+        default = self.targets.default()                   # the page just opened
+        return self._results(request, algo, default, params, landing=True,
+                             message="" if default else self.cfg.NO_DEFAULT_MESSAGE)
 
     def search_page(self, request: Request, algo_key: str, q: str) -> Page:
         """/algorithms/<algo>/search?q=: the algorithm on the fund or stock that best matches
@@ -122,10 +143,20 @@ class ViewService:
 
     def guides_page(self, request: Request, algo_key: str, column: Optional[str], fund: str, stock: str) -> Page:
         """/algorithms/<algo>/info[/<column>]: the list of column guides (column None), or one
-        column's guide. Raises NotFound (no such guide)."""
+        column's guide, read like the results page (_asked). A guide needs no target, so an
+        unknown ticker is left out (301). Raises NotFound (no such guide)."""
         algo = self.catalog.get(algo_key)
-        target = self.target_in(fund, stock)
-        params = self.catalog.read_params(algo, request.query_params)
+
+        def url(on: Optional[Mapping[str, str]], params: Mapping[str, float]) -> str:
+            return self.guide_url(request, algo, column, on, params)
+
+        def unknown(symbol: str, kind: str, params: Dict[str, float]) -> Page:
+            return Page.go(navigation.to_canonical(url(None, params)))
+
+        asked = self._asked(request, algo, fund, stock, url, unknown=unknown)
+        if isinstance(asked, Page):
+            return asked
+        target, params = asked
         if column is None:
             return Page("algorithms/guides/index.html", self.guide_list(request, algo, target, params))
         return Page(f"algorithms/guides/{algo.key}/{column}.html",
@@ -166,12 +197,12 @@ class ViewService:
             "link": link,
             "algo_url": lambda other: self.page_url(request, other, on),
             "guide_url": lambda column=None: self.guide_url(request, algo, column, on, params),
-            "guide_columns": {column for column, _, _ in self.cfg.COLUMN_GUIDES.get(algo.key, ())},
+            "guide_columns": {column for column, _, _ in self.cfg.COLUMN_GUIDES[algo.key]},
         }
 
     def guide_list(self, request: Request, algo: Algorithm, target: Optional[Target],
                    params: Mapping[str, float]) -> dict:
-        """algorithms/guides/index.html's context. Raises NotFound (no guides)."""
+        """algorithms/guides/index.html's context (canonical: guides_page redirects any other spelling)."""
         on = target.query if target else None
         return {
             "algo": algo,
@@ -196,11 +227,8 @@ class ViewService:
                 "next": guides[at + 1] if at + 1 < len(guides) else None}
 
     def _guides(self, algo: Algorithm) -> List[dict]:
-        """The algorithm's column guides, in table order. Raises NotFound if it has none."""
-        guides = self.cfg.COLUMN_GUIDES.get(algo.key)
-        if not guides:
-            raise NotFound("This algorithm has no column guides.")
-        return [{"column": c, "title": t, "summary": s} for c, t, s in guides]
+        """The algorithm's column guides, in table order (every algorithm has them: catalog.check)."""
+        return [{"column": c, "title": t, "summary": s} for c, t, s in self.cfg.COLUMN_GUIDES[algo.key]]
 
     # ---------------------------------------------------------------- pieces of the results page
     def run_on_tabs(self, target: Optional[Target], landing: bool) -> List[dict]:

@@ -1,0 +1,29 @@
+{% extends "algorithms/guides/_layout.html" %}
+{# The Base column: tight and quiet_volume, from atr_ratio and volume_ratio (backend
+   algorithms/trend_template.py), drawn by static/trend_template.js; words: texts.base. #}
+
+{% block guide %}
+<section class="card">
+  <h2 class="guide__heading">What the cell shows</h2>
+  <div class="guide__card">
+    <div class="guide__sample guide__cell"><span>{{ texts.base.tight }} · {{ texts.base.dry }}</span></div>
+    <div class="guide__body">
+      <p class="guide__text"><strong>{{ texts.base.tight | capitalize }} or {{ texts.base.loose }}:</strong> the stock's average
+        daily range over the last 10 days against the last 50 ({{ texts.base.atr_ratio }}). At most
+        {{ "%g" | format(cfg.TT_TIGHT_ATR_RATIO) }} = {{ texts.base.tight }}: the swings are getting smaller.</p>
+      <p class="guide__text"><strong>Volume:</strong> average shares traded over the last 10 completed days against the
+        last 50 ({{ texts.base.volume_ratio }}). At most {{ "%g" | format(cfg.TT_DRY_VOLUME_RATIO) }} = “{{ texts.base.dry }}”:
+        sellers are running out; above it, “{{ texts.base.busy }}”. Hover the cell for both numbers.</p>
+    </div>
+  </div>
+</section>
+
+<section class="card">
+  <h2 class="guide__heading">Why it matters</h2>
+  <p class="guide__text">Before a leader breaks out, it usually rests in a base where the price swings shrink and
+    trading quietens: Minervini's volatility contraction. Both are needed for 5 stars, and if the volume
+    isn't known (“{{ texts.base.unknown }}”) there's no 5.</p>
+  <p class="guide__plain">The two limits are community conventions for measuring his pattern, not numbers from
+    Minervini himself, so they're settings.</p>
+</section>
+{% endblock %}

@@ -1,25 +1,30 @@
 {# P/E ratio (backend: algorithms/pe_ratio.py, settings: PE_* and EARNINGS_* in config.py).
    explain(): the method in a few sentences, with the settings it runs with.
-   ranked_title(): heading of the ranked list (layouts/ranking.html).
-   columns(): one header per number shown (_column.html): a key in the result's metrics and
-   its format. static/ranking.js fills the cells from these. #}
+   columns(): its result columns (page.html, _column.html): numbers, and the pe_range
+   cell drawn by static/pe_ratio.js. #}
 {% macro explain() -%}
   Price to earnings: today's price divided by the last twelve months' earnings per share
-  (diluted), taken from each company's own 10-K and 10-Q filings at the SEC. Lowest first: a
-  lower P/E means paying less for each dollar the company earned. Companies losing money,
-  without usable SEC figures, or whose latest filing is more than {{ cfg.EARNINGS_MAX_AGE_DAYS }}
-  days old are listed separately, with the reason.
-{%- endmacro %}
-
-{% macro ranked_title() -%}
-  Lowest P/E first
+  (diluted), from each company's own 10-K and 10-Q filings at the SEC. A P/E means little across
+  sectors (15 is dear for a bank and cheap for a software company), so each stock is compared with
+  <strong>its own</strong> weekly P/Es of the last {{ cfg.HISTORY_YEARS }} years, each using only the
+  earnings that were public that week.
+  <strong>YES</strong> = today's P/E is in the cheapest {{ "%g" | format(cfg.PE_CHEAP_PCT) }}% of that range and
+  earnings aren't shrinking on a year ago. Each stock is rated 1&ndash;5 on its own: 4 is a YES, 5 a YES
+  with earnings up {{ "%g" | format(cfg.PE_STRONG_GROWTH_PCT) }}%+ and a P/E-to-growth of at most
+  {{ "%g" | format(cfg.PE_STRONG_MAX_PEG) }}; earnings down more than {{ "%g" | format(-cfg.PE_TRAP_DECLINE_PCT) }}%
+  or a P/E over {{ "%g" | format(cfg.PE_MAX_MEANINGFUL) }} is a 1. Companies with under
+  {{ (cfg.PE_MIN_HISTORY_WEEKS / 52) | round | int }} years of history are rated on P/E alone, never above
+  {{ cfg.PE_YOUNG_MAX_RATING }}. Companies losing money, without usable SEC figures, whose latest filing is
+  more than {{ cfg.EARNINGS_MAX_AGE_DAYS }} days old, or whose figures look wrong are left out
+  (<a href="{{ guide_url() }}">what each column means</a>).
 {%- endmacro %}
 
 {% from "algorithms/_column.html" import column with context %}
 {% macro columns() -%}
   {{ column("pe", "P/E", metric="pe", format="num") }}
-  {{ column("price", "Price", metric="price", format="money") }}
-  {{ column("eps", "EPS (12 mo)", metric="eps", format="money") }}
-  {{ column("earnings_yield_pct", "Earnings yield", metric="earnings_yield_pct", format="pct", wide=True) }}
+  {{ column("pe_range", "vs own 5y", cell="pe_range") }}
+  {{ column("growth", "EPS growth", metric="growth_pct", format="pct") }}
+  {{ column("peg", "PEG", metric="peg", format="num", wide=True) }}
+  {{ column("price", "Price", metric="price", format="money", wide=True) }}
   {{ column("period_end", "Earnings through", metric="period_end", format="text", wide=True) }}
 {%- endmacro %}

@@ -27,7 +27,7 @@ class Ssga:
 
     def fetch(self, fund_symbol: str, max_age: float) -> HoldingsSnapshot:
         """The fund's holdings: kept in storage for max_age seconds (holdings.py)."""
-        got = cached_download(f"funds/{fund_symbol.upper()}.json", max_age,
+        got = cached_download(f"funds/v2/{fund_symbol.upper()}.json", max_age,
                               lambda: self.download(fund_symbol).to_dict())
         return HoldingsSnapshot.from_dict(got.value, stale=got.stale)
 
@@ -74,7 +74,6 @@ class Ssga:
                 symbol="" if ticker in ("", "-", "nan") else ticker,
                 name=str(r.get("Name", "")).strip().title(),
                 weight=float(r["Weight"]),
-                shares=float(r["Shares Held"]) if pd.notna(r.get("Shares Held")) else None,
                 sector=None if str(r.get("Sector", "-")).strip() in ("-", "nan") else str(r["Sector"]).strip(),
             ))
         return HoldingsSnapshot(fund_symbol=fund_symbol.upper(), as_of=as_of, source=self.name,

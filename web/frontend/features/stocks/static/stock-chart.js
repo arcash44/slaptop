@@ -1,12 +1,14 @@
 // Stock price chart. Fetches the chart API (data-chart-api, from the server) and draws it with
 // Lightweight Charts. All colors come from theme.css variables, so the chart
-// follows the theme (and re-colors on the "themechange" event).
+// follows the theme (and re-colors on the "themechange" event). Its words: data-texts
+// (stocks config.py CHART_TEXTS).
 (function () {
   const root = document.querySelector("[data-stock-chart]");
   if (!root || !window.LightweightCharts) return;
   const { el, format } = window.slaptop;
 
   const symbol = root.dataset.symbol;
+  const TEXTS = JSON.parse(root.dataset.texts);
   const CHART_API = root.dataset.chartApi.replace("{symbol}", encodeURIComponent(symbol));
   const canvas = root.querySelector("[data-chart-canvas]");
   const stateEl = root.querySelector("[data-chart-state]");
@@ -126,11 +128,11 @@
   }
 
   async function load(range) {
-    showState("Loading chart…");
+    showState(TEXTS.loading);
     try {
       const { data } = await window.slaptop.fetchJSON(`${CHART_API}?range=${encodeURIComponent(range)}`);
       if (range !== current) return;                     // a newer click won
-      if (!data.points.length) { series.setData([]); showState("No price data for this period."); return; }
+      if (!data.points.length) { series.setData([]); showState(TEXTS.empty); return; }
       intraday = data.range.intraday;
       chart.applyOptions({ timeScale: { timeVisible: intraday } });
       series.setData(data.points);
@@ -140,7 +142,7 @@
       showState("");
     } catch (e) {
       console.error(e);
-      showState("Couldn't load the chart. " + (e.message || ""));
+      showState(`${TEXTS.failed} ${e.message || ""}`);
     }
   }
 

@@ -2,11 +2,13 @@
 //   const range = slaptop.urlState("range", { value: "1m", fallback: "5d", onChange: show });
 //   range.set("1y", "push")       -> ?range=1y, a new history entry ("replace": no new entry)
 // `value` is what the page opened with; `fallback` is the page's default, left out of the URL.
-// Back / Forward call onChange(value) with the value in that entry's URL. Each entry carries
+// Back / Forward call onChange(value) with the value in that entry's URL. A page with several
+// settings leaves onChange out and listens for "popstate" once itself, so one handler restores
+// them all in the right order (funds.js). Each entry carries
 // its value in its URL (the first one too: it's written on load), so a reload or a shared link
 // opens the same thing.
 (function () {
-  function urlState(param, { value, fallback = null, onChange }) {
+  function urlState(param, { value, fallback = null, onChange = () => {} }) {
     let current = value;
 
     function write(method) {

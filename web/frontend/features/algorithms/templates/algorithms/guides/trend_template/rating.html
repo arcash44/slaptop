@@ -1,0 +1,40 @@
+{% extends "algorithms/guides/_layout.html" %}
+{# The Rating column: Trend Template's 1-5 stars (rules: backend algorithms/trend_template.py,
+   top of the file). Names and one-line meanings: texts.ratings (trend_template.RATINGS);
+   numbers: cfg.TT_*. The cards and the ranking section are shared (_rating.html). #}
+{% import "algorithms/guides/_rating.html" as rating with context %}
+
+{% set near_miss %}{% for key in cfg.TT_NEAR_MISS_RULES %}{{ texts.rules[key] }}{{ "; " if not loop.last }}{% endfor %}{% endset %}
+{% set details = {
+  5: {"points": [
+        "All eight rules, with an RS rating of " ~ cfg.TT_LEADER_RS ~ " or more.",
+        "Within " ~ cfg.TT_LEADER_MAX_BELOW_HIGH_PCT | round | int ~ "% of its 52-week high, and at most " ~ cfg.TT_MAX_EXTENDED_PCT | round | int ~ "% above its 50-day average (not extended).",
+        "Its 200-day average is higher than " ~ cfg.TT_LEADER_RISING_DAYS ~ " trading days ago (about 5 months), not just one.",
+        "A tight, quiet base: the last 10 days' average range is at most " ~ "%g" | format(cfg.TT_TIGHT_ATR_RATIO) ~ " of the last 50 days', and volume at most " ~ "%g" | format(cfg.TT_DRY_VOLUME_RATIO) ~ " of it."],
+      "plain": "A leader setting up: the kind of stock Minervini buys as it breaks out of a base. Unknown volume never gives a 5."},
+  4: {"points": ["All eight rules: a YES."],
+      "plain": "A strong, established Stage 2 uptrend. It misses a 5 on RS, distance from the high, being extended, or a loose or busy base."},
+  3: {"points": ["Seven of eight, and the one it fails is one of: " ~ near_miss ~ "."],
+      "plain": "The structure of the trend is intact: often a stock building a base, or early in Stage 2."},
+  2: {"points": ["Above its 150- and 200-day averages, with at least five of the eight rules."],
+      "plain": "An uptrend still forming."},
+  1: {"points": ["Above its 200-day average, but the averages are out of order or most rules fail."],
+      "plain": "Not a Trend Template stock yet."},
+} %}
+
+{% block guide %}
+<p class="guide__intro">
+  Minervini's eight rules pick out stocks in a strong, established uptrend (Stage 2). The stars add
+  what he uses to tell a leader from a stock that is merely going up: relative strength, how close it
+  is to its high, and a tight base on drying volume. Stocks below their 200-day average aren't rated:
+  they aren't in Stage 2 at all.
+</p>
+<p class="guide__intro">
+  Each stock is judged on its own chart, never against the other stocks in a scan; even the
+  <a href="{{ guide_url('rs') }}">RS rating</a> is measured against one fixed set of stocks. Any number of
+  stocks can get any rating, and a 4 means the same thing on every fund and every day.
+</p>
+
+{{ rating.cards(details) }}
+{{ rating.ranking("the stock with the strongest RS") }}
+{% endblock %}

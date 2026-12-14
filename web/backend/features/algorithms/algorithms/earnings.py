@@ -16,6 +16,11 @@ ttm_eps() tries three standard ways, all ending at the company's latest reported
 
 None when the filings don't allow any of them (gaps, or no data at all).
 
+ttm_history() is every TTM the filings allow, one per reported period, each with the day it
+became public: the period's end plus the SEC's filing deadline (a 10-Q's for a quarter, a 10-K's
+for a fiscal year), or its filing date if that came sooner. So a TTM never counts early, and a
+later filing that repeats the period (next year's 10-Q restating it) doesn't make it count late.
+
 Stock splits. EPS is per share, and a split changes the share count: NVDA's 10-for-1 split in
 June 2024 cut its EPS to a tenth. A filing states EPS in the shares of the day it was filed
 (companies restate older periods in later filings), so adjust_for_splits() divides each figure
@@ -79,6 +84,29 @@ def is_current(ttm: Optional["TtmEps"], as_of: date, max_age_days: int) -> bool:
     """True if the twelve months end no more than max_age_days before as_of (the price date):
     the one definition of "current" for P/E and for deciding which companies to look up again."""
     return ttm is not None and (as_of - ttm.period_end).days <= max_age_days
+
+
+def ttm_history(facts: Iterable[EpsFact], quarter_lag_days: int,
+                annual_lag_days: int) -> List[Tuple[date, TtmEps]]:
+    """
+    Every trailing-twelve-month EPS the facts allow, one per reported period end, each paired
+    with the day it became public, sorted by that day. Each is ttm_eps() of the facts that had
+    ended by then. Public = the period's end + quarter_lag_days (a TTM ending on a quarter:
+    "ytd", "quarters") or + annual_lag_days ("annual"), or the earliest filing date of its
+    latest period if that's sooner.
+    """
+    facts = list(facts)
+    by_end: Dict[date, TtmEps] = {}
+    for end in sorted({f.end for f in facts}):
+        ttm = ttm_eps(f for f in facts if f.end <= end)
+        if ttm is not None:
+            by_end[ttm.period_end] = ttm
+    history = []
+    for ttm in by_end.values():
+        lag = annual_lag_days if ttm.method == "annual" else quarter_lag_days
+        deadline = ttm.period_end + timedelta(days=lag)
+        history.append((min([f.filed for f in facts if f.end == ttm.period_end and f.filed] + [deadline]), ttm))
+    return sorted(history, key=lambda pair: pair[0])
 
 
 def _within(days: int, bounds: Tuple[int, int]) -> bool:
@@ -151,4 +179,5 @@ def ttm_eps(facts: Iterable[EpsFact]) -> Optional[TtmEps]:
     return None
 
 
-__all__ = ["EpsFact", "Split", "TtmEps", "adjust_for_splits", "is_current", "ttm_eps", "quarters"]
+__all__ = ["EpsFact", "Split", "TtmEps", "adjust_for_splits", "is_current", "ttm_eps", "ttm_history",
+           "quarters"]
