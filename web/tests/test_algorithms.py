@@ -26,7 +26,7 @@ def test_every_algorithm_page(client, key):
     page = client.get(f"/algorithms/{key}?fund=SPY")
     assert page.status_code == 200 and "data-algo-table" in page.text           # the one results table
     assert 'aria-current="page">' + algo.title in page.text             # picker shows it selected
-    assert 'aria-current="page">Algorithms' in page.text                 # top-bar section
+    assert 'aria-current="page">Algorithms' in page.text                 # banner: this section
     assert f'href="/algorithms/{key}?fund=DIA"' in page.text            # fund buttons stay on this page
     assert '<span class="algos__chip-symbol">SPY</span>' in page.text     # buttons show label + ticker
     assert '<link rel="canonical"' in page.text

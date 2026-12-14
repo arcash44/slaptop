@@ -20,7 +20,8 @@ In every template:
     api(path)    an API URL: api("/search") -> /api/v1/search
     links_for(symbol)
                  the other features' pages for a ticker (Feature.link_for): [(url, text), ...]
-    has_feature(key), site (core/config.py), app_name, theme, features
+    has_feature(key), site (core/config.py: site.APP_NAME, ...), theme, features,
+    banner (the features the banner links)
 """
 from __future__ import annotations
 
@@ -34,7 +35,7 @@ from jinja2 import pass_context
 from .core import config as site
 from .core import navigation
 from .core.assets import asset
-from .core.features import API_PREFIX
+from .core.features import API_PREFIX, banner_features
 from .core.navigation import Page
 from .settings import FRONTEND_DIR, get_settings
 
@@ -131,11 +132,11 @@ def links_for(context, symbol: str) -> List[Tuple[str, str]]:
 
 def configure(features) -> None:
     """Read the settings and the feature list into the template globals (main.create_app)."""
-    settings = get_settings()
-    templates.env.globals.update(app_name=settings.app_name, theme=settings.theme, features=features)
+    templates.env.globals.update(theme=get_settings().theme, features=features,
+                                 banner=banner_features(features))
 
 
 templates.env.filters.update(money=money, signed=signed, compact=compact, percent=percent)
 templates.env.globals.update(asset=asset, path_for=path_for, path_prefix=path_prefix, api=api,
                              links_for=links_for, has_feature=has_feature,
-                             site=site, app_name="", theme="default", features=[])
+                             site=site, theme="default", features=[], banner=[])

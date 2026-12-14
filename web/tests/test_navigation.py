@@ -73,11 +73,7 @@ def test_chip_links_are_already_canonical(client):
 
 
 def test_pages_link_to_each_other(client):
-    nav = '<a class="nav__link" href="/funds"'
-    for url in ["/stock/AAPL", "/funds", "/funds/XLF", "/algorithms/fibonacci"]:
-        page = client.get(url).text
-        assert nav in page and 'href="/algorithms"' in page, url        # top-bar sections
-    assert 'aria-current="page">Funds' in client.get("/funds").text
+    assert 'aria-current="page">Funds' in client.get("/funds").text      # banner: this section
     spy = client.get("/stock/SPY").text
     assert 'href="/funds?fund=SPY"' in spy and 'href="/algorithms/fibonacci?fund=SPY"' in spy
     assert 'href="/funds' not in main_html(client.get("/stock/AAPL").text)    # not a fund

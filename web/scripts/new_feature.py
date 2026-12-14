@@ -124,7 +124,7 @@ class {cls}Service:
 FRONTEND = {
     "templates/{key}/{key}.html": '''{{% extends "base.html" %}}
 
-{{% block title %}}{{{{ cfg.PAGE_TITLE }}}} · {{{{ app_name }}}}{{% endblock %}}
+{{% block title %}}{{{{ cfg.PAGE_TITLE }}}} · {{{{ site.APP_NAME }}}}{{% endblock %}}
 
 {{% block content %}}
 <section class="{key}">

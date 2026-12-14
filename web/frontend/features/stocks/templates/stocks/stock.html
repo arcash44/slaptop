@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}{{ company.symbol }} · {{ company.display_name }} · {{ app_name }}{% endblock %}
+{% block title %}{{ company.symbol }} · {{ company.display_name }} · {{ site.APP_NAME }}{% endblock %}
 {% block description %}{{ company.display_name }} ({{ company.symbol }}): latest price, daily change and price chart.{% endblock %}
 {% block head %}
 {# The chart library is big: start downloading it with the page #}

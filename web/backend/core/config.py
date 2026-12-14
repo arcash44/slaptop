@@ -1,10 +1,12 @@
 """
-Core settings: the site-wide text and the landing page. Plain values only, like every
-feature's config.py. (Environment-driven settings live in backend/settings.py.)
+Core settings: the app's name, the site-wide text, the banner and the landing page. Plain
+values only, like every feature's config.py. (Environment-driven settings live in
+backend/settings.py.)
 """
 from __future__ import annotations
 
 # ---------------------------------------------------------------- the site
+APP_NAME = "slaptop"            # the banner, page titles, link previews, the API docs, /healthz
 TAGLINE = "Look up any US stock or ETF."
 DESCRIPTION = ("Stock prices and charts, what's inside the big index funds, and signals "
                "like P/E and Fibonacci run across a whole fund.")   # search engines, link previews
@@ -24,6 +26,11 @@ REQUEST_MESSAGES = {
     "rejected": "That request didn't work.",                                        # other 4xx
     "offline": "Couldn't reach the server. Check your connection and try again.",   # no answer
 }
+
+# ---------------------------------------------------------------- banner
+# The feature pages linked from the banner at the top of every page, by feature key (its folder
+# name in backend/features/), left to right. A turned-off feature (DISABLED_FEATURES) is left out.
+BANNER_FEATURES = ["funds", "algorithms"]
 
 # ---------------------------------------------------------------- landing page
 # "Try ..." links under the search box. A ticker (all caps) opens its page directly; anything

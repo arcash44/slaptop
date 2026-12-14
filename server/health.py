@@ -13,6 +13,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from backend.core import budget, jobs, search
+from backend.core import config as site
 from backend.settings import get_settings
 
 router = APIRouter(tags=["health"])
@@ -20,8 +21,7 @@ router = APIRouter(tags=["health"])
 
 @router.get("/healthz")
 async def healthz():
-    s = get_settings()
-    return {"status": "ok", "app": s.app_name, "environment": s.environment}
+    return {"status": "ok", "app": site.APP_NAME, "environment": get_settings().environment}
 
 
 @router.get("/readyz")

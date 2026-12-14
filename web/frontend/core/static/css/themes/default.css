@@ -165,11 +165,11 @@
   --text-lg:   1.25rem;
   --text-xl:   1.75rem;
   --text-hero: 3.5rem;      /* the big price */
-  --text-logo: 3rem;        /* "slaptop" on the home page */
+  --text-headline: 2.5rem;  /* the big heading on the home and error pages */
   --weight-normal: 400;
   --weight-medium: 500;
   --weight-bold:   650;
-  --tracking-tight:   -0.02em;   /* letter-spacing: logo in the top bar */
+  --tracking-tight:   -0.02em;   /* letter-spacing: the app's name in the banner */
   --tracking-tighter: -0.03em;   /* big headings and the price */
   --leading-tight:    1.05;      /* line-height of the big price */
   --leading-relaxed:  1.6;       /* line-height of longer reading text (every guide) */
@@ -193,9 +193,8 @@
   --focus-glow-width: 3px;     /* glow around a focused search box */
 
   /* ---- Layout widths ----------------------------------------------------- */
-  --topbar-height:            64px;
-  --topbar-search-width:      420px;
-  --search-width:             560px;   /* the big search on the home page */
+  --banner-height:            64px;
+  --banner-search-width:      320px;
   --notice-width:             560px;
   --info-size:                22px;       /* the circular "i" button */
   --info-width:               640px;      /* its panel */
@@ -215,7 +214,7 @@
 @media (max-width: 640px) {
   :root {
     --text-hero:    2.5rem;
-    --text-logo:    2.25rem;
+    --text-headline: 1.75rem;
     --chart-height: 300px;
   }
 }

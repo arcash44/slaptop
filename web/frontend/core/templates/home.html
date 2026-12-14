@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 
+{# A search that found nothing stays in the banner's search bar #}
+{% block banner_query %}{{ search.query if search }}{% endblock %}
+
 {% block content %}
 <section class="hero">
-  <h1 class="hero__title">{{ app_name }}</h1>
-  <p class="hero__subtitle">{{ site.TAGLINE }}</p>
-
-  {% with query=search.query if search else "" %}{% include "partials/search.html" %}{% endwith %}
+  <h1 class="hero__title">{{ site.TAGLINE }}</h1>
 
   {% if search and search.message %}
   <div class="notice" role="status">

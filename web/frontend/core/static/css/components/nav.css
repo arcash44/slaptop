@@ -1,4 +1,4 @@
-/* Top-bar section links (partials/nav.html). Uses only theme variables. */
+/* Banner links to the feature pages (partials/nav.html). Uses only theme variables. */
 
 .nav { display: flex; gap: var(--space-1); }
 .nav__link {

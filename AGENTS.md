@@ -41,52 +41,11 @@ permanent. Every change must keep all five true, and the tests in `*/tests/` enf
 
 ## How we write code
 
-These come from the project owner and apply to every change: features, fixes and refactors.
-
-1. **Build with service classes.** Logic lives in services, not in routes or templates.
-   - Each feature's main service is a class in its `service.py` (`FundsService`), with one
-     shared instance under a short name (`funds = FundsService()`). A big feature splits into
-     more `<topic>_service.py` files at the feature root (`target_service.py` →
-     `TargetService` → `targets`). Never a `services/` folder.
-   - A service takes what it depends on (market data, sources, other features' services,
-     config) as constructor arguments, with the real ones as defaults. Tests build one with
-     fakes instead of patching module globals. Services read `config` when called, never
-     copying values in `__init__` or at import (`@ttl_cache(seconds=lambda self: self.cfg.X)`).
-     A cached method's entries are shared by every instance of its class; an instance built
-     with other dependencies sets `cache_scope` (`core/cache.py`).
-   - Routes (`pages.py`, `api.py`) stay thin: read the request, call a service, render or
-     return. A page route renders the `navigation.Page` its service decided on (a template
-     and context, or a redirect). Another feature is used only through its `service.py`
-     instance.
-   - Code that several places need (URLs and redirects, market time, database sessions,
-     Alpaca lookups) goes into one shared service in `core/` or `sources/` and is called
-     from everywhere. It is never copied.
-   - Not everything is a class. Pure logic (`algorithms/`, formatters), config, models and
-     core infrastructure modules (cache, storage, jobs, db) stay plain functions and values.
-     Never write a class with no state or dependencies just to have a class, and never a
-     method that only forwards to another service.
-2. **Replace, don't patch.** A new idea is written as if it had been the original design.
-   Change the code it touches until it reads that way: delete the old function, path, flag,
-   comment or test, and update every caller. No wrappers kept "for compatibility", no
-   second way to do the same thing, no flags or special cases added beside the old logic.
-   If a fix needs a workaround, fix the real cause.
-3. **Organization and separation.** Each feature is as self-contained as possible: its own
-   config, services, routes, templates, CSS and JS, and it talks to other features only
-   through their services. One file does one job, and its name says what that job is.
-   **Words live on the server.** Every word a visitor reads is in a template, a feature's
-   `config.py` (page text, `*_TEXTS`) or an algorithm's `TEXTS`. Scripts never write their own: they
-   get them from JSON the template renders on their root element (`data-texts='{{ cfg.X_TEXTS |
-   tojson }}'`, in single quotes; fetch.js's from `<body data-request-messages>`) or from the API's
-   `texts`, and fill in `{name}`s with `format.fill` and `format.plural` (`core/static/js/format.js`).
-4. **Readability comes first.** Short functions with plain names, one way of doing each
-   thing, docstrings that say why. When a clever version and a plain version both work,
-   use the plain one.
-5. **Remove repetitive and unnecessary code.** Before finishing any change, audit what you
-   touched and what's around it. Remove duplicate logic (merge it into one service), dead
-   code, unused settings, CSS, JS and parameters, pass-through wrappers, defensive checks
-   for cases that can't happen, stale comments, and anything added "just in case". Leave
-   the code smaller and simpler than you found it whenever the feature allows. Clean code
-   matters as much as working code.
+**Before any code change** (a feature, a fix, a refactor, review fixes), read
+[docs/coding-standards.md](docs/coding-standards.md) and follow it: the project owner's rules
+for writing code (service classes, replace don't patch, organization, readability, less code,
+everything changeable in a config file)
+and the checks every change passes before it's done.
 
 ## Layout
 
@@ -171,7 +130,7 @@ secrets come from Secrets Manager, never baked into the image.
 | `LOG_FORMAT`, `LOG_LEVEL` | `json` (Dockerfile), `info` | JSON lines for CloudWatch |
 | `HOST`, `PORT`, `WEB_WORKERS` | Dockerfile: `0.0.0.0`, `8000`, `1` | scale with copies, not workers. Health checks: liveness `/healthz`, readiness `/readyz` |
 | `TRUSTED_PROXIES` | **`1`** behind App Runner or an ALB (`2` with CloudFront in front) | how many proxies append to `X-Forwarded-For`; the visitor is that many entries from the right (`core/throttle.client_ip`). Wrong (or 0) behind a proxy: per-visitor limits count the proxy, or a forged header |
-| `APP_NAME`, `THEME`, `DISABLED_FEATURES`, `SEARCH_SUGGESTION_LIMIT` | usually unset | same as local |
+| `THEME`, `DISABLED_FEATURES`, `SEARCH_SUGGESTION_LIMIT` | usually unset | same as local |
 
 **Before launch.**
 - Big scans run in the background (`web/backend/core/jobs.py`): the API answers 202 while one
@@ -265,7 +224,7 @@ secrets come from Secrets Manager, never baked into the image.
      the review itself says no change unless the owner asks) explicitly answered.
   3. Take your time. Every fix is written the best way, by the rules above, not the quickest.
   4. When every finding is addressed, do one final scan of the whole branch
-     (`git diff main...HEAD`) against docs/code-review.md's points of emphasis.
+     (`git diff main...HEAD`) against docs/coding-standards.md "Before you finish".
   5. Run every check a merge needs: the full suite with coverage at 100%, plus anything else
      the change touches (lock file, `.env.example`, the AWS checklist).
   6. Leave the branch fully ready to merge to main and deploy: every change on it makes sense
@@ -278,4 +237,4 @@ secrets come from Secrets Manager, never baked into the image.
   in the repo). Also delete a working document once its work is finished: an implementation
   plan once it's built, or a review file once all its findings are fixed. The finished state
   lives in the code, its docstrings and these docs, not in leftover notes. The permanent docs
-  stay: AGENTS.md, CLAUDE.md, the READMEs and docs/code-review.md.
+  stay: AGENTS.md, CLAUDE.md, the READMEs, docs/coding-standards.md and docs/code-review.md.

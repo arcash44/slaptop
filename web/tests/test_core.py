@@ -3,6 +3,7 @@ The core shell: app assembly, landing page, search, feature discovery, templatin
 settings, navigation, market time, and the infrastructure seams (cache, storage, database).
 """
 import logging
+import re
 import time
 import types
 from datetime import date
@@ -25,9 +26,27 @@ def test_features_discovered_in_order(client):
 
 def test_home_shows_a_bubble_per_tile_feature(client):
     html = client.get("/").text
-    assert "<title>slaptop</title>" in html
+    assert f"<title>{site.APP_NAME}</title>" in html
     for f in client.app.state.features:
         assert (f'<a class="tile" href="{f.link}"' in html) == f.show_tile, f.key
+
+
+def test_every_page_has_the_banner(client):
+    """The app's name, core/config.py BANNER_FEATURES in order (so every key is a real
+    feature), then the search bar (focused on the home page only) and the light/dark switch."""
+    for url in ("/", "/funds", "/stock/AAPL", "/no-such-page"):
+        banner = client.get(url).text.split('<header class="banner">')[1].split("</header>")[0]
+        assert f'class="banner__name" href="/">{site.APP_NAME}</a>' in banner, url
+        assert re.findall(r'class="nav__link" href="/(\w+)"', banner) == site.BANNER_FEATURES, url
+        assert banner.index("nav__link") < banner.index('id="search-banner"') < banner.index("data-theme-toggle"), url
+        assert ("autofocus" in banner) == (url == "/"), url
+
+
+def test_banner_follows_config_order_and_leaves_out_turned_off_features(monkeypatch):
+    funds, algos = (features.Feature(key=key, title=key) for key in ("funds", "algorithms"))
+    monkeypatch.setattr(site, "BANNER_FEATURES", ["algorithms", "funds"])
+    assert features.banner_features([funds, algos]) == [algos, funds]
+    assert features.banner_features([funds]) == [funds]                 # algorithms turned off
 
 
 def test_feature_static_files_served(client):
@@ -74,6 +93,7 @@ def test_search_api_and_page(client):
 def test_search_with_no_match_shows_suggestions(client):
     page = client.get("/search?q=qqqqzzzzxxxx")
     assert page.status_code == 404 and "No stock matched" in page.text      # typed, nothing found
+    assert 'value="qqqqzzzzxxxx"' in page.text                              # still in the banner
     empty = client.get("/search?q=")
     assert empty.status_code == 200 and "Type a ticker" in empty.text
 

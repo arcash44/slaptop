@@ -4,7 +4,7 @@
    (an unknown fund, a search with no match). A fund with no holdings source shows `unavailable`
    and a link to its stand-in instead of the holdings panel, so no API request is made. #}
 
-{% block title %}{{ fund.symbol ~ " · " if fund else "" }}{{ cfg.PAGE_TITLE }} · {{ app_name }}{% endblock %}
+{% block title %}{{ fund.symbol ~ " · " if fund else "" }}{{ cfg.PAGE_TITLE }} · {{ site.APP_NAME }}{% endblock %}
 
 {% block content %}
 <section class="funds" {% if fund and fund.available %}data-funds data-selected="{{ fund.symbol }}"

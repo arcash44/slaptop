@@ -32,6 +32,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .core import api as core_api
 from .core import assets, budget
+from .core import config as site
 from .core import pages as core_pages, search
 from .core.db import init_db
 from .core.errors import ServiceError
@@ -74,7 +75,7 @@ def create_app() -> FastAPI:
     budget.install()                                     # Alpaca calls: one budget for every copy
     docs = settings.environment != "production"          # interactive API docs: not on the live site
 
-    app = FastAPI(title=settings.app_name, lifespan=lifespan,
+    app = FastAPI(title=site.APP_NAME, lifespan=lifespan,
                   docs_url="/api/docs" if docs else None, redoc_url=None,
                   openapi_url="/api/openapi.json" if docs else None)
 

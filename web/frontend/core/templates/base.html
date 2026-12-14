@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  {% set page_title %}{% block title %}{{ app_name }}{% endblock %}{% endset %}
+  {% set page_title %}{% block title %}{{ site.APP_NAME }}{% endblock %}{% endset %}
   {% set page_description %}{% block description %}{{ site.DESCRIPTION }}{% endblock %}{% endset %}
   <title>{{ page_title }}</title>
   <meta name="description" content="{{ page_description | trim }}">
@@ -11,7 +11,7 @@
   {% if canonical %}<link rel="canonical" href="{{ request.url }}">{% endif %}
   {% set icon = asset("apple-touch-icon.png") %}
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="{{ app_name }}">
+  <meta property="og:site_name" content="{{ site.APP_NAME }}">
   <meta property="og:title" content="{{ page_title }}">
   <meta property="og:description" content="{{ page_description | trim }}">
   {% if canonical %}<meta property="og:url" content="{{ request.url }}">{% endif %}
@@ -35,23 +35,19 @@
   {% block head %}{% endblock %}
 </head>
 <body data-page="{{ page | default('') }}" data-request-messages='{{ site.REQUEST_MESSAGES | tojson }}'>
-  {% if page != "home" %}
-  <header class="topbar">
-    <div class="container">
-      <a class="topbar__logo" href="{{ path_for('home') }}">{{ app_name }}</a>
-      <div class="topbar__search">
-        {% with compact=True %}{% include "partials/search.html" %}{% endwith %}
-      </div>
-      <span class="topbar__spacer"></span>
-      {% include "partials/nav.html" %}
-      {% include "partials/theme_toggle.html" %}
+  {# The banner on every page, the full width of the window: the app's name at the left edge;
+     the feature pages (core/config.py BANNER_FEATURES), the search bar, then the light/dark
+     switch at the right edge #}
+  {% set banner_query %}{% block banner_query %}{% endblock %}{% endset %}
+  <header class="banner">
+    <a class="banner__name" href="{{ path_for('home') }}">{{ site.APP_NAME }}</a>
+    <span class="banner__spacer"></span>
+    {% include "partials/nav.html" %}
+    <div class="banner__search">
+      {% with query=banner_query, autofocus=page == "home" %}{% include "partials/search.html" %}{% endwith %}
     </div>
-  </header>
-  {% else %}
-  <header class="container home-topbar">
     {% include "partials/theme_toggle.html" %}
   </header>
-  {% endif %}
 
   <main>
     <div class="container">
