@@ -26,15 +26,15 @@ def test_search_and_links_reach_the_same_stock_page(client):
 
 
 def test_algorithms_urls_are_canonical(client):
-    assert go(client, "/algorithms") == (307, "/algorithms/pe_ratio")
+    assert go(client, "/algorithms") == (307, "/algorithms/fibonacci")
     # /algorithms?fund=X (or ?stock=X): the default algorithm on it. (The site's own links
     # use links_for() and go straight to the canonical page.)
-    assert go(client, "/algorithms?fund=xlk") == (307, "/algorithms/pe_ratio?fund=XLK")
-    assert go(client, "/algorithms?stock=aapl") == (307, "/algorithms/pe_ratio?stock=AAPL")
-    assert go(client, "/algorithms?stock=zzz") == (307, "/algorithms/pe_ratio?stock=ZZZ")
+    assert go(client, "/algorithms?fund=xlk") == (307, "/algorithms/fibonacci?fund=XLK")
+    assert go(client, "/algorithms?stock=aapl") == (307, "/algorithms/fibonacci?stock=AAPL")
+    assert go(client, "/algorithms?stock=zzz") == (307, "/algorithms/fibonacci?stock=ZZZ")
     # Typed text only reaches a redirect if it could be a ticker, and always URL-encoded.
-    assert go(client, "/algorithms?fund=SPY%26ratio%3D0.5") == (307, "/algorithms/pe_ratio")
-    assert go(client, "/algorithms?fund=x%23y") == (307, "/algorithms/pe_ratio")
+    assert go(client, "/algorithms?fund=SPY%26ratio%3D0.5") == (307, "/algorithms/fibonacci")
+    assert go(client, "/algorithms?fund=x%23y") == (307, "/algorithms/fibonacci")
     assert go(client, "/algorithms/fibonacci?fund=BRK.B&ratio=0.6181") == (303, "/algorithms/fibonacci?stock=BRK.B")
     assert go(client, "/algorithms/fibonacci?fund=ZZZ&ratio=9") == (303, "/algorithms/fibonacci?fund=ZZZ")
     assert go(client, "/algorithms/fibonacci?fund=a%20b&ratio=9") == (303, "/algorithms/fibonacci")
@@ -79,13 +79,13 @@ def test_pages_link_to_each_other(client):
         assert nav in page and 'href="/algorithms"' in page, url        # top-bar sections
     assert 'aria-current="page">Funds' in client.get("/funds").text
     spy = client.get("/stock/SPY").text
-    assert 'href="/funds?fund=SPY"' in spy and 'href="/algorithms/pe_ratio?fund=SPY"' in spy
+    assert 'href="/funds?fund=SPY"' in spy and 'href="/algorithms/fibonacci?fund=SPY"' in spy
     assert 'href="/funds' not in main_html(client.get("/stock/AAPL").text)    # not a fund
-    assert 'href="/algorithms/pe_ratio?stock=AAPL"' in client.get("/stock/AAPL").text           # one stock
+    assert 'href="/algorithms/fibonacci?stock=AAPL"' in client.get("/stock/AAPL").text           # one stock
     fund = client.get("/funds/XLF").text
-    assert 'href="/algorithms/pe_ratio?fund=XLF"' in fund and 'href="/stock/XLF"' in fund
+    assert 'href="/algorithms/fibonacci?fund=XLF"' in fund and 'href="/stock/XLF"' in fund
     toggle = client.get("/funds?fund=XLK").text                         # the toggle page links too
-    assert 'data-fund-links="XLK">' in toggle and 'href="/algorithms/pe_ratio?fund=XLK"' in toggle
+    assert 'data-fund-links="XLK">' in toggle and 'href="/algorithms/fibonacci?fund=XLK"' in toggle
     dia = client.get("/algorithms/fibonacci?fund=DIA").text
     assert 'href="/funds?fund=DIA"' in dia and 'href="/stock/DIA"' in dia
 

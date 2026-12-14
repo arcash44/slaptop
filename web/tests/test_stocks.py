@@ -55,7 +55,7 @@ def test_stock_page(client):
 
 def test_fund_stock_page_links_to_holdings_and_algorithms(client):
     page = client.get("/stock/SPY").text
-    assert 'href="/funds?fund=SPY"' in page and 'href="/algorithms/pe_ratio?fund=SPY"' in page
+    assert 'href="/funds?fund=SPY"' in page and 'href="/algorithms/fibonacci?fund=SPY"' in page
 
 
 def test_stock_page_treats_a_name_as_a_search(client):

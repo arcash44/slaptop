@@ -46,11 +46,11 @@ def test_guide_urls_keep_the_target_and_params(request_):
 
 def test_other_pages_link_straight_to_the_canonical_page(request_, client):
     """Feature.link_for: the default algorithm's canonical page, for anything it can run on."""
-    assert views.link(request_, "spy") == ("/algorithms/pe_ratio?fund=SPY", "Run algorithms on SPY")
-    assert views.link(request_, "BRK.B") == ("/algorithms/pe_ratio?stock=BRK.B", "Run algorithms on BRK.B")
+    assert views.link(request_, "spy") == ("/algorithms/fibonacci?fund=SPY", "Run algorithms on SPY")
+    assert views.link(request_, "BRK.B") == ("/algorithms/fibonacci?stock=BRK.B", "Run algorithms on BRK.B")
     assert views.link(request_, "QQQ") is None and views.link(request_, "ZZZZ") is None   # can't run there
-    assert 'href="/algorithms/pe_ratio?stock=AAPL"' in client.get("/stock/AAPL").text   # links_for()
-    assert 'href="/algorithms/pe_ratio?fund=DIA"' in client.get("/funds/DIA").text
+    assert 'href="/algorithms/fibonacci?stock=AAPL"' in client.get("/stock/AAPL").text   # links_for()
+    assert 'href="/algorithms/fibonacci?fund=DIA"' in client.get("/funds/DIA").text
 
 
 # ---------------------------------------------------------------- what was asked for

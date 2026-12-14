@@ -120,7 +120,7 @@ def test_links_for_lists_every_other_features_page_for_a_ticker(client):
     """Templates call links_for(symbol): each feature with a link_for offers its page, a page
     never links to its own feature, and a feature with nothing for the ticker is left out."""
     stock = client.get("/stock/SPY").text                     # a fund: holdings and algorithms
-    assert 'href="/funds?fund=SPY"' in stock and 'href="/algorithms/pe_ratio?fund=SPY"' in stock
+    assert 'href="/funds?fund=SPY"' in stock and 'href="/algorithms/fibonacci?fund=SPY"' in stock
     assert 'href="/stock/SPY"' not in main_html(stock)   # not its own page
     fund = client.get("/funds/XLF").text
     assert 'href="/stock/XLF"' in fund and 'href="/funds/XLF"' not in main_html(fund)

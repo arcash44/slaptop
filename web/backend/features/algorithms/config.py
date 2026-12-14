@@ -7,7 +7,7 @@ this file holds the knobs they run with. ./run.sh reloads after you save.
 from __future__ import annotations
 
 # ---------------------------------------------------------------- what to run on
-DEFAULT_ALGORITHM = "pe_ratio"    # /algorithms opens this one (a key in algorithms/ALGORITHMS);
+DEFAULT_ALGORITHM = "fibonacci"   # /algorithms opens this one (a key in algorithms/ALGORITHMS);
                                   # other pages link to it with a fund or stock already chosen
 DEFAULT_FUND = "SPY"              # fund whose companies are checked when the page opens (its
                                   # results show; the SEARCH_TAB is the tab shown)

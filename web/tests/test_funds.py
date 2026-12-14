@@ -255,7 +255,7 @@ def test_the_toggle_page(client):
 def test_a_fund_off_the_bar(client):
     page = client.get("/funds/XLF").text
     assert "Financial Select Sector SPDR Fund" in page and "data-funds-toggle" not in page
-    assert 'href="/algorithms/pe_ratio?fund=XLF"' in page and "data-fund-links" not in page
+    assert 'href="/algorithms/fibonacci?fund=XLF"' in page and "data-fund-links" not in page
     assert "← All funds" in page and "data-fund-table" in page
 
 
@@ -264,7 +264,7 @@ def test_a_fund_without_a_source_shows_why_and_its_stand_in(client):
     assert "No holdings data source is set up for QQQ yet" in page
     assert 'href="/funds?fund=SPYG"' in page and "See SPYG (Large-cap growth)" in page
     assert "data-fund-table" not in page and "data-holdings-api" not in page    # no API request
-    assert 'href="/algorithms/pe_ratio?fund=QQQ"' not in page                   # nothing to run on
+    assert 'href="/algorithms/fibonacci?fund=QQQ"' not in page                   # nothing to run on
     assert "closest" not in client.get("/funds/TQQQ").text and "See " not in main_html(client.get("/funds/TQQQ").text)
 
 
