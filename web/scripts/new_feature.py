@@ -1,6 +1,6 @@
 """
-Create a new feature (its page, banner tab and home-page panel): both backend and frontend
-halves, and its tests (web/tests/test_<name>.py: the page and API, and the service).
+Create a new feature: its page and API, both backend and frontend halves, and its tests
+(web/tests/test_<name>.py: the page and API, and the service).
 
     python web/scripts/new_feature.py watchlist --title "Watchlist" --description "Stocks you follow"
 
@@ -62,11 +62,10 @@ PAGE_TITLE = "{title}"
 from fastapi import APIRouter, Request
 
 from ...templating import page_renderer
-from . import config
 from .service import {key}
 
 router = APIRouter(include_in_schema=False)
-render_page = page_renderer(__package__, "{key}", cfg=config)   # adds this feature's CSS/JS to every page
+render_page = page_renderer(__package__, "{key}")   # adds this feature's CSS/JS and config (cfg) to every page
 
 
 @router.get("/{key}")

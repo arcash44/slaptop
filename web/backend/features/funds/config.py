@@ -24,6 +24,7 @@ DEFAULT_FUND = "SPY"   # selected when /funds opens (must be one of FUNDS)
 FUND_LABELS: Dict[str, str] = {
     "SPTM": "Total US (S&P 1500)",        # 1,500 companies
     "SPY":  "S&P 500",                    # 500
+    "QQQ":  "Nasdaq-100",                 # 100 (no holdings source: STAND_INS)
     "DIA":  "Dow Jones",                  # 30
     "SPYG": "Large-cap growth",
     "MDY":  "Mid caps (S&P 400)",         # 400
@@ -108,13 +109,14 @@ MOVERS_TEXTS = {
 # ---------------------------------------------------------------- the big indexes
 # Today's move of the big US indexes in percent, on the home page under the date
 # (templates/funds/_indexes.html), through the funds that track them (Alpaca has no index prices),
-# shown by name. Left to right.
-INDEX_FUNDS = [
-    {"symbol": "DIA", "name": "Dow Jones"},
-    {"symbol": "SPY", "name": "S&P 500"},
-    {"symbol": "QQQ", "name": "Nasdaq-100"},
-]
-INDEX_LABEL = "Today's markets"   # what the row is, for screen readers
+# each shown by its FUND_LABELS name. Left to right.
+INDEX_FUNDS = ["DIA", "SPY", "QQQ"]
+# The row's words (core js/quotes.js). "last" and "delayed" show in a note under it.
+INDEX_TEXTS = {
+    "label": "Today's markets",                 # what the row is, for screen readers
+    "last": "At the last close.",               # the market is closed today
+    "delayed": MOVERS_TEXTS["delayed"],         # on Alpaca's free plan
+}
 INDEX_REFRESH_SECONDS = 15   # how often the home page asks again; each answer is reused this long
                              # (every visitor and copy): 2 Alpaca calls per this many seconds at most
 

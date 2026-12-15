@@ -24,12 +24,15 @@ one in each tree, so backend and frontend stay separate:
 At startup discover_features() imports every backend feature package, and
 main.py mounts its routes, templates, and static files, then calls each feature's
 startup() (checks and registrations: importing a feature does nothing else). Which features
-the banner and the home page show, and in what order, is core/config.py's BANNER_FEATURES,
-HOME_SECTIONS and HOME_PANELS (features_named()).
+the banner, the home page and the footer show, and in what order, is core/config.py's
+BANNER_FEATURES, HOME_SECTIONS, HOME_PANELS and FOOTER_FEATURES (features_named()). check_named()
+stops the app at startup if one of those lists (or TICKER_LINKS) names a feature that doesn't
+exist, or one without what its list needs.
 
 Features link to each other without knowing each other: a feature's link_for(request, symbol)
 gives its page for a ticker ((url, text), or None), and a page shows the other features'
-links with the template helper links_for(symbol) (templating.py).
+links with the template helper links_for(symbol) (templating.py), in core/config.py
+TICKER_LINKS order.
 
 New feature:  python web/scripts/new_feature.py <name>     (creates both halves)
 Turn one off: DISABLED_FEATURES=<name>
@@ -40,12 +43,14 @@ import importlib
 import logging
 import pkgutil
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 from typing import Any, Callable, List, Optional, Tuple
 
 from fastapi import APIRouter, Request
 
 from ..settings import get_settings
+from . import config as site
 
 log = logging.getLogger(__name__)
 
@@ -65,7 +70,6 @@ class Feature:
     accent: str = ""                      # theme token for its panel icon, e.g. "--panel-accent-funds"
     home_section: str = ""                # its template shown on the home page under the date
                                           # (core/config.py HOME_SECTIONS), e.g. "funds/_indexes.html"
-    config: Any = None                    # its config.py, which its home_section reads as `cfg`
     img_sources: List[str] = field(default_factory=list)   # outside image URLs its pages show
                                           # (allowed by the Content-Security-Policy, core/security.py)
     jobs: List[Callable[[], None]] = field(default_factory=list)   # precomputing run on a
@@ -75,6 +79,8 @@ class Feature:
     link_for: Optional[Callable[[Request, str], Optional[Tuple[str, str]]]] = None
                                           # its page for a ticker, for other features' pages
     module: str = ""                      # filled in automatically
+    config: Any = None                    # filled in automatically: its config.py (templates
+                                          # read it as `cfg`)
     package_dir: Optional[Path] = None    # filled in automatically (backend folder)
 
     @property
@@ -104,9 +110,10 @@ class Feature:
         from .assets import asset
         return asset(f"features/{self.key}/{name}")
 
-    @property
+    @cached_property
     def icon_svg(self) -> str:
-        """Its static/icon.svg (its home-page panel), inlined so it takes the theme's colors."""
+        """Its static/icon.svg (its home-page panel), inlined so it takes the theme's colors.
+        Read once: the file doesn't change while the app runs."""
         path = self.static_dir / "icon.svg"
         return path.read_text() if path.exists() else ""
 
@@ -128,6 +135,7 @@ def discover_features(disabled=()) -> List[Feature]:
             raise ValueError(f"Feature key {feature.key!r} must match its folder name {mod.name!r}")
         feature.module = module.__name__
         feature.package_dir = Path(module.__file__).resolve().parent
+        feature.config = importlib.import_module(f"{module.__name__}.config")
         if not feature.frontend_dir.exists():
             log.warning("Feature %s has no frontend folder at %s", feature.key, feature.frontend_dir)
         found.append(feature)
@@ -136,7 +144,28 @@ def discover_features(disabled=()) -> List[Feature]:
 
 
 def features_named(features: List[Feature], keys: List[str]) -> List[Feature]:
-    """The features a core/config.py list names (BANNER_FEATURES, HOME_SECTIONS, HOME_PANELS), in
-    its order. A turned-off feature is left out."""
+    """The features a core/config.py list names (BANNER_FEATURES, HOME_SECTIONS, ...), in its
+    order. A turned-off feature is left out."""
     by_key = {f.key: f for f in features}
     return [by_key[key] for key in keys if key in by_key]
+
+
+# Each core/config.py list of feature keys, and what a feature in it must have (or None).
+NAMED_LISTS = {"BANNER_FEATURES": None, "HOME_SECTIONS": "home_section", "HOME_PANELS": None,
+               "FOOTER_FEATURES": None, "TICKER_LINKS": "link_for"}
+
+
+def check_named(features: List[Feature], disabled=(), cfg=site) -> None:
+    """A settings mistake stops the app (main.create_app): every key in cfg's NAMED_LISTS is a
+    feature or turned off (DISABLED_FEATURES), and has what its list needs. Otherwise a typo
+    would hide a tab or panel without a word, and a home section without a template would
+    break the home page."""
+    by_key = {f.key: f for f in features}
+    for name, needs in NAMED_LISTS.items():
+        for key in getattr(cfg, name):
+            if key in disabled:
+                continue
+            if key not in by_key:
+                raise ValueError(f"core/config.py {name}: {key!r} isn't a feature")
+            if needs and not getattr(by_key[key], needs):
+                raise ValueError(f"core/config.py {name}: feature {key!r} has no {needs}")

@@ -1,0 +1,11 @@
+/* Hero: a page's big centred heading (home and error pages). Markup: <section class="hero"> with
+   hero__title (in a hero__heading <hgroup> when it has a line under it), then hero__subtitle or
+   hero__date. Uses only theme variables. */
+.hero {
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+  gap: var(--space-6); padding-top: var(--hero-offset);
+}
+.hero__heading { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; }
+.hero__title { font-size: var(--text-headline); letter-spacing: var(--tracking-tighter); }
+.hero__subtitle { margin: 0; color: var(--color-text-muted); }
+.hero__date { margin: 0; font-size: var(--text-lg); font-weight: var(--weight-bold); }

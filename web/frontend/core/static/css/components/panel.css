@@ -16,8 +16,9 @@
   color: var(--color-text);
   transition: transform var(--panel-speed) ease, box-shadow var(--panel-speed) ease, border-color var(--panel-speed) ease;
 }
+.panel:hover { color: var(--color-text); text-decoration: none; }
+/* Focus lifts it like a hover, and keeps the site's focus ring (base.css) */
 .panel:hover, .panel:focus-visible {
-  color: var(--color-text); text-decoration: none; outline: none;
   transform: translateY(calc(-1 * var(--panel-lift)));
   box-shadow: var(--panel-shadow-hover);
   border-color: var(--panel-ring-hover);

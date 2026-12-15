@@ -16,11 +16,10 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 
 from ...templating import page_renderer
-from . import config
 from .view_service import views
 
 router = APIRouter(include_in_schema=False)
-render_page = page_renderer(__package__, "funds", cfg=config)
+render_page = page_renderer(__package__, "funds")
 
 
 @router.get("/funds")

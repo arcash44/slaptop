@@ -1,13 +1,20 @@
 {# Quotes: a row of ovals that keeps itself up to date, one per price: its name, then its move since
-   the previous close in percent; its border and percent green when up and red when down.
+   the previous close in percent; its border and percent green when up and red when down. A note
+   under it says when the moves are the last session's, or may be delayed.
    Script: js/quotes.js. Styles: components/quotes.css.
 
      {% from "partials/quotes.html" import quotes %}
-     {{ quotes(api("/funds/indexes"), refresh_seconds=15, label="Today's markets") }}
+     {{ quotes(api("/funds/indexes"), refresh_seconds=15, texts=cfg.INDEX_TEXTS) }}
 
-   url              an API answering {"quotes": [{name, change_pct}, ...]}
+   url              an API answering {"session": "today" or "last", "delayed": true/false,
+                    "quotes": [{name, change_pct}, ...]}
    refresh_seconds  how often it's asked again while the page is in view
-   label            what the row is, for screen readers #}
-{% macro quotes(url, refresh_seconds, label) -%}
-<ul class="quotes" data-quotes="{{ url }}" data-quotes-seconds="{{ refresh_seconds }}" aria-label="{{ label }}"></ul>
+   texts            {"label": what the row is, for screen readers, "last": the note when the
+                    session is "last", "delayed": the note when prices may be delayed} #}
+{% macro quotes(url, refresh_seconds, texts) -%}
+<div class="quotes" data-quotes="{{ url }}" data-quotes-seconds="{{ refresh_seconds }}"
+     data-texts='{{ texts | tojson }}'>
+  <ul class="quotes__list" aria-label="{{ texts.label }}" data-quotes-list></ul>
+  <p class="quotes__note" data-quotes-note hidden></p>
+</div>
 {%- endmacro %}

@@ -16,6 +16,7 @@ from backend import settings as settings_mod
 from backend import templating
 from backend.core import cache, clock, db, features, navigation, search, storage
 from backend.core import config as site
+from backend.features.algorithms.config import DEFAULT_ALGORITHM
 from fakes import data_texts, main_html
 
 
@@ -43,7 +44,8 @@ def test_home_greets_by_the_visitors_clock(client):
     html = client.get("/").text
     assert data_texts(html, "data-greetings") == site.GREETINGS
     assert data_texts(html, "data-date-format") == site.DATE_FORMAT
-    assert '<h1 class="hero__title" data-greeting></h1>' in html and "<strong data-date></strong>" in html
+    assert f'<h1 class="hero__title" data-greeting>{site.GREETING_DEFAULT}</h1>' in html   # without JS
+    assert '<p class="hero__date" data-date hidden></p>' in html            # shown once filled in
     assert "/static/js/greeting.js?v=" in html
 
 
@@ -58,10 +60,56 @@ def test_every_page_has_the_banner(client):
         assert ("autofocus" in banner) == (url == "/"), url
 
 
+def test_banner_search_box_follows_config(client):
+    """core/config.py: the longest search accepted, the box's words; the API refuses longer."""
+    banner = client.get("/funds").text.split('<header class="banner">')[1].split("</header>")[0]
+    assert f'maxlength="{site.MAX_QUERY_LENGTH}"' in banner
+    assert f'placeholder="{site.SEARCH_PLACEHOLDER}"' in banner
+    assert f'for="search-banner">{site.SEARCH_LABEL}</label>' in banner
+    assert client.get("/api/v1/search", params={"q": "x" * (site.MAX_QUERY_LENGTH + 1)}).status_code == 422
+
+
 def test_features_named_follows_the_list_and_leaves_out_turned_off_features():
     funds, algos = (features.Feature(key=key, title=key) for key in ("funds", "algorithms"))
     assert features.features_named([funds, algos], ["algorithms", "funds"]) == [algos, funds]
     assert features.features_named([funds], ["algorithms", "funds"]) == [funds]   # algorithms off
+
+
+def test_check_named_stops_the_app_on_a_mistake_in_a_feature_list():
+    """core/config.py's feature lists: a typo, a home section without a template or a ticker
+    link without a link_for stops the app; a turned-off feature is fine."""
+    funds = features.Feature(key="funds", title="Funds", home_section="funds/_indexes.html",
+                             link_for=lambda request, symbol: None)
+    algos = features.Feature(key="algorithms", title="Algorithms")
+
+    def lists(**named):
+        return types.SimpleNamespace(**{name: [] for name in features.NAMED_LISTS} | named)
+
+    features.check_named([funds, algos], cfg=lists(BANNER_FEATURES=["funds", "algorithms"],
+                                                   HOME_SECTIONS=["funds"], TICKER_LINKS=["funds"]))
+    features.check_named([funds], disabled=("algorithms",), cfg=lists(HOME_PANELS=["algorithms"]))
+    with pytest.raises(ValueError, match="HOME_PANELS: 'fund' isn't a feature"):
+        features.check_named([funds, algos], cfg=lists(HOME_PANELS=["fund"]))
+    with pytest.raises(ValueError, match="HOME_SECTIONS: feature 'algorithms' has no home_section"):
+        features.check_named([funds, algos], cfg=lists(HOME_SECTIONS=["algorithms"]))
+    with pytest.raises(ValueError, match="TICKER_LINKS: feature 'algorithms' has no link_for"):
+        features.check_named([funds, algos], cfg=lists(TICKER_LINKS=["algorithms"]))
+
+
+def test_create_app_checks_the_feature_lists(monkeypatch, app):
+    from backend import main
+    monkeypatch.setattr(main, "discover_features", lambda disabled: [])
+    with pytest.raises(ValueError, match="BANNER_FEATURES: 'funds' isn't a feature"):
+        main.create_app()
+
+
+def test_footer_links_the_footer_features(client):
+    """core/config.py FOOTER_FEATURES, each linked by its title, on every page."""
+    from backend.features.credits import config as credits_config
+    for url in ("/", "/no-such-page"):
+        footer = client.get(url).text.split('<footer class="footer">')[1]
+        assert re.findall(r'class="footer__link" href="/(\w+)"', footer) == site.FOOTER_FEATURES, url
+        assert f'href="/credits">{escape(credits_config.PAGE_TITLE)}</a>' in footer, url
 
 
 def test_feature_static_files_served(client):
@@ -79,7 +127,8 @@ def test_every_page_hands_fetch_js_its_messages(client):
 
 def test_unknown_page_is_friendly_404_and_api_404_is_json(client):
     r = client.get("/no-such-page")
-    assert r.status_code == 404 and "Back to search" in r.text
+    assert r.status_code == 404 and site.ERROR_TEXTS["not_found"] in r.text
+    assert f'<a class="btn" href="/">{site.ERROR_TEXTS["home"]}</a>' in r.text
     r = client.get("/api/v1/no-such-thing")
     assert r.status_code == 404 and r.json() == {"detail": "Not Found"}
 
@@ -107,16 +156,22 @@ def test_search_api_and_page(client):
 
 def test_search_with_no_match_shows_suggestions(client):
     page = client.get("/search?q=qqqqzzzzxxxx")
-    assert page.status_code == 404 and "No stock matched" in page.text      # typed, nothing found
+    none = site.NO_MATCH_TEXTS["none"].format(query="qqqqzzzzxxxx")
+    assert page.status_code == 404 and str(escape(none)) in page.text       # typed, nothing found
     assert 'value="qqqqzzzzxxxx"' in page.text                              # still in the banner
+    assert site.NO_MATCH_TEXTS["suggestions"] not in page.text               # nothing close either
+    close = client.get("/search?q=appel").text                              # a typo: close matches
+    notice = close.split('<div class="notice" role="status">')[1].split("</div>")[0]
+    assert site.NO_MATCH_TEXTS["suggestions"] in notice and 'href="/stock/AAPL"' in notice
+    assert notice.count("<li>") <= site.NO_MATCH_SUGGESTIONS
     empty = client.get("/search?q=")
-    assert empty.status_code == 200 and "Type a ticker" in empty.text
+    assert empty.status_code == 200 and site.NO_MATCH_TEXTS["empty"] in empty.text
 
 
 def test_search_helpers():
     assert search.clean_query("  aapl  ") == "aapl"
     assert search.clean_query(None) == ""
-    assert len(search.clean_query("x" * 500)) == search.MAX_QUERY_LENGTH
+    assert len(search.clean_query("x" * 500)) == site.MAX_QUERY_LENGTH
     assert search.suggest("") == []
     assert [s["symbol"] for s in search.suggest("goo", limit=2)] == ["GOOG", "GOOGL"]
     assert search.resolve("google").symbol == "GOOGL"
@@ -139,23 +194,27 @@ def test_feature_startup_runs_once_the_app_is_built(monkeypatch, app):
     from backend import main
     ran = []
     ok = features.Feature(key="ok", title="OK", startup=lambda: ran.append("ok"))
-    monkeypatch.setattr(main, "discover_features", lambda disabled: [ok])
+    real = app.state.features                                 # the feature lists name them
+    monkeypatch.setattr(main, "discover_features", lambda disabled: [*real, ok])
     main.create_app()
     templating.configure(app.state.features)                  # the real site's features again
     assert ran == ["ok"]
 
     def typo():
         raise ValueError("algorithms config: FIB_TOLERENCE_PCT isn't a setting")
-    monkeypatch.setattr(main, "discover_features", lambda disabled: [features.Feature(key="bad", title="B", startup=typo)])
+    bad = features.Feature(key="bad", title="B", startup=typo)
+    monkeypatch.setattr(main, "discover_features", lambda disabled: [*real, bad])
     with pytest.raises(ValueError, match="FIB_TOLERENCE_PCT"):
         main.create_app()
 
 
 def test_links_for_lists_every_other_features_page_for_a_ticker(client):
-    """Templates call links_for(symbol): each feature with a link_for offers its page, a page
-    never links to its own feature, and a feature with nothing for the ticker is left out."""
-    stock = client.get("/stock/SPY").text                     # a fund: holdings and algorithms
-    assert 'href="/funds?fund=SPY"' in stock and 'href="/algorithms/fibonacci?fund=SPY"' in stock
+    """Templates call links_for(symbol): each core/config.py TICKER_LINKS feature offers its page
+    in that order, a page never links to its own feature, and a feature with nothing for the
+    ticker is left out."""
+    stock = client.get("/stock/SPY").text                     # a fund: holdings, then algorithms
+    holdings, algos = 'href="/funds?fund=SPY"', f'href="/algorithms/{DEFAULT_ALGORITHM}?fund=SPY"'
+    assert holdings in stock and algos in stock and stock.index(holdings) < stock.index(algos)
     assert 'href="/stock/SPY"' not in main_html(stock)   # not its own page
     fund = client.get("/funds/XLF").text
     assert 'href="/stock/XLF"' in fund and 'href="/funds/XLF"' not in main_html(fund)
@@ -163,7 +222,10 @@ def test_links_for_lists_every_other_features_page_for_a_ticker(client):
 
 
 def test_discover_skips_disabled_and_bad_packages(monkeypatch, tmp_path, caplog):
-    assert [f.key for f in features.discover_features(disabled=("funds",))] == ["algorithms", "credits", "stocks"]
+    found = features.discover_features(disabled=("funds",))
+    assert [f.key for f in found] == ["algorithms", "credits", "stocks"]
+    from backend.features.credits import config as credits_config
+    assert found[1].config is credits_config                  # its config.py, for templates' cfg
 
     import backend.features as pkg
 
@@ -172,6 +234,7 @@ def test_discover_skips_disabled_and_bad_packages(monkeypatch, tmp_path, caplog)
         for name, body in packages.items():
             (root / name).mkdir(parents=True)
             (root / name / "__init__.py").write_text(body)
+            (root / name / "config.py").write_text("")
         (root / "loose_module.py").write_text("")                   # not a package: ignored
         monkeypatch.setattr(pkg, "__path__", [str(root)])
 

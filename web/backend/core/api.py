@@ -7,11 +7,12 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Query
 
+from . import config as site
 from . import search
 
 router = APIRouter(tags=["search"])
 
 
 @router.get("/search")
-def api_search(q: str = Query("", max_length=search.MAX_QUERY_LENGTH)):
+def api_search(q: str = Query("", max_length=site.MAX_QUERY_LENGTH)):
     return {"query": q, "results": search.suggest(q)}

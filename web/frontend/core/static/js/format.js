@@ -7,6 +7,7 @@
 //   text(x)               as is ("" is missing too)
 //   compact(x)            1.23M
 //   signed(x, digits = 1) +1.2 / -1.2
+//   signedPct(x, digits = 1)  +1.2% / -1.2%
 //   ordinal(x)            18th
 // And for the words the server sends (a page's data-texts, an API's texts; scripts never write
 // their own): fill("{n} fit", {n: 9}) -> "9 fit"; plural(2, {one: "{n} company",
@@ -29,6 +30,7 @@
     text: (x) => (x == null || x === "" ? NONE : String(x)),
     compact: known((x) => short.format(x)),
     signed: known((x, digits = 1) => `${x >= 0 ? "+" : ""}${x.toFixed(digits)}`),
+    signedPct: known((x, digits = 1) => `${x >= 0 ? "+" : ""}${x.toFixed(digits)}%`),
     ordinal: known((x) => `${Math.round(x)}${SUFFIXES[ordinals.select(Math.round(x))]}`),
     fill,
     plural: (n, forms) => fill(forms[plurals.select(n)], { n: n.toLocaleString() }),

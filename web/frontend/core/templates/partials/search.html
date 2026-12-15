@@ -6,7 +6,7 @@
      search_action   where the form submits            (default: the core search -> stock page)
      search_api      autocomplete endpoint             (default: api("/search"))
      result_base     where clicking a suggestion goes  (default: /stock/ + symbol)
-     placeholder     input placeholder text
+     placeholder     input placeholder text   (default: core/config.py SEARCH_PLACEHOLDER)
      query           pre-filled value
      autofocus       focus it when the page opens (the banner's, on the home page) #}
 {% set sid = search_id | default('banner') %}
@@ -14,10 +14,10 @@
      data-search-api="{{ search_api | default(api('/search')) }}"
      data-result-base="{{ result_base | default(path_prefix('stock_page')) }}">
   <form class="search__form" action="{{ search_action | default(path_for('search_page')) }}" method="get" role="search" autocomplete="off">
-    <label class="visually-hidden" for="search-{{ sid }}">{{ placeholder | default('Search stocks') }}</label>
+    <label class="visually-hidden" for="search-{{ sid }}">{{ placeholder | default(site.SEARCH_LABEL) }}</label>
     <input class="search__input" id="search-{{ sid }}" name="q" type="search"
-           placeholder="{{ placeholder | default('Search ticker or company') }}"
-           value="{{ query | default('') }}" maxlength="64" spellcheck="false"
+           placeholder="{{ placeholder | default(site.SEARCH_PLACEHOLDER) }}"
+           value="{{ query | default('') }}" maxlength="{{ site.MAX_QUERY_LENGTH }}" spellcheck="false"
            role="combobox" aria-expanded="false" aria-autocomplete="list"
            aria-controls="search-results-{{ sid }}"
            {% if autofocus %}autofocus{% endif %}>

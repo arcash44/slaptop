@@ -16,7 +16,6 @@ from .service import stocks
 feature = Feature(
     key="stocks",
     title=config.TITLE,
-    description=config.DESCRIPTION,
     page_router=page_router,
     api_router=api_router,
     styles=["stocks.css"],

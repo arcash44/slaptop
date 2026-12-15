@@ -11,7 +11,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Query
 
-from ...core.search import MAX_QUERY_LENGTH, clean_query
+from ...core import config as site
+from ...core.search import clean_query
 from .movers_service import movers
 from .service import funds
 
@@ -24,7 +25,7 @@ def api_funds():
 
 
 @router.get("/search")
-def api_fund_search(q: str = Query("", max_length=MAX_QUERY_LENGTH)):
+def api_fund_search(q: str = Query("", max_length=site.MAX_QUERY_LENGTH)):
     query = clean_query(q)
     return {"query": query, "results": funds.search(query)}
 
@@ -32,7 +33,7 @@ def api_fund_search(q: str = Query("", max_length=MAX_QUERY_LENGTH)):
 @router.get("/indexes")
 def api_indexes():
     """502 if Alpaca fails."""
-    return {"quotes": movers.indexes()}
+    return movers.indexes()
 
 
 @router.get("/{symbol}/holdings")

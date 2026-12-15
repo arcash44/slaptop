@@ -25,7 +25,9 @@ def test_creates_matching_backend_and_frontend_halves(tmp_path, capsys):
     assert defines_a_service(service) and "class WatchListService" in service.read_text()
     for route in ("pages.py", "api.py"):                                         # routes call the service
         assert "from .service import watch_list" in (tmp_path / "backend/features/watch_list" / route).read_text()
-    assert "render_page(request, watch_list.page())" in (tmp_path / "backend/features/watch_list/pages.py").read_text()
+    pages = (tmp_path / "backend/features/watch_list/pages.py").read_text()
+    assert "render_page(request, watch_list.page())" in pages
+    assert "cfg=" not in pages                          # page_renderer hands templates its config.py
     assert "to BANNER_FEATURES and HOME_PANELS" in capsys.readouterr().out
 
 

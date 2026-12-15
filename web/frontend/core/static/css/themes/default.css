@@ -207,6 +207,7 @@
   /* ---- Layout widths ----------------------------------------------------- */
   --banner-height:            64px;
   --banner-search-width:      320px;
+  --hero-offset:              10vh;    /* space above the home and error pages' heading */
   --notice-width:             560px;
   --home-panels-width:        640px;   /* the stack of panels on the home page */
   --info-size:                22px;       /* the circular "i" button */

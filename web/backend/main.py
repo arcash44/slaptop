@@ -36,7 +36,7 @@ from .core import config as site
 from .core import pages as core_pages, search
 from .core.db import init_db
 from .core.errors import ServiceError
-from .core.features import API_PREFIX, discover_features
+from .core.features import API_PREFIX, check_named, discover_features
 from .core.security import SecurityHeaders, content_security_policy, inline_style_hashes
 from .settings import get_settings
 from .templating import add_template_dir, configure, render
@@ -85,6 +85,7 @@ def create_app() -> FastAPI:
 
     # ---- features: backend routes + frontend templates/static, matched by name
     features = discover_features(disabled=settings.disabled_features)
+    check_named(features, settings.disabled_features)
     for f in features:
         if f.startup:
             f.startup()

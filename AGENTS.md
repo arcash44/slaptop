@@ -59,7 +59,10 @@ slaptop/
 │   ├── frontend/        UI (HTML/CSS/JS): core/ + features/<name>/
 │   └── scripts/         developer tools (new_feature.py)
 ├── server/              RUNS THE APP: app.py (entrypoint), logging, /healthz, run.sh
-└── cloud/               AWS ONLY: aws/ adapters, docker/, scripts/, deploy README
+├── cloud/               AWS ONLY: aws/ adapters, docker/, scripts/, deploy README
+├── docs/                EVERY DOCUMENT FOR AGENTS: standing instructions, plans, research,
+│                        reviews, notes ("Documents for agents" below)
+└── .claude/skills/      Claude Code project skills (/review-branch, /address-review)
 ```
 
 Dependencies only point this way:
@@ -197,6 +200,39 @@ secrets come from Secrets Manager, never baked into the image.
   Street (`www.ssga.com`), the SEC (`www.sec.gov`, `data.sec.gov`), company logos
   (`financialmodelingprep.com`, from visitors' browsers).
 
+## Documents for agents
+
+**`docs/` is where every document for or by an agent goes.** That covers anything written to
+plan, research, review, instruct, record or comment on work (not code). When the owner says
+"draft a plan", "research this", "write up", "make notes on", "comment on", "review", "write
+instructions for" or anything like them, the result is a Markdown file in the folder below for
+its kind. It is not left only in chat, and not put in the repo root, next to the code, in a
+scratch folder or in an outside document tool, unless the owner asks for that. Say in your reply
+where the file is.
+
+| The owner asks for... | It goes in | Kept until |
+|---|---|---|
+| Standing rules or instructions for agents ("from now on...", "write instructions for...") | `docs/<topic>.md`, e.g. `docs/coding-standards.md`, `docs/code-review.md` | permanent: edit it, don't add a second one on the same topic |
+| A plan ("draft a plan", "how would we build...", "plan out...") | `docs/plans/<topic>.md` | it's built: deleted in the commit that finishes it |
+| Research ("research this", "look into", "compare options for...") | `docs/research/<topic>.md` | its decision is made and recorded in the code or a permanent doc, or the owner says it's done |
+| A code review | `docs/reviews/<branch>.md` ([docs/code-review.md](docs/code-review.md)) | all its findings are fixed |
+| Notes, comments or feedback on something ("make notes on", "comment on", "write up what you found") | `docs/notes/<topic>.md` | the owner says it's done, or it's acted on |
+
+- `<topic>` is short and lowercase, with hyphens: `docs/plans/watchlist-feature.md`. Check the
+  folder first: if a document on that topic already exists, update it rather than writing a
+  second one.
+- Each document starts with a title, the date (YYYY-MM-DD) and what was asked, then the
+  content. Write it for the agent who'll act on it next: complete enough to act on without
+  asking anything.
+- A plan or research doc doesn't change code. Building from a plan, or acting on research, is a
+  separate request.
+- Writing a document doesn't commit it (the owner decides, "Working rules"). Working documents
+  (`plans/`, `research/`, `reviews/`, `notes/`) are temporary, so they never pile up on
+  `master`: the work that finishes one deletes it.
+- Not documents: scratch scripts, timing runs and before/after output go in the session
+  scratchpad, never the repo. User-facing docs (the READMEs, `cloud/README.md`) stay where they
+  are.
+
 ## Working rules
 - Run all tests: `alpaca/.venv/bin/python -m pytest --cov`. The default run makes no
   network calls. Live checks against Alpaca and issuers: `pytest -m live`.
@@ -214,27 +250,27 @@ secrets come from Secrets Manager, never baked into the image.
 - Never paste API keys into chat or code. Keys live in `alpaca/.env` (git-ignored); other
   local settings (e.g. `SEC_USER_AGENT`) in `slaptop/.env` (git-ignored).
 - New setting or outside service? Add it to `.env.example` AND the "Moving to AWS" checklist above.
-- Don't commit or push unless asked.
-- Code reviews: follow [docs/code-review.md](docs/code-review.md) (the owner's points of
-  emphasis and the review file format). A review changes no code; it writes
-  `docs/reviews/<branch>.md`.
-- Addressing a code review (implementing the fixes in `docs/reviews/<branch>.md`):
-  1. Follow every instruction in the review file, including its "Order of work".
-  2. Address every finding, nits included. Skip nothing: each one ends fixed, or (only where
-     the review itself says no change unless the owner asks) explicitly answered.
-  3. Take your time. Every fix is written the best way, by the rules above, not the quickest.
-  4. When every finding is addressed, do one final scan of the whole branch
-     (`git diff main...HEAD`) against docs/coding-standards.md "Before you finish".
-  5. Run every check a merge needs: the full suite with coverage at 100%, plus anything else
-     the change touches (lock file, `.env.example`, the AWS checklist).
-  6. Leave the branch fully ready to merge to main and deploy: every change on it makes sense
-     and agrees with the code around it.
-  7. Commit all the review's changes in one final commit on the branch.
-  8. Once the review is fully addressed and the branch is ready to merge, delete the review
-     file (`docs/reviews/<branch>.md`), in that same final commit.
+- Don't commit or push unless asked. (Addressing a code review is a request for its one commit.)
+- The main branch is `master`.
+- **Code reviews.** "Complete a code review on this branch" (or anything like it) and "address
+  the code review for this branch" (or anything like it) each have one fixed process:
+  **read [docs/code-review.md](docs/code-review.md) before anything else and follow it
+  exactly**. It covers what to review and how deep, the 13 points of emphasis (the owner's
+  standards, plus the code's correctness, safety and quality, read like a senior engineer
+  would), the review file, and the steps for addressing a review through to its final commit,
+  which deletes the review file. **Review files live in
+  `docs/reviews/<branch>.md`** (the current branch's name, `/` turned into `-`, e.g.
+  `docs/reviews/ui-improvements.md`). A review is written there, and addressing a review starts
+  by reading it from there.
+  Never use a built-in or generic review tool in its place (in Claude Code: not the built-in
+  `/code-review`, `/simplify` or `/security-review`). Both jobs are meant to be slow and
+  exhaustive: the owner wants them perfect, not quick. In Claude Code, the project skills
+  `/review-branch` and `/address-review` (`.claude/skills/`) start the same process.
 - Clean up when the task is done. Delete every temporary file you made: scratch scripts,
   timing runs, baselines and before/after output (keep those in the session scratchpad, never
-  in the repo). Also delete a working document once its work is finished: an implementation
-  plan once it's built, or a review file once all its findings are fixed. The finished state
-  lives in the code, its docstrings and these docs, not in leftover notes. The permanent docs
-  stay: AGENTS.md, CLAUDE.md, the READMEs, docs/coding-standards.md and docs/code-review.md.
+  in the repo). Also delete a working document in `docs/plans/`, `docs/research/`,
+  `docs/reviews/` or `docs/notes/` once its work is finished ("Documents for agents" says when).
+  The finished state lives in the code, its docstrings and the permanent docs, not in leftover
+  notes. The permanent docs stay: AGENTS.md, CLAUDE.md, the READMEs, the standing instructions in
+  `docs/` (`docs/*.md`: coding-standards.md, code-review.md, ...) and the project skills in
+  `.claude/skills/`.

@@ -27,6 +27,5 @@ feature = Feature(
     scripts=["funds.js"],
     accent=config.ACCENT,
     home_section="funds/_indexes.html",       # the big indexes' move today
-    config=config,
     link_for=views.link,                      # other pages link to a fund's holdings
 )

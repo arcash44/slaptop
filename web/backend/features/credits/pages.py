@@ -7,10 +7,9 @@ from fastapi import APIRouter, Request
 
 from ...core.navigation import Page
 from ...templating import page_renderer
-from . import config
 
 router = APIRouter(include_in_schema=False)
-render_page = page_renderer(__package__, "credits", cfg=config)
+render_page = page_renderer(__package__, "credits")
 
 
 @router.get("/credits")

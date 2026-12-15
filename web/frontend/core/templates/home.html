@@ -8,17 +8,17 @@
   {# Filled in by js/greeting.js from the visitor's own clock (core/config.py GREETINGS, DATE_FORMAT) #}
   <hgroup class="hero__heading" data-greetings='{{ site.GREETINGS | tojson }}'
           data-date-format='{{ site.DATE_FORMAT | tojson }}'>
-    <h1 class="hero__title" data-greeting></h1>
-    <p class="hero__date"><strong data-date></strong></p>
+    <h1 class="hero__title" data-greeting>{{ site.GREETING_DEFAULT }}</h1>
+    <p class="hero__date" data-date hidden></p>
   </hgroup>
 
   {% if search and search.message %}
   <div class="notice" role="status">
     <strong>{{ search.message }}</strong>
     {% if search.suggestions %}
-    <p class="notice__hint muted">Did you mean:</p>
+    <p class="notice__hint muted">{{ site.NO_MATCH_TEXTS.suggestions }}</p>
     <ul>
-      {% for s in search.suggestions[:5] %}
+      {% for s in search.suggestions %}
       <li><a href="{{ path_for('stock_page', symbol=s.symbol) }}">{{ s.symbol }}</a> <span class="muted">{{ s.display_name }}</span></li>
       {% endfor %}
     </ul>

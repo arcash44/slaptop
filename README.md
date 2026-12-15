@@ -47,7 +47,7 @@ slaptop/
 │   │   ├── core/               THE SHELL: landing page, search, feature discovery, errors,
 │   │   │                       cache / storage / database seams (local by default),
 │   │   │                       background jobs, security headers, versioned static files
-│   │   │                       config.py ← the site-wide text (footer, home-page greetings)
+│   │   │                       config.py ← the app's name, site-wide text, the banner and home-page lists
 │   │   ├── sources/            OUTSIDE DATA: one client per outside service (besides Alpaca)
 │   │   │                       ssga.py (State Street holdings), sec_edgar.py (SEC filings),
 │   │   │                       http.py (the shared HTTP session: timeouts, retries)
@@ -67,6 +67,8 @@ slaptop/
 ├── server/                 HOW IT RUNS: app.py (ASGI entrypoint), logging, /healthz + /readyz,
 │                           warm.py (scheduled precompute), run.sh
 ├── cloud/                  AWS ONLY: Redis/S3 adapters, Docker, static upload (see cloud/README.md)
+├── docs/                   FOR AGENTS: standing instructions (coding-standards.md, code-review.md),
+│                           plus plans/, research/, reviews/, notes/ (see AGENTS.md)
 └── tests/                  project-wide rules (which folder may import which)
 ```
 
@@ -103,7 +105,8 @@ the server. Turn a feature off with `DISABLED_FEATURES=<name>`.
 |---|---|
 | Change colors, fonts, sizes, spacing, dark mode | `web/frontend/core/static/css/themes/default.css` |
 | Restyle the home-page panels / the index ovals / the toggle switch | `components/panel.css` / `components/quotes.css` / `components/toggle.css` (values in the theme) |
-| Choose the banner tabs / the home-page sections and panels, and their order | `BANNER_FEATURES` / `HOME_SECTIONS` and `HOME_PANELS` in `web/backend/core/config.py` |
+| Rename the app | `APP_NAME` in `web/backend/core/config.py` |
+| Choose the banner tabs / the home-page sections and panels / the footer links / the order of links between features' pages for a ticker | `BANNER_FEATURES` / `HOME_SECTIONS` and `HOME_PANELS` / `FOOTER_FEATURES` / `TICKER_LINKS` in `web/backend/core/config.py` |
 | Change how search matches tickers | `alpaca/data_stream/symbols.py` (scoring documented at the top) |
 | Change what counts as a "fund" | `is_fund` in `alpaca/data_stream/symbols.py` |
 | Add a nickname ("google" → GOOGL) | `alpaca/data_stream/symbol_aliases.json` |
@@ -121,7 +124,7 @@ the server. Turn a feature off with `DISABLED_FEATURES=<name>`.
 | Change an algorithm's cited sources ("Method: ..." under its explanation) | `METHOD_SOURCES` in `web/backend/features/algorithms/config.py` |
 | Add a dependency or data source | also list it in `web/backend/features/credits/config.py` (a test checks every package is credited) |
 | Add a chart range, change cache times | `web/backend/features/stocks/config.py` |
-| Change the footer notice, the home-page greetings and date format, robots.txt | `web/backend/core/config.py` |
+| Change the footer notice, the home-page greetings and date format, the search box and error-page words, robots.txt | `web/backend/core/config.py` |
 | Change how long scan results are kept, the per-visitor limit, what's precomputed | `RESULTS_*`, `NEW_RUNS_PER_MINUTE`, `PRECOMPUTE_FUNDS` in `web/backend/features/algorithms/config.py` |
 
 API docs (auto-generated, interactive; turned off when `ENVIRONMENT=production`):

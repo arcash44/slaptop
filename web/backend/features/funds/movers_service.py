@@ -8,7 +8,7 @@ Its own service: its own dependency (prices) and a much shorter cache than the h
 """
 from __future__ import annotations
 
-from typing import Dict, List
+from typing import Dict
 
 from ...core import clock
 from ...core.cache import ttl_cache
@@ -52,16 +52,21 @@ class MoversService:
         }
 
     @ttl_cache(seconds=lambda self: self.cfg.INDEX_REFRESH_SECONDS, prefix="funds.indexes")
-    def indexes(self) -> List[dict]:
+    def indexes(self) -> dict:
         """
-        The INDEX_FUNDS' move since the previous close, in their order: [{symbol, name,
-        change_pct}]. One snapshot request (2 Alpaca calls) per INDEX_REFRESH_SECONDS at most, for
-        every visitor and copy. A fund without a price or previous close is left out.
+        The INDEX_FUNDS' move since the previous close: {"session": "today" or "last" (the market
+        is closed: the last session's move), "delayed" (prices may be up to 15 minutes old),
+        "quotes": [{symbol, name (its FUND_LABELS name), change_pct}] in INDEX_FUNDS order}. One
+        snapshot request (2 Alpaca calls) per INDEX_REFRESH_SECONDS at most, for every visitor and
+        copy. A fund without a price or previous close, or not in the symbol list, is left out.
         """
-        index_funds = self.cfg.INDEX_FUNDS
-        prices = self.market.snapshots([f["symbol"] for f in index_funds], self.cfg.INDEX_REFRESH_SECONDS)
-        return [{**f, "change_pct": p["change_pct"]}
-                for f in index_funds if (p := prices.get(f["symbol"])) and p["change_pct"] is not None]
+        prices = self.market.snapshots(self.cfg.INDEX_FUNDS, self.cfg.INDEX_REFRESH_SECONDS)
+        quotes = [{"symbol": fund.symbol, "name": fund.label, "change_pct": price["change_pct"]}
+                  for symbol in self.cfg.INDEX_FUNDS
+                  if (price := prices.get(symbol)) and price["change_pct"] is not None
+                  and (fund := self.funds.resolve(symbol))]
+        return {"session": "today" if self._traded_today(prices) else "last",
+                "delayed": self.market.delayed, "quotes": quotes}
 
     @staticmethod
     def _traded_today(prices: Dict[str, dict]) -> bool:

@@ -115,7 +115,7 @@
     if (!summary) return;
     const up = summary.change >= 0;
     rangeChange.className = "chart-card__range-change " + (up ? "delta--up" : "delta--down");
-    rangeChange.textContent = `${up ? "▲" : "▼"} ${format.signed(summary.change_pct, 2)}% (${label})`;
+    rangeChange.textContent = `${up ? "▲" : "▼"} ${format.signedPct(summary.change_pct, 2)} (${label})`;
   }
 
   function renderTable(days) {

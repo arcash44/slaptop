@@ -58,7 +58,8 @@
   <footer class="footer">
     <div class="container">
       {{ site.FOOTER }}
-      {% if has_feature("credits") %}<a class="footer__link" href="{{ path_for('credits_page') }}">Credits &amp; licenses</a>{% endif %}
+      {# The feature pages core/config.py FOOTER_FEATURES names #}
+      {% for f in footer %}<a class="footer__link" href="{{ f.link }}">{{ f.title }}</a>{% endfor %}
     </div>
   </footer>
 
