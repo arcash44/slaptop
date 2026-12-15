@@ -9,6 +9,7 @@ import types
 from dataclasses import replace
 
 import pytest
+from markupsafe import escape
 
 from backend.core import clock
 from backend.core.errors import UnknownSymbol
@@ -341,6 +342,29 @@ def test_movers_with_no_prices_or_no_companies():
     assert prices.asked == []                                               # nothing to ask for
     assert {k: data[k] for k in ("session", "covered_weight", "move_pct", "up", "down")} == {
         "session": "last", "covered_weight": 0, "move_pct": 0, "up": [], "down": []}
+
+
+def test_indexes_are_the_index_funds_moves_in_order():
+    prices = Prices({"QQQ": {"change": -2.5, "change_pct": -0.5}, "DIA": {"change": 1.25, "change_pct": 0.3},
+                     "SPY": {"change": None, "change_pct": None}})       # SPY: no previous close
+    service = MoversService(funds=fund_service(scope="indexes"), market=prices)
+    service.cache_scope = "indexes"
+    assert service.indexes() == [{"symbol": "DIA", "name": "Dow Jones", "change_pct": 0.3},
+                                 {"symbol": "QQQ", "name": "Nasdaq-100", "change_pct": -0.5}]
+    assert prices.asked == [(["DIA", "SPY", "QQQ"], config.INDEX_REFRESH_SECONDS)]   # at once
+    service.indexes()
+    assert len(prices.asked) == 1                                           # reused for every visitor
+
+
+def test_indexes_api_and_home_page(client):
+    """The home page's section asks the API every INDEX_REFRESH_SECONDS (core js/quotes.js)."""
+    quotes = client.get("/api/v1/funds/indexes").json()["quotes"]
+    assert [(q["symbol"], q["name"]) for q in quotes] == [(f["symbol"], f["name"]) for f in config.INDEX_FUNDS]
+    assert all(isinstance(q["change_pct"], float) for q in quotes)
+    home = client.get("/").text
+    assert (f'<ul class="quotes" data-quotes="/api/v1/funds/indexes" '
+            f'data-quotes-seconds="{config.INDEX_REFRESH_SECONDS}" '
+            f'aria-label="{escape(config.INDEX_LABEL)}"></ul>') in home
 
 
 def test_movers_api(client):

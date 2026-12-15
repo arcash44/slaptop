@@ -1,0 +1,13 @@
+{# Quotes: a row of ovals that keeps itself up to date, one per price: its name, then its move since
+   the previous close in percent; its border and percent green when up and red when down.
+   Script: js/quotes.js. Styles: components/quotes.css.
+
+     {% from "partials/quotes.html" import quotes %}
+     {{ quotes(api("/funds/indexes"), refresh_seconds=15, label="Today's markets") }}
+
+   url              an API answering {"quotes": [{name, change_pct}, ...]}
+   refresh_seconds  how often it's asked again while the page is in view
+   label            what the row is, for screen readers #}
+{% macro quotes(url, refresh_seconds, label) -%}
+<ul class="quotes" data-quotes="{{ url }}" data-quotes-seconds="{{ refresh_seconds }}" aria-label="{{ label }}"></ul>
+{%- endmacro %}

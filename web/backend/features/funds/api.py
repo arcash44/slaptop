@@ -5,6 +5,7 @@ Funds JSON API (mounted under /api/v1).
     /api/v1/funds/search?q=...         fund suggestions for the search bar
     /api/v1/funds/<FUND>/holdings      every company, largest weight first, with the fund's summary
     /api/v1/funds/<FUND>/movers        today's approximate move and the holdings that moved it
+    /api/v1/funds/indexes              the big indexes' move today, by their funds (the home page)
 """
 from __future__ import annotations
 
@@ -26,6 +27,12 @@ def api_funds():
 def api_fund_search(q: str = Query("", max_length=MAX_QUERY_LENGTH)):
     query = clean_query(q)
     return {"query": query, "results": funds.search(query)}
+
+
+@router.get("/indexes")
+def api_indexes():
+    """502 if Alpaca fails."""
+    return {"quotes": movers.indexes()}
 
 
 @router.get("/{symbol}/holdings")

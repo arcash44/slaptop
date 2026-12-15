@@ -105,6 +105,20 @@ MOVERS_TEXTS = {
 }
 
 
+# ---------------------------------------------------------------- the big indexes
+# Today's move of the big US indexes in percent, on the home page under the date
+# (templates/funds/_indexes.html), through the funds that track them (Alpaca has no index prices),
+# shown by name. Left to right.
+INDEX_FUNDS = [
+    {"symbol": "DIA", "name": "Dow Jones"},
+    {"symbol": "SPY", "name": "S&P 500"},
+    {"symbol": "QQQ", "name": "Nasdaq-100"},
+]
+INDEX_LABEL = "Today's markets"   # what the row is, for screen readers
+INDEX_REFRESH_SECONDS = 15   # how often the home page asks again; each answer is reused this long
+                             # (every visitor and copy): 2 Alpaca calls per this many seconds at most
+
+
 # ---------------------------------------------------------------- fund search
 SEARCH_SUGGESTIONS = 8    # suggestions in the dropdown
 FEATURED_BOOST = 3        # score bonus so ties go to the funds in FUNDS

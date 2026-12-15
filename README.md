@@ -47,7 +47,7 @@ slaptop/
 │   │   ├── core/               THE SHELL: landing page, search, feature discovery, errors,
 │   │   │                       cache / storage / database seams (local by default),
 │   │   │                       background jobs, security headers, versioned static files
-│   │   │                       config.py ← the site-wide text (tagline, footer, home examples)
+│   │   │                       config.py ← the site-wide text (footer, home-page greetings)
 │   │   ├── sources/            OUTSIDE DATA: one client per outside service (besides Alpaca)
 │   │   │                       ssga.py (State Street holdings), sec_edgar.py (SEC filings),
 │   │   │                       http.py (the shared HTTP session: timeouts, retries)
@@ -102,12 +102,12 @@ the server. Turn a feature off with `DISABLED_FEATURES=<name>`.
 | I want to... | Edit |
 |---|---|
 | Change colors, fonts, sizes, spacing, dark mode | `web/frontend/core/static/css/themes/default.css` |
-| Restyle the home-page panels / the toggle switch | `components/panel.css` / `components/toggle.css` (values in the theme) |
-| Choose the banner tabs / the home-page panels, and their order | `BANNER_FEATURES` / `HOME_PANELS` in `web/backend/core/config.py` |
+| Restyle the home-page panels / the index ovals / the toggle switch | `components/panel.css` / `components/quotes.css` / `components/toggle.css` (values in the theme) |
+| Choose the banner tabs / the home-page sections and panels, and their order | `BANNER_FEATURES` / `HOME_SECTIONS` and `HOME_PANELS` in `web/backend/core/config.py` |
 | Change how search matches tickers | `alpaca/data_stream/symbols.py` (scoring documented at the top) |
 | Change what counts as a "fund" | `is_fund` in `alpaca/data_stream/symbols.py` |
 | Add a nickname ("google" → GOOGL) | `alpaca/data_stream/symbol_aliases.json` |
-| Change the funds in the toggle, page text, table options, the movers card (`MOVERS_*`) | `web/backend/features/funds/config.py` |
+| Change the funds in the toggle, page text, table options, the movers card (`MOVERS_*`), the home page's index funds (`INDEX_*`) | `web/backend/features/funds/config.py` |
 | Add a holdings source (Vanguard, iShares, ...) | a file in `web/backend/sources/` + a line in `SOURCES` there + a line in `ISSUER_SOURCES` (funds/config.py) |
 | Add any other outside service | a file in `web/backend/sources/` (rules in `sources/__init__.py`), called from a feature's `service.py` |
 | Change which fund stands in for VOO, QQQ, SOXX, ... (on every page) | `STAND_INS` in `web/backend/features/funds/config.py` |
@@ -121,7 +121,7 @@ the server. Turn a feature off with `DISABLED_FEATURES=<name>`.
 | Change an algorithm's cited sources ("Method: ..." under its explanation) | `METHOD_SOURCES` in `web/backend/features/algorithms/config.py` |
 | Add a dependency or data source | also list it in `web/backend/features/credits/config.py` (a test checks every package is credited) |
 | Add a chart range, change cache times | `web/backend/features/stocks/config.py` |
-| Change the tagline, footer notice, home-page examples, robots.txt | `web/backend/core/config.py` |
+| Change the footer notice, the home-page greetings and date format, robots.txt | `web/backend/core/config.py` |
 | Change how long scan results are kept, the per-visitor limit, what's precomputed | `RESULTS_*`, `NEW_RUNS_PER_MINUTE`, `PRECOMPUTE_FUNDS` in `web/backend/features/algorithms/config.py` |
 
 API docs (auto-generated, interactive; turned off when `ENVIRONMENT=production`):

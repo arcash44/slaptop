@@ -21,7 +21,8 @@ In every template:
     links_for(symbol)
                  the other features' pages for a ticker (Feature.link_for): [(url, text), ...]
     has_feature(key), site (core/config.py: site.APP_NAME, ...), theme, features,
-    banner, home_panels (the features the banner and the home page show, core/config.py)
+    banner, home_sections, home_panels (the features the banner and the home page show,
+                 core/config.py)
 """
 from __future__ import annotations
 
@@ -134,10 +135,12 @@ def configure(features) -> None:
     """Read the settings and the feature list into the template globals (main.create_app)."""
     templates.env.globals.update(theme=get_settings().theme, features=features,
                                  banner=features_named(features, site.BANNER_FEATURES),
+                                 home_sections=features_named(features, site.HOME_SECTIONS),
                                  home_panels=features_named(features, site.HOME_PANELS))
 
 
 templates.env.filters.update(money=money, signed=signed, compact=compact, percent=percent)
 templates.env.globals.update(asset=asset, path_for=path_for, path_prefix=path_prefix, api=api,
                              links_for=links_for, has_feature=has_feature,
-                             site=site, theme="default", features=[], banner=[], home_panels=[])
+                             site=site, theme="default", features=[], banner=[], home_sections=[],
+                             home_panels=[])

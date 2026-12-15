@@ -24,8 +24,8 @@ one in each tree, so backend and frontend stay separate:
 At startup discover_features() imports every backend feature package, and
 main.py mounts its routes, templates, and static files, then calls each feature's
 startup() (checks and registrations: importing a feature does nothing else). Which features
-the banner and the home page show, and in what order, is core/config.py's BANNER_FEATURES
-and HOME_PANELS (features_named()).
+the banner and the home page show, and in what order, is core/config.py's BANNER_FEATURES,
+HOME_SECTIONS and HOME_PANELS (features_named()).
 
 Features link to each other without knowing each other: a feature's link_for(request, symbol)
 gives its page for a ticker ((url, text), or None), and a page shows the other features'
@@ -41,7 +41,7 @@ import logging
 import pkgutil
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, List, Optional, Tuple
+from typing import Any, Callable, List, Optional, Tuple
 
 from fastapi import APIRouter, Request
 
@@ -63,6 +63,9 @@ class Feature:
     styles: List[str] = field(default_factory=list)   # CSS files in its frontend static/
     scripts: List[str] = field(default_factory=list)  # JS files in its frontend static/
     accent: str = ""                      # theme token for its panel icon, e.g. "--panel-accent-funds"
+    home_section: str = ""                # its template shown on the home page under the date
+                                          # (core/config.py HOME_SECTIONS), e.g. "funds/_indexes.html"
+    config: Any = None                    # its config.py, which its home_section reads as `cfg`
     img_sources: List[str] = field(default_factory=list)   # outside image URLs its pages show
                                           # (allowed by the Content-Security-Policy, core/security.py)
     jobs: List[Callable[[], None]] = field(default_factory=list)   # precomputing run on a
@@ -133,7 +136,7 @@ def discover_features(disabled=()) -> List[Feature]:
 
 
 def features_named(features: List[Feature], keys: List[str]) -> List[Feature]:
-    """The features a core/config.py list names (BANNER_FEATURES, HOME_PANELS), in its order.
-    A turned-off feature is left out."""
+    """The features a core/config.py list names (BANNER_FEATURES, HOME_SECTIONS, HOME_PANELS), in
+    its order. A turned-off feature is left out."""
     by_key = {f.key: f for f in features}
     return [by_key[key] for key in keys if key in by_key]

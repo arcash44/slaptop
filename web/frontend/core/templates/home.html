@@ -5,7 +5,12 @@
 
 {% block content %}
 <section class="hero">
-  <h1 class="hero__title">{{ site.TAGLINE }}</h1>
+  {# Filled in by js/greeting.js from the visitor's own clock (core/config.py GREETINGS, DATE_FORMAT) #}
+  <hgroup class="hero__heading" data-greetings='{{ site.GREETINGS | tojson }}'
+          data-date-format='{{ site.DATE_FORMAT | tojson }}'>
+    <h1 class="hero__title" data-greeting></h1>
+    <p class="hero__date"><strong data-date></strong></p>
+  </hgroup>
 
   {% if search and search.message %}
   <div class="notice" role="status">
@@ -19,15 +24,12 @@
     </ul>
     {% endif %}
   </div>
-  {% else %}
-  <p class="hero__examples">
-    Try
-    {# core/config.py HOME_EXAMPLES: a ticker (all caps) opens its page; anything else is searched #}
-    {% for example in site.HOME_EXAMPLES %}
-    <a href="{{ path_for('stock_page', symbol=example) if example.isupper() else path_for('search_page') ~ '?' ~ ({'q': example} | urlencode) }}">{{ example }}</a>
-    {% endfor %}
-  </p>
   {% endif %}
+
+  {# Each core/config.py HOME_SECTIONS feature's own section (Feature.home_section), with its config #}
+  {% for f in home_sections %}
+  {% with cfg=f.config %}{% include f.home_section %}{% endwith %}
+  {% endfor %}
 </section>
 
 {# One panel per feature in core/config.py HOME_PANELS, stacked in that order #}
@@ -42,3 +44,5 @@
 </section>
 {% endif %}
 {% endblock %}
+
+{% block scripts %}<script src="{{ asset('js/greeting.js') }}" defer></script>{% endblock %}

@@ -7,7 +7,6 @@ from __future__ import annotations
 
 # ---------------------------------------------------------------- the site
 APP_NAME = "slaptop"            # the banner, page titles, link previews, the API docs, /healthz
-TAGLINE = "Look up any US stock or ETF."
 DESCRIPTION = ("Stock prices and charts, what's inside the big index funds, and signals "
                "like P/E and Fibonacci run across a whole fund.")   # search engines, link previews
 
@@ -33,14 +32,24 @@ REQUEST_MESSAGES = {
 BANNER_FEATURES = ["funds", "algorithms"]
 
 # ---------------------------------------------------------------- landing page
+# The page, top to bottom: the greeting and today's date, each HOME_SECTIONS feature's section,
+# then the HOME_PANELS.
+
+# The greeting, by the visitor's own clock (js/greeting.js): each starts at its hour (0-23) and
+# lasts until the next one; before the first, the last one still holds (late night is evening).
+GREETINGS = [[5, "Good morning"], [12, "Good afternoon"], [17, "Good evening"]]
+# Today's date under it, in bold, in the visitor's time zone (Intl.DateTimeFormat options):
+# "Tuesday, December 15, 2026".
+DATE_FORMAT = {"weekday": "long", "month": "long", "day": "numeric", "year": "numeric"}
+
+# The features whose own section (their Feature.home_section) shows under the date, by feature
+# key, top to bottom. A turned-off feature is left out.
+HOME_SECTIONS = ["funds"]
+
 # The panels stacked on the home page, by feature key, top to bottom: each shows the feature's
 # icon, TITLE and DESCRIPTION (its config.py) and links to its page. A turned-off feature is
 # left out.
 HOME_PANELS = ["funds", "algorithms"]
-
-# "Try ..." links under the search box. A ticker (all caps) opens its page directly; anything
-# else goes through search, as if typed.
-HOME_EXAMPLES = ["AAPL", "NVDA", "SPY", "tesla"]
 
 # ---------------------------------------------------------------- search engines
 ROBOTS = "User-agent: *\nDisallow: /api/\nDisallow: /search\n"     # served at /robots.txt

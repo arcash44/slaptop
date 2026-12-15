@@ -38,6 +38,15 @@ def test_home_stacks_a_panel_per_home_panels_feature(client):
         assert f'<span class="panel__description">{escape(f.description)}</span>' in shown, f.key
 
 
+def test_home_greets_by_the_visitors_clock(client):
+    """greeting.js's hours and words, and the date's format (core/config.py), under the banner."""
+    html = client.get("/").text
+    assert data_texts(html, "data-greetings") == site.GREETINGS
+    assert data_texts(html, "data-date-format") == site.DATE_FORMAT
+    assert '<h1 class="hero__title" data-greeting></h1>' in html and "<strong data-date></strong>" in html
+    assert "/static/js/greeting.js?v=" in html
+
+
 def test_every_page_has_the_banner(client):
     """The app's name, core/config.py BANNER_FEATURES in order (so every key is a real
     feature), then the search bar (focused on the home page only) and the light/dark switch."""

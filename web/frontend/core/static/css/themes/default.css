@@ -68,6 +68,15 @@
   --panel-accent-algorithms: #b7791f;        /* Algorithms panel icon color */
   --chip-symbol-opacity: 0.7;                /* ticker shown beside a fund button label */
 
+  /* ---- Quotes (components/quotes.css: the home page's index ovals) ------- */
+  --quote-up:      var(--color-up);         /* the oval's border and percent, when up */
+  --quote-down:    var(--color-down);       /* ... and when down */
+  --quote-flat:    var(--color-border);     /* the border when unchanged */
+  --quote-border-width: 3px;
+  --quote-padding: var(--space-2) var(--space-4);
+  --quote-radius:  999px;                   /* fully rounded ends: an oval */
+  --quote-gap:     var(--space-3);          /* between ovals */
+
   /* ---- Toggle switch (segmented control, e.g. fund picker) ------------- */
   --toggle-track-bg:     var(--color-surface-2);
   --toggle-thumb-bg:     var(--color-surface);

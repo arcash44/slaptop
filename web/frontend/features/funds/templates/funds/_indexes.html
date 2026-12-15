@@ -1,0 +1,4 @@
+{# Its home-page section (Feature.home_section): the big indexes' move today, through the funds
+   that track them (config.py INDEX_FUNDS), kept up to date by core js/quotes.js #}
+{% from "partials/quotes.html" import quotes %}
+{{ quotes(api("/funds/indexes"), refresh_seconds=cfg.INDEX_REFRESH_SECONDS, label=cfg.INDEX_LABEL) }}
