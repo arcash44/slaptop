@@ -126,7 +126,7 @@ secrets come from Secrets Manager, never baked into the image.
 | `SEC_USER_AGENT` | **required** for P/E | `"slaptop <contact email>"`; the SEC refuses requests without it. Locally in `slaptop/.env` |
 | `DATABASE_URL` | RDS Postgres URL (**secret**) | `postgres://...` works; driver installed from `cloud/requirements.txt` |
 | `CACHE_URL` | `redis://<elasticache>:6379/0` once there are 2+ copies (and on the precompute task) | shared cache so copies don't repeat Alpaca/SEC calls, and the shared call budgets (Alpaca, SEC, per-visitor scans; `web/backend/core/budget.py`). Redis 5+ |
-| `STORAGE_URL` | `s3://<bucket>/cache` | fund holdings, SEC earnings (frames, per-company filings `sec/companies/<cik>/<concept>.json`, and one EPS index: `sec/eps-index.json`, rebuilt daily), scan results, the RS reference (`algorithms/strength/<fund>.json`) and earlier days' prices (`algorithms/prices/<series>/`, one file per company and series, rewritten daily); IAM role needs read/write on that prefix |
+| `STORAGE_URL` | `s3://<bucket>/cache` | fund holdings, SEC earnings (frames, per-company filings `sec/companies/<cik>/<concept>.json`, and one EPS index: `sec/eps-index.json`, rebuilt daily), scan results (`algorithms/results/v<RESULTS_FORMAT>/`: a new folder whenever the results' shape changes; old ones are never read again, so add an S3 lifecycle rule expiring them), the RS reference (`algorithms/strength/<fund>.json`) and earlier days' prices (`algorithms/prices/<series>/`, one file per company and series, rewritten daily); IAM role needs read/write on that prefix |
 | `STATIC_URL` | `https://<cloudfront>/static` (optional) | after `cloud/scripts/collect_static.py` + `aws s3 sync` |
 | `DATA_STREAM_CACHE_DIR` | Dockerfile: `/tmp/slaptop-cache` | daily symbol list; per container, rebuilt on start |
 | `ENVIRONMENT` | `production` (Dockerfile) | shown by `/healthz` |
@@ -250,22 +250,24 @@ where the file is.
 - Never paste API keys into chat or code. Keys live in `alpaca/.env` (git-ignored); other
   local settings (e.g. `SEC_USER_AGENT`) in `slaptop/.env` (git-ignored).
 - New setting or outside service? Add it to `.env.example` AND the "Moving to AWS" checklist above.
-- Don't commit or push unless asked. (Addressing a code review is a request for its one commit.)
-- The main branch is `master`.
-- **Code reviews.** "Complete a code review on this branch" (or anything like it) and "address
-  the code review for this branch" (or anything like it) each have one fixed process:
-  **read [docs/code-review.md](docs/code-review.md) before anything else and follow it
-  exactly**. It covers what to review and how deep, the 13 points of emphasis (the owner's
-  standards, plus the code's correctness, safety and quality, read like a senior engineer
-  would), the review file, and the steps for addressing a review through to its final commit,
-  which deletes the review file. **Review files live in
-  `docs/reviews/<branch>.md`** (the current branch's name, `/` turned into `-`, e.g.
-  `docs/reviews/ui-improvements.md`). A review is written there, and addressing a review starts
-  by reading it from there.
-  Never use a built-in or generic review tool in its place (in Claude Code: not the built-in
-  `/code-review`, `/simplify` or `/security-review`). Both jobs are meant to be slow and
-  exhaustive: the owner wants them perfect, not quick. In Claude Code, the project skills
-  `/review-branch` and `/address-review` (`.claude/skills/`) start the same process.
+- Don't commit or push unless asked.
+- Code reviews: follow [docs/code-review.md](docs/code-review.md) (the owner's points of
+  emphasis and the review file format). A review changes no code; it writes
+  `docs/reviews/<branch>.md`.
+- Addressing a code review (implementing the fixes in `docs/reviews/<branch>.md`):
+  1. Follow every instruction in the review file, including its "Order of work".
+  2. Address every finding, nits included. Skip nothing: each one ends fixed, or (only where
+     the review itself says no change unless the owner asks) explicitly answered.
+  3. Take your time. Every fix is written the best way, by the rules above, not the quickest.
+  4. When every finding is addressed, do one final scan of the whole branch
+     (`git diff master...HEAD`) against docs/code-review.md's points of emphasis.
+  5. Run every check a merge needs: the full suite with coverage at 100%, plus anything else
+     the change touches (lock file, `.env.example`, the AWS checklist).
+  6. Leave the branch fully ready to merge to master and deploy: every change on it makes sense
+     and agrees with the code around it.
+  7. Commit all the review's changes in one final commit on the branch.
+  8. Once the review is fully addressed and the branch is ready to merge, delete the review
+     file (`docs/reviews/<branch>.md`), in that same final commit.
 - Clean up when the task is done. Delete every temporary file you made: scratch scripts,
   timing runs, baselines and before/after output (keep those in the session scratchpad, never
   in the repo). Also delete a working document in `docs/plans/`, `docs/research/`,

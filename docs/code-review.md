@@ -6,58 +6,8 @@ first: the five goals and the coding rules are the bar every finding is measured
 
 Every review does two jobs, and both get full weight:
 
-1. **The owner's standards.** Hunt hard for anything that breaks the five goals, the coding
-   rules, the framework (services, features, sources, config, components, themes, URLs) or the
-   owner's expectations. These are the owner's own rules, and a generic reviewer would miss
-   them.
-2. **The code itself.** Read it the way a senior engineer reviews a colleague's pull request:
-   is it correct, safe, professional, clean and readable? Trace the logic, try the edge cases,
-   follow the failures, and find the bugs. Code that follows every rule but doesn't work, or
-   works but is hard to read, fails the review.
-
-A review that only checks the rules, or only hunts bugs, is half a review.
-
-## When this applies
-
-- **"Complete a code review on this branch"**, "review this branch", "do a code review" and
-  anything like it: follow [Doing a review](#doing-a-review).
-- **"Address the code review for this branch"**, "fix the review", "implement the review" and
-  anything like it: follow [Addressing a review](#addressing-a-review).
-
-## Where review files live
-
-**One file per branch: `docs/reviews/<branch>.md`**, where `<branch>` is the output of
-`git branch --show-current`, with any `/` turned into `-`. For example, the review of the branch
-`ui-improvements` is `docs/reviews/ui-improvements.md`, and the review of `feature/watchlist` is
-`docs/reviews/feature-watchlist.md`.
-
-- **After doing a review**, write it there (create `docs/reviews/` if it doesn't exist). Nowhere
-  else: not the repo root, not a scratch folder, not only in chat. If the file already exists,
-  read it first: replace it if its findings are all fixed, otherwise ask the owner whether to
-  replace it or add to it.
-- **When addressing a review**, look there first. If it isn't there, list `docs/reviews/` and
-  ask the owner which file to use. Never address a review of another branch without asking.
-- Writing a review doesn't commit it (the owner decides). The file stays on the branch until
-  the final commit that addresses it deletes it, so `docs/reviews/` is always empty on `master`.
-
-A request for a code review always means this process. Never use a built-in or generic
-review tool instead (in Claude Code: not the built-in `/code-review`, `/simplify` or
-`/security-review` skills). Their checks are not these, and their output is not the review file.
-
-Both jobs are meant to take a long time. The owner wants them done perfectly, not quickly: read
-everything, check everything, and never trade depth for speed. If a step is too big for one
-pass, do it in several; don't skip it.
-
-## Doing a review
-
-### What to review
-
-- **The whole branch, not the last commit.** The main branch is `master`. Review
-  `git diff master...HEAD` **and** any uncommitted or untracked changes (`git status`,
-  `git diff`, `git diff --cached`): the review covers the branch as it will be merged. Say in the
-  summary which commit was reviewed and whether uncommitted work was included.
-- **Every new or edited line**, in code, templates, CSS, JS, tests, docs and config, with no
-  exceptions. Read every changed file in full, not only the hunks.
+- **The whole branch, not the last commit.** Diff against the master branch
+  (`git diff master...HEAD`), and read every changed file in full, not only the hunks.
 - **The code the change touches.** Callers, callees, templates, JS, CSS, tests and docs of
   anything that changed. A change is only done when everything around it agrees with it.
 - **Don't change code during a review.** The only output is the review file (below).
