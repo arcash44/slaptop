@@ -41,7 +41,8 @@
 
   <div class="funds__state" data-fund-state>{{ cfg.HOLDINGS_TEXTS.loading }}</div>
 
-  <table class="data-table funds__table" data-fund-table hidden>
+  <table class="data-table funds__table" data-fund-table hidden
+         data-columns='{{ cfg.HOLDINGS_COLUMNS.keys() | list | tojson }}'>
     <thead>
       <tr>
         {% for key, label in cfg.HOLDINGS_COLUMNS.items() %}

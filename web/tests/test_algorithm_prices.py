@@ -186,14 +186,17 @@ def test_keeps_the_longest_history_and_a_size_cap():
 
 
 # ---------------------------------------------------------------- earlier days, in storage
-def stored_on(day: date, symbols=("AAPL", "MSFT"), series=DAILY) -> None:
-    """Make each company's stored copy look as if it was stored on an earlier `day`: only the
-    bars that were final then."""
+def stored_on(day: date, symbols=("AAPL", "MSFT"), series=DAILY, downloaded: date = None) -> None:
+    """Make each company's stored copy look as if it was stored on an earlier `day` (its window
+    the same length, ending then), with only the bars that were final then, and last downloaded
+    in full on `downloaded` (default: that day)."""
     for symbol in symbols:
         key = PriceService._key(symbol, series)
         kept = storage.read_json(key)
         final = [bar for bar in kept["bars"] if bar[0] < series.current_start(day).toordinal()]
-        storage.write_json(key, {**kept, "day": day.isoformat(), "bars": final})
+        start = date.fromisoformat(kept["start"]) - (date.fromisoformat(kept["day"]) - day)
+        storage.write_json(key, {**kept, "day": day.isoformat(), "start": start.isoformat(),
+                                 "downloaded": (downloaded or day).isoformat(), "bars": final})
 
 
 def test_earlier_days_are_shared_through_storage_for_the_day():
@@ -202,8 +205,9 @@ def test_earlier_days_are_shared_through_storage_for_the_day():
     today = clock.market_today()
     downloaded = PriceService(Market()).bars(["AAPL", "MSFT"], 30)
     kept = storage.read_json(PriceService._key("AAPL", DAILY))
-    assert set(kept) == {"day", "start", "bars"}
-    assert kept["day"] == today.isoformat() and kept["start"] == (today - timedelta(days=30)).isoformat()
+    assert set(kept) == {"day", "start", "downloaded", "bars"}
+    assert kept["day"] == kept["downloaded"] == today.isoformat()
+    assert kept["start"] == (today - timedelta(days=30)).isoformat()
     assert all(d < today.toordinal() for d, *_ in kept["bars"])                 # earlier days only
     alpaca = Market()
     again = PriceService(alpaca).bars(["AAPL", "MSFT"], 30)
@@ -215,7 +219,8 @@ def test_earlier_days_are_shared_through_storage_for_the_day():
 
 def test_an_earlier_days_copy_is_extended_with_one_short_request():
     """Stored on an earlier day, with no split or dividend since: one batched request from that
-    day on, and the same bars as a full download. The copy is then stored again, as of today."""
+    day on, and the same bars as a full download. The copy is then stored again, as of today,
+    still last downloaded in full when it was."""
     today = clock.market_today()
     full = PriceService(Market()).bars(["AAPL", "MSFT"], 30)
     stored_on(today - timedelta(days=3))
@@ -225,7 +230,24 @@ def test_an_earlier_days_copy_is_extended_with_one_short_request():
     assert extended == full
     kept = storage.read_json(PriceService._key("AAPL", DAILY))
     assert kept["day"] == today.isoformat() and kept["start"] == (today - timedelta(days=30)).isoformat()
+    assert kept["downloaded"] == (today - timedelta(days=3)).isoformat()
     assert [d for d, *_ in kept["bars"]] == full["AAPL"].before(today).days.tolist()
+
+
+def test_an_extended_copy_keeps_its_length_in_storage_and_memory():
+    """Extending moves a copy's window forward (its first day by the days since it was stored),
+    so neither the stored file nor the kept prices grow by a bar a day."""
+    today = clock.market_today()
+    PriceService(Market()).bars(["AAPL"], 40)
+    stored_on(today - timedelta(days=3), symbols=["AAPL"])
+    key = PriceService._key("AAPL", DAILY)
+    storage.write_json(key, {**storage.read_json(key), "start": (today - timedelta(days=33)).isoformat()})
+    prices = PriceService(Market())
+    prices.bars(["AAPL"], 30)
+    kept = storage.read_json(key)
+    assert kept["start"] == (today - timedelta(days=30)).isoformat()
+    assert min(d for d, *_ in kept["bars"]) >= (today - timedelta(days=30)).toordinal()
+    assert prices._prices[("daily", "AAPL")].bars.days[0] >= (today - timedelta(days=30)).toordinal()
 
 
 @pytest.mark.parametrize("action,series,shifted", [
@@ -253,9 +275,9 @@ def test_a_split_or_dividend_since_the_copy_downloads_that_company_in_full(fake_
         assert alpaca.calls == [["AAPL", "MSFT"]] and alpaca.starts == [extended_from]
 
 
-def test_an_action_on_the_day_the_copy_was_stored_counts_and_an_older_one_doesnt(fake_market, monkeypatch):
-    """Alpaca may adjust a day's prices after the copy was written that day, so an action on the
-    copy's own day downloads in full too; one from before it was already in the copy."""
+def test_an_action_on_the_day_of_the_last_full_download_counts_and_an_older_one_doesnt(fake_market, monkeypatch):
+    """Alpaca may adjust a day's prices after that day's download, so an action on the day of the
+    copy's last full download downloads in full again; one from before it was already in the copy."""
     today = clock.market_today()
     stored_day = today - timedelta(days=3)
     PriceService(Market()).bars(["AAPL", "MSFT"], 30)
@@ -265,6 +287,34 @@ def test_an_action_on_the_day_the_copy_was_stored_counts_and_an_older_one_doesnt
     alpaca = Market()
     PriceService(alpaca).bars(["AAPL", "MSFT"], 30)
     assert alpaca.calls == [["MSFT"], ["AAPL"]]
+
+
+def test_an_action_recorded_after_a_later_extension_still_downloads_in_full(fake_market, monkeypatch):
+    """Downloaded in full 3 days ago and extended yesterday; then Alpaca records a dividend that
+    took effect 2 days ago. It's after the last full download, so the company downloads in full."""
+    today = clock.market_today()
+    PriceService(Market()).bars(["AAPL", "MSFT"], 30)
+    stored_on(today - timedelta(days=1), downloaded=today - timedelta(days=3))
+    monkeypatch.setattr(fake_market.corporate_actions, "market_dividends",
+                        [("AAPL", 0.25, today - timedelta(days=2))])
+    alpaca = Market()
+    PriceService(alpaca).bars(["AAPL", "MSFT"], 30)
+    assert alpaca.calls == [["MSFT"], ["AAPL"]]
+    assert alpaca.starts[-1] == today - timedelta(days=30)
+    assert storage.read_json(PriceService._key("AAPL", DAILY))["downloaded"] == today.isoformat()
+
+
+def test_a_history_first_downloaded_more_than_the_limit_ago_downloads_in_full_even_if_extended_daily():
+    today = clock.market_today()
+    PriceService(Market()).bars(["AAPL"], 60)
+    limit = config.PRICES_APPEND_MAX_DAYS
+    stored_on(today - timedelta(days=1), symbols=["AAPL"], downloaded=today - timedelta(days=limit + 1))
+    alpaca = Market()
+    PriceService(alpaca).bars(["AAPL"], 60)
+    assert alpaca.starts == [today - timedelta(days=60)]
+    stored_on(today - timedelta(days=1), symbols=["AAPL"], downloaded=today - timedelta(days=limit))
+    PriceService(alpaca).bars(["AAPL"], 60)                                  # at the limit: extended
+    assert alpaca.starts[-1] == today - timedelta(days=1)
 
 
 def test_a_copy_older_than_the_append_limit_downloads_in_full():
@@ -329,15 +379,17 @@ def test_weekly_bars_are_extended_across_a_monday_without_a_repeat_or_a_gap(monk
 
 
 def test_copies_in_an_older_format_are_never_read():
-    """Stored files are kept under PRICES_FORMAT: an older version's file (here, the first
-    format's place and shape) is simply not there for this code, so the company is downloaded in
-    full once and stored in today's format."""
+    """Stored files are kept under PRICES_FORMAT: an older version's file (the first format's
+    place and shape, and v2's, without "downloaded") is simply not there for this code, so the
+    company is downloaded in full once and stored in today's format."""
     today = clock.market_today()
     storage.write_json("algorithms/prices/daily/AAPL.json", {"day": today.isoformat(), "days": 30, "bars": []})
+    storage.write_json("algorithms/prices/v2/daily/AAPL.json", {
+        "day": today.isoformat(), "start": (today - timedelta(days=30)).isoformat(), "bars": []})
     alpaca = Market()
     assert PriceService(alpaca).bars(["AAPL"], 30)["AAPL"]
     assert alpaca.starts == [today - timedelta(days=30)]
-    assert set(storage.read_json(PriceService._key("AAPL", DAILY))) == {"day", "start", "bars"}
+    assert set(storage.read_json(PriceService._key("AAPL", DAILY))) == {"day", "start", "downloaded", "bars"}
 
 
 def test_kept_prices_never_wait_for_another_download():

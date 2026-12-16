@@ -285,6 +285,66 @@ item 5 lists the code changes.
 **Done when:** every index label on the site is either the index's own data (licensed) or
 clearly says which fund shows it.
 
+### F6. Dependency: sectors now hang on twelve State Street files whose format keeps changing (found 2026-12-15)
+
+Found in the review of branch `third-part-improvments`. State Street has changed its holdings
+files twice that we know of: the download address moved (`sources/ssga.py` `URL`), and the
+`Sector` column now says `-` for almost every fund. The branch works around the second by taking
+each company's sector from the eleven Select Sector SPDR funds plus MDY
+(`features/funds/config.py` `SECTOR_FUNDS`, `SECTOR_GIVING_FUNDS`;
+`features/funds/service.py` `FundsService.sector_lookup`). So every fund page's sector buttons
+now depend on twelve more State Street downloads.
+
+**Why it will matter.** When a file moves or changes shape again, `sector_lookup` logs a
+warning and every company quietly shows as "Other": the page still works, so nobody notices.
+Privately the owner will see it; publicly, visitors will see a fund page with no sector buttons
+for days. The scheduled precompute won't show it either: its sector job
+(`features/funds/__init__.py`, `jobs=[funds.sector_lookup]`) never fails, because
+`sector_lookup` turns each fund's failure into that warning, so `python -m server.warm` exits 0
+even when every sector fund failed. Watch the warning, not the job's exit code.
+
+**Where:** `sources/ssga.py` (`Ssga.download`, the parser), `features/funds/service.py`
+(`sector_lookup`, `_fund_sectors`), `web/tests/test_issuers_live.py` (`pytest -m live`).
+
+**Options:**
+1. **Alarm on it (recommended for launch).** A CloudWatch metric filter on the
+   "Sectors from ... unavailable" warning, and a live test that checks one Select Sector file
+   still parses with holdings (`pytest -m live`, run before each deploy).
+2. **Get sectors from the licensed provider** (section 3): GICS sectors per company, every fund
+   and small caps included, which also resolves L3's sector part.
+
+**Owner's decision:** none yet.
+
+**Done when:** a broken sector source raises an alarm (or sectors come from the licensed
+provider).
+
+### F7. Security: per-visitor limits count an IP address, not a visitor (found 2026-12-15)
+
+Found in the review of branch `third-part-improvments`. The per-visitor limits
+(`NEW_RUNS_PER_MINUTE`, and the branch's new `NEW_LOOKUPS_PER_MINUTE` in
+`features/stocks/config.py`) count by `core/throttle.client_ip`, one address each.
+
+**Why it will matter.** Publicly, two things break it:
+- **Many visitors behind one address** (an office, a university, mobile carriers' shared NAT)
+  share one allowance: 30 new stock lookups a minute between all of them, so real visitors get
+  "Too many new stock lookups" on a busy day.
+- **One visitor with many addresses**: an IPv6 visitor usually controls a whole /64 (2^64
+  addresses), so a script can rotate addresses and never hit the limit. Only the WAF rule (F3)
+  and the shared Alpaca budget stand behind it.
+
+**Where:** `web/backend/core/throttle.py` (`client_ip`, `limit`), `core/budget.py`.
+
+**Options:**
+1. **Count IPv6 by its /64 prefix (recommended now, small):** in `client_ip`, turn an IPv6
+   address into its /64 network before it becomes a key.
+2. **Count signed-in accounts** once `features/accounts/` exists, with a higher allowance than
+   anonymous addresses.
+3. Raise the anonymous allowance and rely on the WAF rule and the shared Alpaca budget.
+
+**Owner's decision:** none yet.
+
+**Done when:** IPv6 is counted per /64 and the limits are reviewed with accounts in place.
+
 ---
 
 ## 3. Moving to a licensed data provider: what it takes
@@ -304,6 +364,7 @@ when code it names moves, or a new feature starts using market data, update it i
 | F1 Alpaca free-plan limits | the provider's plan sets the limit instead |
 | F2 issuers block downloads | one ETF-holdings source for every issuer (QQQ, VOO, IWM, ...) |
 | F5 indexes shown through ETFs | honest labels, and index levels or constituents where the licence allows |
+| F6 sectors from twelve State Street files | sectors per company from the provider, not from fund files |
 
 The SEC stays for earnings (public domain, free, already used well). After the switch slaptop
 has **two** outside sources instead of four.
@@ -406,7 +467,7 @@ import `data_stream`**: `web/backend/sources/market.py` (`MarketData`), `web/bac
    `FundsService.sector_lookup`) and its tests (rule 2).
 7. **Logos**: the L2 design (downloaded by the server, kept in storage, served from our origin).
 8. **Words and labels**: the "delayed" note, `price_source` labels ("iex", "delayed_sip" are
-   Alpaca feed names: `features/stocks/config.py` `STATUS_TEXTS`) and the stock page's price
+   Alpaca feed names: `features/stocks/config.py` `FEED_TEXTS`) and the stock page's price
    status, to match the new plan. The Credits page
    gets the provider's attribution exactly as the contract words it. Remove Alpaca and State
    Street from it if they're no longer used.

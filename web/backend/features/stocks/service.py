@@ -12,18 +12,18 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import asdict
-from datetime import datetime
+from datetime import date, datetime
 from typing import Dict, List, Optional, Tuple
 
 import pandas as pd
 from fastapi import Request
 
 from ...core import clock, navigation, throttle
+from ...core import config as site
 from ...core.cache import ttl_cache
 from ...core.errors import BadRequest, TooManyRequests, UpstreamError
 from ...core.navigation import Page
 from ...sources import Company, MarketData, market
-from ...sources.market import MARKET_DATA_ERROR
 from . import config
 from .config import ChartRange
 
@@ -128,7 +128,7 @@ class StocksService:
         Raises UpstreamError if Alpaca has no price for this listed ticker."""
         snap = self.market.snapshots([company.symbol], self.cfg.QUOTE_CACHE_SECONDS).get(company.symbol)
         if snap is None:
-            raise UpstreamError(MARKET_DATA_ERROR)
+            raise UpstreamError(site.MARKET_TEXTS["failed"])
         is_open = self.market.clock()["is_open"]
         price_time = datetime.fromisoformat(snap["price_time"]) if snap["price_time"] else None
         return {
@@ -136,9 +136,27 @@ class StocksService:
             "name": company.display_name,
             "exchange": company.exchange,
             **{field: snap[field] for field in QUOTE_FIELDS},
-            "status": price_status(price_time, snap["price_source"], is_open, self.cfg.STATUS_TEXTS),
+            "status": self._price_status(price_time, snap["price_source"], is_open),
             "market_open": is_open,
         }
+
+    def _price_status(self, price_time: Optional[datetime], source: Optional[str], is_open: bool) -> str:
+        """How current the price is, in the config's words: "Live · IEX", "After hours · delayed
+        15 min", ...; "" without a price time. The part of the day comes from the price's own
+        session in Alpaca's calendar, so an early close is right too."""
+        if price_time is None:
+            return ""
+        session = None if is_open else self._session_on(price_time.date())
+        words = self.cfg.SESSION_TEXTS[price_session(price_time, is_open, session)]
+        feed = self.cfg.FEED_TEXTS.get(source or "")
+        if feed is None:
+            return words
+        return words + self.cfg.STATUS_JOINER + feed.format(minutes=self.market.delay_minutes)
+
+    def _session_on(self, day: date) -> Optional[dict]:
+        """The trading session of `day` (a market date) from the shared calendar: {"date",
+        "open", "close"}, or None if the market didn't open that day."""
+        return next((s for s in self.market.sessions(day) if s["date"] == day.isoformat()), None)
 
     # ---------------------------------------------------------------- chart
     def chart(self, symbol: str, range_key: Optional[str], client: str) -> dict:
@@ -228,23 +246,20 @@ stocks = StocksService()
 
 
 # ---------------------------------------------------------------- pure helpers
-def price_status(price_time: Optional[datetime], source: Optional[str], is_open: bool,
-                 texts: Dict[str, str]) -> str:
-    """How current the price is, in config.STATUS_TEXTS words: 'Live', 'After hours · delayed
-    15 min', ..."""
-    if price_time is None:
-        return ""
-    minutes = price_time.hour * 60 + price_time.minute
+def price_session(price_time: datetime, is_open: bool, session: Optional[dict]) -> str:
+    """The part of the trading day a price is from, as a config.SESSION_TEXTS key: "open" while
+    the market is; otherwise "before" its session's open, "after" from its close on, and
+    "closed" in between (a session's last price, once it has ended) or on a day with no session.
+    `session`: the price's day's {"open", "close"}, ISO text with New York's offset, or None."""
     if is_open:
-        session = texts["open"]
-    elif minutes >= 16 * 60:
-        session = texts["after"]
-    elif minutes < 9 * 60 + 30:
-        session = texts["before"]
-    else:
-        session = texts["closed"]
-    feed = texts.get(source or "")
-    return session + texts["joiner"] + feed if feed else session
+        return "open"
+    if session is None:
+        return "closed"
+    if price_time < datetime.fromisoformat(session["open"]):
+        return "before"
+    if price_time >= datetime.fromisoformat(session["close"]):
+        return "after"
+    return "closed"
 
 
 def _wall_clock(iso: str) -> pd.Timestamp:

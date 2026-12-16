@@ -64,16 +64,17 @@
   {% if quote %}
   <dl class="stats">
     {% for field, label in cfg.QUOTE_STATS.items() %}
-    <div><dt>{{ label }}</dt><dd>{{ quote[field] | compact if field == "volume" else quote[field] | money }}</dd></div>
+    <div><dt>{{ label }}</dt><dd>{{ quote[field] | money }}</dd></div>
     {% endfor %}
+    <div><dt>{{ cfg.VOLUME_LABEL }}</dt><dd>{{ quote.volume | compact }}</dd></div>
   </dl>
   {% endif %}
 
   {# Table view of the chart data (accessibility + exact numbers) #}
   <details class="data-table-wrap">
     <summary>{{ cfg.PAGE_TEXTS.table }}</summary>
-    <table class="data-table">
-      <thead><tr>{% for label in cfg.TABLE_COLUMNS %}<th>{{ label }}</th>{% endfor %}</tr></thead>
+    <table class="data-table" data-columns='{{ cfg.TABLE_COLUMNS.keys() | list | tojson }}'>
+      <thead><tr>{% for label in cfg.TABLE_COLUMNS.values() %}<th>{{ label }}</th>{% endfor %}</tr></thead>
       <tbody data-chart-table></tbody>
     </table>
   </details>

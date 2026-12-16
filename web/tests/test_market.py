@@ -9,11 +9,12 @@ import pytest
 
 import data_stream as ds
 
-from backend.core import clock
+from backend.core import cache, clock
+from backend.core import config as site
 
 from backend.core.errors import MarketBusy, NotFound, UnknownSymbol, UpstreamError
 from backend.sources import Company, MarketData, market
-from backend.sources.market import MARKET_BUSY_ERROR, _plain
+from backend.sources.market import _plain
 from fakes import freeze_market_time
 
 market_module = importlib.import_module("backend.sources.market")   # `sources.market` is the instance
@@ -104,6 +105,26 @@ def test_each_caller_decides_how_old_a_kept_snapshot_may_be(monkeypatch):
     ticking.now += 10
     m.snapshots(["AAPL"], max_age=60)
     assert len(m.ds.asked) == 2                                                # the refetched one is shared
+
+
+def test_a_fetched_snapshot_is_kept_as_long_as_its_caller_accepts(monkeypatch):
+    ticking = Ticking()
+    monkeypatch.setattr(market_module, "time", ticking)
+    m = MarketData(client=Snapshots())
+    m.snapshots(["AAPL"], max_age=market_module.SNAPSHOT_KEEP_SECONDS * 2)
+    ticking.now += market_module.SNAPSHOT_KEEP_SECONDS + 1
+    m.snapshots(["AAPL"], max_age=market_module.SNAPSHOT_KEEP_SECONDS * 2)
+    assert m.ds.asked == [["AAPL"]]                    # past the minimum, still within what it accepts
+
+
+def test_entries_an_older_version_kept_are_never_read():
+    old_key = "slaptop:snapshot:"                      # before the kept value held {"at", "row"}
+    cache.put(old_key + "AAPL", {"price": 1.0}, 60)
+    cache.put(old_key + "NOPE", None, 60)
+    m = MarketData(client=Snapshots())
+    fresh = m.snapshots(["AAPL", "NOPE"], max_age=60)
+    assert set(fresh) == {"AAPL"} and fresh["AAPL"]["price"] != 1.0
+    assert m.ds.asked == [["AAPL", "NOPE"]]
 
 
 def test_a_snapshot_row_becomes_json_ready_values():
@@ -233,7 +254,7 @@ class Broken:
     lambda m: m.adjustments_since(date(2026, 12, 1), ("cash_dividend",)),
 ])
 def test_a_failed_alpaca_call_is_an_upstream_error(call):
-    with pytest.raises(UpstreamError, match="Market data provider error") as e:
+    with pytest.raises(UpstreamError, match=site.MARKET_TEXTS["failed"]) as e:
         call(MarketData(client=Broken()))
     assert e.value.status_code == 502 and isinstance(e.value.__cause__, ConnectionError)
 
@@ -242,7 +263,7 @@ def test_no_room_in_the_budget_is_market_busy():
     class Busy:
         def get_snapshots(self, symbols):
             raise ds.RateLimitBusy("no room for 40s")
-    with pytest.raises(MarketBusy, match=MARKET_BUSY_ERROR) as e:
+    with pytest.raises(MarketBusy, match=site.MARKET_TEXTS["busy"]) as e:
         MarketData(client=Busy()).snapshots(["AAPL"], 15)
     assert isinstance(e.value, UpstreamError) and e.value.status_code == 503
     assert not e.value.log_traceback                            # expected under load, not a fault

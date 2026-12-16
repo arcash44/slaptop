@@ -93,8 +93,8 @@ HOLDINGS_TEXTS = {
     "no_match": "No holdings match that filter.",
     "showing": "Showing {shown} of {total} companies",
 }
-# The table's column headers, left to right; each key is its column (funds.css .funds__col-<key>,
-# filled in this order by funds.js).
+# The table's columns, left to right: each key is a column funds.js knows how to fill (rank,
+# company, symbol, weight; funds.css .funds__col-<key>), with its header. Reorder or remove freely.
 HOLDINGS_COLUMNS = {"rank": "#", "company": "Company", "symbol": "Ticker", "weight": "Weight"}
 
 

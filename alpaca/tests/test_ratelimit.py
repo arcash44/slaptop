@@ -190,6 +190,16 @@ def test_a_quick_call_is_busy_when_alpacas_own_count_is_spent(sleeps, quick_limi
     assert lim.remaining == 0 and lim.total_calls == 0            # still known for the next call
 
 
+def test_a_quick_call_alpacas_own_count_rules_out_never_asks_the_shared_budget(sleeps, quick_limit):
+    asked = []
+    rl.use_shared_budget(lambda *args: asked.append(args) or 0.0)
+    lim = rl.RateLimiter(per_minute=100)
+    lim.after_call(resp(**{"X-Ratelimit-Remaining": "0", "X-Ratelimit-Reset": str(time.time() + 600)}))
+    with pytest.raises(rl.RateLimitBusy):
+        lim.before_call()
+    assert asked == [] and lim.total_calls == 0                   # no account-wide slot wasted
+
+
 def test_the_bulk_lane_and_no_limit_still_wait(sleeps, quick_limit):
     lim = rl.RateLimiter(per_minute=2, bulk_share=1.0)
     lim.before_call(); lim.before_call()

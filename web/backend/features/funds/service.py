@@ -9,6 +9,7 @@ on what a fund is, what it's called, and whether its holdings can be loaded.
 from __future__ import annotations
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -175,21 +176,28 @@ class FundsService:
         sectors; SPTM gets its large and mid caps', plus "Other" for its small caps (a few
         percent of its weight); SPSM is almost all "Other", so its page shows no sector buttons.
 
-        A fund that can't be loaded (no copy kept, no source) is left out with a warning, so its
-        companies show as OTHER_SECTOR until it loads, and holdings still answer.
+        The funds load at once, one thread each, so a cold start (no copies stored yet) or a
+        slow State Street costs a visitor's request about one download, not one per fund in a
+        row. A fund that can't be loaded (no copy kept, no source) is left out with a warning, so
+        its companies show as OTHER_SECTOR until it loads, and holdings still answer.
         """
-        found: Dict[str, str] = {}
         given_by = [*self.cfg.SECTOR_FUNDS.items(), *((symbol, None) for symbol in self.cfg.SECTOR_GIVING_FUNDS)]
-        for fund_symbol, sector in given_by:
-            try:
-                fund_sectors = self._fund_sectors(fund_symbol, sector)
-            except ServiceError as e:
-                log.warning("Sectors from %s unavailable (%s); its companies show as %s",
-                            fund_symbol, e, self.cfg.OTHER_SECTOR)
-                continue
+        with ThreadPoolExecutor(max(1, len(given_by))) as pool:
+            loaded = list(pool.map(lambda given: self._sectors_or_none(*given), given_by))
+        found: Dict[str, str] = {}
+        for fund_sectors in loaded:                      # in config order: the first fund wins
             for company, name in fund_sectors.items():
                 found.setdefault(company, name)
         return found
+
+    def _sectors_or_none(self, fund_symbol: str, sector: Optional[str]) -> Dict[str, str]:
+        """_fund_sectors, or no sectors (with a warning) if this fund can't be loaded."""
+        try:
+            return self._fund_sectors(fund_symbol, sector)
+        except ServiceError as e:
+            log.warning("Sectors from %s unavailable (%s); its companies show as %s",
+                        fund_symbol, e, self.cfg.OTHER_SECTOR)
+            return {}
 
     @ttl_cache(seconds=lambda self: self.cfg.SECTOR_FUNDS_CACHE_SECONDS, prefix="funds.sectors")
     def _fund_sectors(self, fund_symbol: str, sector: Optional[str]) -> Dict[str, str]:

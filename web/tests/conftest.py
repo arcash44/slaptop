@@ -49,6 +49,15 @@ def fresh_cache(monkeypatch):
     reset()
 
 
+@pytest.fixture(autouse=True)
+def data_stream_hooks(monkeypatch):
+    """data_stream's process-wide hooks (the shared budget, the quick-wait limit) are put back
+    after each test, so a test that installs its own leaves the app's as create_app() set them."""
+    from data_stream import _ratelimit
+    monkeypatch.setattr(_ratelimit, "_shared", list(_ratelimit._shared))
+    monkeypatch.setattr(_ratelimit, "_quick_max_wait", list(_ratelimit._quick_max_wait))
+
+
 @pytest.fixture
 def temp_db(monkeypatch, tmp_path):
     """The database in a throwaway file for one test (no tables yet); its engine is disposed

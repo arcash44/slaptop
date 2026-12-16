@@ -124,9 +124,9 @@ frontend <- backend -> data_stream          server -> backend, cloud
 > redistribute Alpaca API data"), and every price, chart and rating here comes from Alpaca.
 > **Never deploy, share or make public a copy that anyone but the owner can open** (no public
 > App Runner URL, no domain, no "just for friends") while
-> **[docs/launch-readiness.md](docs/launch-readiness.md)** has an open blocker. Today it has
-> three: L1 market data licensing, L2 logos, L3 fund holdings and sectors. Its section 3 says
-> what moving to a licensed data provider takes (the usual way out). If asked to deploy,
+> **[docs/launch-readiness.md](docs/launch-readiness.md)** has an open blocker. Its section 1
+> lists the open blockers, and its section 3 says what moving to a licensed data provider takes
+> (the usual way out). If asked to deploy,
 > point the owner to that file first. Moving to AWS starts by resolving those blockers (a
 > licensed data provider, or an owner-only, sign-in-only deployment), then the steps below.
 > Anything new that will matter at launch goes in that file ("Working rules").
@@ -148,7 +148,7 @@ secrets come from Secrets Manager, never baked into the image.
 | `CONTACT_USER_AGENT` | **required** for P/E | `"slaptop <contact email>"`, sent to the SEC (which refuses requests without it) and to State Street (a courtesy; holdings work without it). On AWS a monitored project address (docs/launch-readiness.md F4). Locally in `slaptop/.env` |
 | `DATABASE_URL` | RDS Postgres URL (**secret**) | `postgres://...` works; driver installed from `cloud/requirements.txt` |
 | `CACHE_URL` | `redis://<elasticache>:6379/0` once there are 2+ copies (and on the precompute task) | shared cache so copies don't repeat Alpaca/SEC calls, and the shared call budgets (Alpaca, SEC, per-visitor scans and stock lookups; `web/backend/core/budget.py`). Redis 5+ |
-| `STORAGE_URL` | `s3://<bucket>/cache` | fund holdings, SEC earnings (frames, per-company filings `sec/companies/<cik>/<concept>.json`, and one EPS index: `sec/eps-index.json`, rebuilt daily), scan results (`algorithms/results/v<RESULTS_FORMAT>/`: a new folder whenever the results' shape changes; old ones are never read again, so add an S3 lifecycle rule expiring them), the RS reference (`algorithms/strength/<fund>.json`) and earlier days' prices (`algorithms/prices/v<PRICES_FORMAT>/<series>/`, one file per company and series, extended each market day and downloaded again in full only after a split or dividend; the same lifecycle rule expires old versions' folders, after more than `PRICES_APPEND_MAX_DAYS`); IAM role needs read/write on that prefix |
+| `STORAGE_URL` | `s3://<bucket>/cache` | fund holdings, SEC earnings (frames, per-company filings `sec/companies/<cik>/<concept>.json`, and one EPS index: `sec/eps-index.json`, rebuilt daily), scan results (`algorithms/results/v<RESULTS_FORMAT>/`: a new folder whenever the results' shape changes; old ones are never read again, so add an S3 lifecycle rule expiring them), the RS reference (`algorithms/strength/<fund>.json`) and earlier days' prices (`algorithms/prices/v<PRICES_FORMAT>/<series>/`, one file per company and series, extended each market day and downloaded again in full at least every `PRICES_APPEND_MAX_DAYS` days, and after any split or dividend since its last full download; the same lifecycle rule expires old versions' folders, after more than `PRICES_APPEND_MAX_DAYS`); IAM role needs read/write on that prefix |
 | `STATIC_URL` | `https://<cloudfront>/static` (optional) | after `cloud/scripts/collect_static.py` + `aws s3 sync` |
 | `DATA_STREAM_CACHE_DIR` | Dockerfile: `/tmp/slaptop-cache` | daily symbol list; per container, rebuilt on start |
 | `ENVIRONMENT` | `production` (Dockerfile) | shown by `/healthz` |
@@ -198,10 +198,12 @@ secrets come from Secrets Manager, never baked into the image.
 - Several copies: with `CACHE_URL=redis://` a background scan runs once for the whole site (a
   copy that starts one leaves a marker; a poll reaching another copy answers 202 without
   starting it again), and earlier days' prices are shared through S3 and extended day by day,
-  so neither a new copy nor the day's first precompute downloads 5 years of prices again (only
-  companies with a split or dividend since are downloaded in full). So is the Trend Template's RS reference (every
-  `RS_REFERENCE_FUND` company's 12-month strength, `algorithms/strength/<fund>.json`, rebuilt
-  hourly), so each copy doesn't score the S&P 500 again. Every file kept in storage
+  so neither a new copy nor the day's first precompute downloads 5 years of prices again (a
+  stored history is downloaded again in full at least every `PRICES_APPEND_MAX_DAYS` days, and
+  after any split or dividend since its last full download). So is the Trend Template's RS
+  reference (every `RS_REFERENCE_FUND` company's 12-month strength,
+  `algorithms/strength/<fund>.json`, rebuilt hourly), so each copy doesn't score the S&P 500
+  again. Every file kept in storage
   (`core/storage.cached_download`: the RS reference, the SEC's EPS index, fund holdings, scan
   results) is downloaded or built by one copy at a time: the others wait for its file instead of
   building their own after a deploy. Without Redis each copy runs its own.

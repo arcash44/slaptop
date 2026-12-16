@@ -3,6 +3,9 @@ Stocks feature: the /stock/<TICKER> page, its quote + chart API, and its service
 chart). Unit tests build a StocksService with a fake market or settings (stock_service()); the
 end-to-end tests go through the app client.
 """
+import importlib
+import json
+import math
 import re
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
@@ -20,11 +23,11 @@ from backend.features.algorithms.config import DEFAULT_ALGORITHM
 from backend.features.stocks import config
 from backend.features.stocks.pages import render_page
 from backend.features.funds.movers_service import MoversService
-from backend.features.stocks.service import StocksService, price_status, stocks
+from backend.features.stocks.service import StocksService, price_session, stocks
 from backend.sources import Company, MarketData, market
-from backend.sources.market import MARKET_BUSY_ERROR, MARKET_DATA_ERROR
 from fakes import copy_config, data_texts, filled, main_html, page_request
 
+market_module = importlib.import_module("backend.sources.market")   # `sources.market` is the instance
 ET = ZoneInfo("America/New_York")
 VISITOR = "203.0.113.7"          # the visitor's address, for the per-visitor lookup limit
 
@@ -68,9 +71,17 @@ def test_stock_page_words_come_from_config(client):
     assert f'<meta name="description" content="{description}">' in page
     assert f'>{texts["today"]}</span>' in page and f'aria-label="{texts["ranges"]}"' in page
     assert f'{texts["chart"]}<span class="chart-card__range-change"' in page
-    assert [label for label in re.findall(r"<dt>([^<]*)</dt>", page)] == list(config.QUOTE_STATS.values())
+    assert re.findall(r"<dt>([^<]*)</dt>", page) == [*config.QUOTE_STATS.values(), config.VOLUME_LABEL]
     assert f"<summary>{texts['table']}</summary>" in page
-    assert re.findall(r"<th>([^<]*)</th>", page) == config.TABLE_COLUMNS
+    assert re.findall(r"<th>([^<]*)</th>", page) == list(config.TABLE_COLUMNS.values())
+    assert f"data-columns='{json.dumps(list(config.TABLE_COLUMNS))}'" in page        # stock-chart.js fills them in this order
+
+
+def test_the_day_by_day_columns_follow_config(client, monkeypatch):
+    monkeypatch.setattr(config, "TABLE_COLUMNS", {"close": "Close", "date": "Date"})
+    page = client.get("/stock/AAPL").text
+    assert re.findall(r"<th>([^<]*)</th>", page) == ["Close", "Date"]
+    assert """data-columns='["close", "date"]'""" in page
 
 
 def test_fund_stock_page_links_to_holdings_and_algorithms(client):
@@ -156,7 +167,7 @@ class Busy:
 def test_a_busy_market_budget_is_503_on_the_api_and_the_page_still_shows(client, monkeypatch, caplog):
     monkeypatch.setattr(market, "ds", Busy())
     r = client.get("/api/v1/stocks/AAPL/quote")
-    assert r.status_code == 503 and r.json()["detail"] == MARKET_BUSY_ERROR
+    assert r.status_code == 503 and r.json()["detail"] == site.MARKET_TEXTS["busy"]
     assert "MarketBusy" not in caplog.text                     # expected under load: no traceback
     page = client.get("/stock/AAPL")
     assert page.status_code == 200 and str(escape(config.QUOTE_ERROR)) in page.text
@@ -268,6 +279,15 @@ def test_inside_range_empty():
     assert stock_service(stale)._chart("AAPL", "1m")["points"] == []
 
 
+def test_the_calendar_lookback_covers_every_intraday_range():
+    """The shared calendar (sources/market.py) reaches back SESSIONS_LOOKBACK_DAYS: enough for
+    the longest intraday range's sessions as calendar days (5 a week), plus room for holidays.
+    A longer range needs a longer lookback, or its chart would quietly draw fewer sessions."""
+    holidays = 10
+    longest = max(r.sessions for r in config.RANGES if r.intraday)
+    assert math.ceil(longest * 7 / 5) + holidays <= market_module.SESSIONS_LOOKBACK_DAYS
+
+
 def test_recent_sessions_are_started_trading_days():
     longest = max(r.sessions for r in config.RANGES)
     assert len(stocks._recent_sessions(longest)) == longest               # the shared calendar reaches back far enough
@@ -277,19 +297,52 @@ def test_recent_sessions_are_started_trading_days():
 
 
 # ---------------------------------------------------------------- quote service
+REGULAR_DAY = {"date": "2026-01-05", "open": "2026-01-05T09:30:00-05:00", "close": "2026-01-05T16:00:00-05:00"}
+
+
+@pytest.mark.parametrize("hour,minute,is_open,session,expected", [
+    (11, 0, True, None, "open"),                     # open: whatever the calendar says
+    (8, 0, False, REGULAR_DAY, "before"),
+    (12, 0, False, REGULAR_DAY, "closed"),           # the day's last price, once it has ended
+    (16, 0, False, REGULAR_DAY, "after"),            # from the close on
+    (17, 0, False, REGULAR_DAY, "after"),
+    (17, 0, False, None, "closed"),                  # a day with no session
+])
+def test_price_session(hour, minute, is_open, session, expected):
+    assert price_session(datetime(2026, 1, 5, hour, minute, tzinfo=ET), is_open, session) == expected
+
+
+class Calendar(Market):
+    """The fake market on Black Friday 2026 (closes at 1 pm), on a plan `delay` minutes late."""
+
+    def __init__(self, delay=15):
+        super().__init__()
+        self.delay = delay
+
+    def sessions(self, day):
+        return [{"date": "2026-11-27", "open": "2026-11-27T09:30:00-05:00", "close": "2026-11-27T13:00:00-05:00"}]
+
+    @property
+    def delay_minutes(self):
+        return self.delay
+
+
 @pytest.mark.parametrize("hour,minute,is_open,source,expected", [
     (11, 0, True, "iex", "Live · IEX"),
-    (17, 0, False, "delayed_sip", "After hours · delayed 15 min"),
+    (12, 0, False, "sip", "At close"),               # a feed with no words: the session's alone
+    (14, 30, False, "delayed_sip", "After hours · delayed 15 min"),   # after the early close
     (8, 0, False, None, "Pre-market"),
-    (12, 0, False, "sip", "At close"),
 ])
-def test_price_status(hour, minute, is_open, source, expected):
-    assert price_status(datetime(2026, 1, 5, hour, minute, tzinfo=ET), source, is_open,
-                        config.STATUS_TEXTS) == expected
+def test_price_status_words(hour, minute, is_open, source, expected):
+    status = stock_service(Calendar())._price_status(datetime(2026, 11, 27, hour, minute, tzinfo=ET), source, is_open)
+    assert status == expected
 
 
-def test_price_status_without_a_time():
-    assert price_status(None, "iex", True, config.STATUS_TEXTS) == ""
+def test_price_status_fills_in_the_plans_delay_and_needs_a_time():
+    service = stock_service(Calendar(delay=20))
+    assert service._price_status(datetime(2026, 11, 27, 17, 0, tzinfo=ET), "delayed_sip", False) == (
+        "After hours · delayed 20 min")
+    assert service._price_status(None, "iex", True) == ""
 
 
 def test_quote_handles_a_missing_price_time():
@@ -307,7 +360,7 @@ def test_a_listed_ticker_alpaca_has_no_price_for_is_an_upstream_error():
     class NoPrice(Market):
         def snapshots(self, symbols, max_age):
             return {}                                   # sources/market.py leaves unknown ones out
-    with pytest.raises(UpstreamError, match=MARKET_DATA_ERROR):
+    with pytest.raises(UpstreamError, match=site.MARKET_TEXTS["failed"]):
         stock_service(NoPrice()).quote("AAPL", VISITOR)
 
 

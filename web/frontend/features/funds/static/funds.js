@@ -27,6 +27,7 @@
   const MOVERS_API = root.dataset.moversApi;       // ".../funds/{symbol}/movers"
   const MOVERS_SECONDS = Number(root.dataset.moversSeconds);   // the server's own cache time
   const STOCK_BASE = root.dataset.stockBase;       // stock page path, + SYMBOL
+  const COLUMNS = JSON.parse(table.dataset.columns);   // config.py HOLDINGS_COLUMNS' keys, in order
   const api = (url, symbol) => url.replace("{symbol}", encodeURIComponent(symbol));
 
   const holdings = new Map();   // fund -> {data, rows}: rows built once, reattached on toggling back
@@ -174,18 +175,30 @@
     return box;
   }
 
+  // Each column's cell for a holding (`max`: the largest weight), by HOLDINGS_COLUMNS key.
+  const CELLS = {
+    rank: (h) => el("td", "funds__rank", String(h.rank)),
+    company: (h) => {
+      const link = el("a", "", h.name);
+      link.href = STOCK_BASE + encodeURIComponent(h.symbol);
+      const cell = el("td", "funds__company");
+      cell.appendChild(link);
+      return cell;
+    },
+    symbol: (h) => el("td", "funds__symbol", h.symbol),
+    weight: (h, max) => {
+      const cell = el("td");
+      cell.appendChild(weightCell(h.weight, max));
+      return cell;
+    },
+  };
+
   function companyRow(h, i, all) {
-    const link = el("a", "", h.name);
-    link.href = STOCK_BASE + encodeURIComponent(h.symbol);
-    const company = el("td", "funds__company");
-    company.appendChild(link);
-    const weight = el("td");
-    weight.appendChild(weightCell(h.weight, all[0].weight));
     const tr = el("tr");
     tr.dataset.search = `${h.name} ${h.symbol}`.toLowerCase();
     tr.dataset.sector = h.sector;
     tr.title = h.sector;
-    tr.append(el("td", "funds__rank", String(h.rank)), company, el("td", "funds__symbol", h.symbol), weight);
+    tr.append(...COLUMNS.map((key) => CELLS[key](h, all[0].weight)));
     cssVars.apply(tr);
     return tr;
   }
@@ -228,14 +241,20 @@
 
   // ---------------------------------------------------------------- movers
   // "Today · SPY about +0.84%", the holdings pushing it up and pulling it down, and how much of
-  // the fund that covers. Loaded on its own: if it fails, the card keeps what it showed (or stays
-  // hidden). An answer is reused for MOVERS_SECONDS, then asked again: on coming back to the fund,
-  // and every MOVERS_SECONDS while the market is open and the page is in view (market-refresh.js).
+  // the fund that covers. Loaded on its own: if it fails, the card shows the fund's last answer
+  // (or stays hidden). An answer is reused for MOVERS_SECONDS, then asked again: on coming back to
+  // the fund, and every MOVERS_SECONDS while the market is open and the page is in view
+  // (market-refresh.js, which also retries a failed load).
   async function loadMovers() {
     const symbol = current;
     const kept = movers.get(symbol);
     if (!kept || Date.now() - kept.at >= MOVERS_SECONDS * 1000) {
-      movers.set(symbol, { data: (await fetchJSON(api(MOVERS_API, symbol))).data, at: Date.now() });
+      try {
+        movers.set(symbol, { data: (await fetchJSON(api(MOVERS_API, symbol))).data, at: Date.now() });
+      } catch (e) {
+        if (kept && symbol === current) showMovers(kept.data);
+        throw e;
+      }
     }
     const { data } = movers.get(symbol);
     if (symbol === current) showMovers(data);

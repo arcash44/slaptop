@@ -541,6 +541,7 @@ def test_budgets_are_counted_in_the_shared_backend(counting):
     assert counting.asked == [([("slaptop:rate:{sec}:all", 9)], 1.0, float("inf")),
                               ([("slaptop:rate:{v}:hits", 3)], 60, 0)]
     assert budget.is_shared() and budget.status()["shared"] is True
+    assert budget.status()["shared_reservations"] == 1          # the refused one took nothing
 
 
 def test_a_broken_budget_store_falls_back_to_local_counts_for_a_while(counting, monkeypatch, caplog):

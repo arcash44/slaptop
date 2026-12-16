@@ -5,7 +5,9 @@ one URL per fund, today's movers, pages and API.
 Unit tests build a FundsService with their own settings and fake sources (fund()); the
 end-to-end tests go through the app client.
 """
+import json
 import re
+import threading
 import types
 from dataclasses import replace
 from datetime import datetime
@@ -212,6 +214,23 @@ def test_each_sector_funds_sectors_are_cached_and_a_failed_one_is_asked_again():
     assert sectors_of(again)["JPM"] == "Financials"
 
 
+def test_the_sector_funds_load_at_once():
+    """Every sector fund's download is in flight together: one slow one doesn't hold up the
+    rest (each waits here until all of them have started)."""
+    class AllAtOnce(FakeHoldingsSource):
+        def __init__(self, count):
+            super().__init__()
+            self.together = threading.Barrier(count, timeout=5)
+
+        def download(self, fund_symbol):
+            self.together.wait()
+            return super().download(fund_symbol)
+
+    service = fund_service(AllAtOnce(len(config.SECTOR_FUNDS) + len(config.SECTOR_GIVING_FUNDS)))
+    got = service.sector_lookup()
+    assert got["AAPL"] == "Information Technology" and got["JPM"] == "Financials"
+
+
 def test_the_sector_lookup_is_warmed_by_the_precompute():
     from backend.features.funds import feature
     assert feature.jobs == [funds.sector_lookup]
@@ -348,6 +367,15 @@ def test_the_holdings_panel_words_come_from_config(client):
     assert f"<dt>{config.MOVERS_TEXTS['up']}</dt>" in page and f"<dt>{config.MOVERS_TEXTS['down']}</dt>" in page
     headers = re.findall(r'<th scope="col" class="funds__col-(\w+)">([^<]*)</th>', page)
     assert headers == list(config.HOLDINGS_COLUMNS.items())               # every column, in order
+    assert f"data-columns='{json.dumps(list(config.HOLDINGS_COLUMNS))}'" in page   # funds.js fills them in this order
+
+
+def test_the_holdings_columns_follow_config(client, monkeypatch):
+    monkeypatch.setattr(config, "HOLDINGS_COLUMNS", {"weight": "Weight", "symbol": "Ticker"})
+    page = client.get("/funds?fund=XLK").text
+    headers = re.findall(r'<th scope="col" class="funds__col-(\w+)">([^<]*)</th>', page)
+    assert headers == [("weight", "Weight"), ("symbol", "Ticker")]
+    assert """data-columns='["weight", "symbol"]'""" in page
 
 
 def test_a_fund_off_the_bar(client):

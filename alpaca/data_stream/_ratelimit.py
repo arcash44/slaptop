@@ -115,10 +115,17 @@ class RateLimiter:
 
     def reserve(self, bulk_lane: bool = False) -> float:
         """Take the next free moment for one call; returns how long to wait for it. A quick call
-        whose wait would be over the quick-wait limit takes nothing and raises RateLimitBusy."""
+        whose wait would be over the quick-wait limit takes nothing and raises RateLimitBusy.
+        Alpaca's own count is checked first, so a call it rules out never takes a moment in the
+        shared budget (a slot other copies would then wait behind for nothing)."""
         max_wait = _quick_max_wait[0]
         if bulk_lane or max_wait is None:
             max_wait = math.inf
+        with self._lock:
+            now = time.time()
+            server_ready = self._server_ready_at(now)
+        if server_ready - now > max_wait:
+            raise RateLimitBusy(f"Alpaca's own count has no room for {server_ready - now:.1f}s")
         shared = _shared[0]
         shared_wait = shared(self.host, bulk_lane, self.per_minute, self.bulk_limit, max_wait) if shared else None
         with self._lock:
@@ -131,13 +138,10 @@ class RateLimiter:
                 slot = _next_slot(self._calls, self.per_minute, now)
                 if bulk_lane:
                     slot = max(slot, _next_slot(self._bulk_calls, self.bulk_limit, now))
-            out_of_calls = (self.remaining is not None and self.remaining <= 1
-                            and self.reset_at and self.reset_at > now)   # Alpaca's own count says so
-            if out_of_calls:
-                slot = max(slot, self.reset_at + 0.05)
+            slot = max(slot, server_ready)
             if slot - now > max_wait:
                 raise RateLimitBusy(f"No room in the Alpaca budget for {slot - now:.1f}s")
-            if out_of_calls:
+            if server_ready > now:               # this call waits for the reset: the next needn't
                 self.remaining = None
             if shared_wait is not None:
                 self.shared_calls += 1
@@ -148,6 +152,13 @@ class RateLimiter:
             wait = slot - now
             self.total_wait += wait
             return wait
+
+    def _server_ready_at(self, now: float) -> float:
+        """When Alpaca's own count (its last response's headers) has room again: just after its
+        reset if it said at most one call was left before then, otherwise `now`."""
+        if self.remaining is not None and self.remaining <= 1 and self.reset_at and self.reset_at > now:
+            return self.reset_at + 0.05
+        return now
 
     def before_call(self, bulk_lane: bool = False) -> None:
         wait = self.reserve(bulk_lane)

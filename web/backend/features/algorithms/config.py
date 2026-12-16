@@ -23,7 +23,7 @@ MAX_TICKERS = 1600                # cap: check at most this many companies per r
 # covered by the Funds feature's STAND_INS: searching one suggests the button that tracks the
 # same companies, and each button's tooltip lists them.
 SCAN_FUNDS = {
-    "Funds": ["SPTM", "SPY", "QNDX", "DIA", "SPYG", "MDY"],      # broad indexes; the big three first
+    "Funds": ["SPTM", "SPY", "QNDX", "DIA", "SPYG", "MDY"],      # the total market, then the big three
     "Sectors": ["XSD", "XLK", "XLC", "XLY", "XLF", "XLV", "XBI", "XLI", "XLE", "XLP", "XLU",
                 "XLB", "XLRE"],                                    # industries and sectors
 }
@@ -41,12 +41,15 @@ BARS_CACHE_SECONDS = 900          # reuse today's prices this long, across algor
                                   # and funds (SPY's companies are inside SPTM). Earlier days'
                                   # prices are kept in storage (S3 on AWS), shared by every
                                   # server copy and the precompute, and extended day by day.
-PRICES_APPEND_MAX_DAYS = 10       # a stored price history older than this many days is downloaded
-                                  # again in full instead of extended (bounds drift, e.g. a
-                                  # correction Alpaca made later). Keep it under the S3 lifecycle
-                                  # rule's expiry (cloud/README.md step 4)
-BARS_CACHE_MAX_SYMBOLS = 2000     # memory cap: companies' price series kept (~62 KB each for
-                                  # 5 years of daily prices and volume: ~125 MB at the cap)
+PRICES_APPEND_MAX_DAYS = 10       # a stored price history is downloaded again in full at least
+                                  # every this many days (and after any split or dividend since
+                                  # its last full download), however often it's extended in
+                                  # between: bounds drift, e.g. a correction or an action Alpaca
+                                  # recorded late. Keep it under the S3 lifecycle rule's expiry
+                                  # (cloud/README.md step 4)
+BARS_CACHE_MAX_SYMBOLS = 2000     # memory cap: companies' price series kept, each at the length
+                                  # asked for (~62 KB for 5 years of daily prices and volume:
+                                  # ~125 MB at the cap)
 RUN_WAIT_SECONDS = 2              # the API answers within this; a longer run answers 202 and
                                   # the page checks back (static/algorithms.js). Short: the
                                   # request holds a server thread while it waits.

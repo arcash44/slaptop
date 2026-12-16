@@ -40,7 +40,7 @@ Lanes = Sequence[Tuple[str, int]]
 
 _down_until = [float("-inf")]     # monotonic time until which the shared backend is skipped
 _lock = threading.Lock()
-_shared_calls = [0]               # reservations the shared backend answered (for status())
+_shared_calls = [0]               # moments the shared backend reserved (for status())
 _local: Dict[str, List[float]] = {}   # lane key -> moments reserved in this process (monotonic)
 
 
@@ -73,8 +73,9 @@ def _reserve_shared(keys: List[Tuple[str, int]], window: float, max_wait: float)
         _down_until[0] = time.monotonic() + RETRY_AFTER_SECONDS
         cache.log_failure("budget", e)
         return None
-    with _lock:
-        _shared_calls[0] += 1
+    if wait <= max_wait:                  # over it, the shared count took nothing
+        with _lock:
+            _shared_calls[0] += 1
     return wait
 
 
@@ -136,7 +137,9 @@ def status() -> dict:
 
 
 def reset() -> None:
-    """Forget a shared-backend failure and every local count (tests, reconfiguration)."""
+    """Forget a shared-backend failure, every local count and the shared reservations counted
+    (tests, reconfiguration)."""
     _down_until[0] = float("-inf")
     with _lock:
         _local.clear()
+        _shared_calls[0] = 0

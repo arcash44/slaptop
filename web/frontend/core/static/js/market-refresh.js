@@ -4,7 +4,9 @@
 // `load()` asks the server and returns its answer's data, or throws. An answer's "refresh_in"
 // (seconds: the market has closed and its delayed closing prices have arrived; backend
 // funds/movers_service.py) waits that long instead, until the next open; null goes back to every
-// `everySeconds`. A failed load tries again after `everySeconds`, keeping what the page shows.
+// `everySeconds`. Servers and pages reuse an answer for a while (a minute or two), so a page may
+// resume up to a couple of minutes after the open. A failed load tries again after
+// `everySeconds`, keeping what the page shows.
 // Nothing is asked while the tab is hidden; coming back to it after the next load was due (the
 // laptop slept, a long wait ended) loads at once. Used by quotes.js and the funds page.
 (function () {

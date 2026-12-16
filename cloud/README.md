@@ -56,8 +56,9 @@ Switching to an AWS service is a setting, not a code change:
    (it saves ratings). It exits 1 if any run failed.
    Earlier days' prices are kept in the bucket too (`<prefix>/algorithms/prices/v<N>/<series>/<SYMBOL>.json`,
    one file per company and series, `daily` or `weekly-split`, rewritten each market day). Each
-   day's first run extends them with the new days instead of downloading 5 years again; only a
-   company with a split or dividend since is downloaded in full. Add an S3 lifecycle rule
+   day's first run extends them with the new days instead of downloading 5 years again; a stored
+   history is downloaded again in full at least every `PRICES_APPEND_MAX_DAYS` days, and after
+   any split or dividend since its last full download. Add an S3 lifecycle rule
    expiring objects under `<prefix>/algorithms/` after ~14 days, so companies that left every
    fund, and folders of older file formats, don't linger. Keep it longer than
    `PRICES_APPEND_MAX_DAYS` (10, `features/algorithms/config.py`): an expired file just means

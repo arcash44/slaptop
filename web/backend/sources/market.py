@@ -19,23 +19,26 @@ import pandas as pd
 import data_stream as ds
 
 from ..core import cache, clock
+from ..core import config as site
 from ..core.cache import ttl_cache
 from ..core.errors import MarketBusy, ServiceError, UnknownSymbol, UpstreamError
 
-MARKET_DATA_ERROR = "Market data provider error. Try again shortly."
-MARKET_BUSY_ERROR = "Lots of people are looking right now. Try again in a few seconds."
 # How long Alpaca's market clock answer is reused (sources have no config.py): a session's
 # close is known within a minute, at one Alpaca call a minute, for every caller and copy.
 CLOCK_CACHE_SECONDS = 60
 # The trading calendar (sessions): reused an hour (one Alpaca call an hour for every caller and
 # copy), back this many days: enough for the longest intraday chart range (stocks config RANGES,
-# 21 sessions) and the last close after any run of holidays.
+# 21 sessions) and the last close after any run of holidays. A source can't read a feature's
+# config, so test_stocks.py test_the_calendar_lookback_covers_every_intraday_range keeps the two
+# in step.
 SESSIONS_CACHE_SECONDS = 3600
 SESSIONS_LOOKBACK_DAYS = 45
-SNAPSHOT_KEY = "slaptop:snapshot:"   # + SYMBOL: a stock's latest snapshot, shared by every caller
-# How long a stock's snapshot is kept for any caller: the longest freshness one asks for (the
-# funds movers, MOVERS_CACHE_SECONDS; the stock quote and the index row ask for 15 s). A caller
-# asking for longer simply fetches a little more often.
+# + SYMBOL: a stock's latest snapshot, shared by every caller and copy. Raise the version whenever
+# the kept value's shape changes, so copies on different versions never read each other's entries.
+SNAPSHOT_KEY = "slaptop:snapshot:v2:"
+# The least time a fetched snapshot is kept: each is kept for the asking caller's max_age or this,
+# whichever is longer, so what a 15 s asker fetches (the stock quote, the index row) can be reused
+# by a caller accepting older ones (the funds movers, MOVERS_CACHE_SECONDS).
 SNAPSHOT_KEEP_SECONDS = 60
 # How long the market-wide list of recent corporate actions is reused (adjustments_since): one
 # request an hour for every caller and copy; an action is announced well before it takes effect.
@@ -66,9 +69,9 @@ def _alpaca_call():
     except ServiceError:
         raise
     except ds.RateLimitBusy as e:
-        raise MarketBusy(MARKET_BUSY_ERROR) from e
+        raise MarketBusy(site.MARKET_TEXTS["busy"]) from e
     except Exception as e:
-        raise UpstreamError(MARKET_DATA_ERROR) from e
+        raise UpstreamError(site.MARKET_TEXTS["failed"]) from e
 
 
 def _new_york(wall_clock) -> str:
@@ -139,10 +142,10 @@ class MarketData:
         if missing:
             with _alpaca_call():
                 table = self.ds.get_snapshots(missing)
-            fetched_at = time.time()
+            fetched_at, keep = time.time(), max(max_age, SNAPSHOT_KEEP_SECONDS)
             for symbol in missing:                       # unknown ones are kept too (as None)
                 rows[symbol] = _plain(table.loc[symbol]) if symbol in table.index else None
-                cache.put(SNAPSHOT_KEY + symbol, {"at": fetched_at, "row": rows[symbol]}, SNAPSHOT_KEEP_SECONDS)
+                cache.put(SNAPSHOT_KEY + symbol, {"at": fetched_at, "row": rows[symbol]}, keep)
         return {symbol: row for symbol, row in rows.items() if row is not None}
 
     @property

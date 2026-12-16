@@ -39,17 +39,22 @@ PAGE_TEXTS = {
     "ranges": "Chart range",                # the range buttons, for screen readers
     "table": "View data by day",
 }
-# The day's numbers under the chart: each quote field, and its label.
-QUOTE_STATS = {"open": "Open", "high": "Day high", "low": "Day low", "prev_close": "Prev close",
-               "volume": "Volume"}
-TABLE_COLUMNS = ["Date", "Open", "High", "Low", "Close", "Volume"]   # the day-by-day table (stock-chart.js fills it)
-# How current the price is, under it ("After hours · delayed 15 min"): the session, then the feed.
-STATUS_TEXTS = {
-    "open": "Live", "after": "After hours", "before": "Pre-market", "closed": "At close",
-    "delayed_sip": "delayed 15 min",        # Alpaca's free plan: the consolidated feed, 15 minutes late
+# The day's numbers under the chart: each price field of the quote and its label (shown as money),
+# then the day's volume under VOLUME_LABEL (shown short, e.g. "52.3M").
+QUOTE_STATS = {"open": "Open", "high": "Day high", "low": "Day low", "prev_close": "Prev close"}
+VOLUME_LABEL = "Volume"
+# The day-by-day table's columns, left to right: each key is a field of the chart's days
+# (stock-chart.js fills it: date, open, high, low, close, volume), with its header.
+TABLE_COLUMNS = {"date": "Date", "open": "Open", "high": "High", "low": "Low", "close": "Close",
+                 "volume": "Volume"}
+# How current the price is, under it ("After hours · delayed 15 min"): the words for the part of
+# the trading day the price is from, then STATUS_JOINER and the words for Alpaca's feed, if any.
+SESSION_TEXTS = {"open": "Live", "after": "After hours", "before": "Pre-market", "closed": "At close"}
+FEED_TEXTS = {                              # by Alpaca's feed name; a feed not here shows nothing
+    "delayed_sip": "delayed {minutes} min", # the free plan's consolidated feed ({minutes}: its delay)
     "iex": "IEX",                           # one exchange's prices only
-    "joiner": " · ",
 }
+STATUS_JOINER = " · "
 
 
 # ---------------------------------------------------------------- chart ranges

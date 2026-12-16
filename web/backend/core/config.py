@@ -91,5 +91,10 @@ ROBOTS = "User-agent: *\nDisallow: /api/\nDisallow: /search\nDisallow: /stock/\n
 
 # ---------------------------------------------------------------- outside calls
 ALPACA_QUICK_MAX_WAIT_SECONDS = 5   # a visitor's request waits at most this long for room in the
-                                    # Alpaca budget, then gets "busy, try again"
-                                    # (sources/market.py MARKET_BUSY_ERROR)
+                                    # Alpaca budget, then gets MARKET_TEXTS["busy"]
+# What a visitor reads when Alpaca fails ("failed", HTTP 502) or its budget had no room in time
+# ("busy", HTTP 503), on any page or API answer that needed market data (sources/market.py).
+MARKET_TEXTS = {
+    "failed": "Market data provider error. Try again shortly.",
+    "busy": "Lots of people are looking right now. Try again in a few seconds.",
+}

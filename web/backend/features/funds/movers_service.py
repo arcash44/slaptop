@@ -36,9 +36,10 @@ class MoversService:
     def movers(self, symbol: str) -> dict:
         """
         {"fund", "session": "today" or "last" (the market is closed: the last session's move),
-        "delayed" (prices may be up to 15 minutes old), "refresh_in" (_refresh_in), "covered_weight" (the % of the fund
-        priced), "move_pct" (the fund's approximate move), "up" and "down" (MOVERS_SHOWN each:
-        symbol, name, weight, change_pct, points)}. Raises as holdings() does.
+        "delayed" (prices may be up to 15 minutes old), "refresh_in" (_refresh_in),
+        "covered_weight" (the % of the fund priced), "move_pct" (the fund's approximate move),
+        "up" and "down" (MOVERS_SHOWN each: symbol, name, weight, change_pct, points)}. Raises
+        as holdings() does.
         """
         data = self.funds.holdings(symbol)
         largest = data["holdings"][:self.cfg.MOVERS_HOLDINGS]
@@ -65,9 +66,9 @@ class MoversService:
         The INDEX_FUNDS' move since the previous close: {"session": "today" or "last" (the market
         is closed: the last session's move), "delayed" (prices may be up to 15 minutes old),
         "refresh_in" (_refresh_in), "quotes": [{symbol, name (its FUND_LABELS name), change_pct}]
-        in INDEX_FUNDS order}. One
-        snapshot request (2 Alpaca calls) per INDEX_REFRESH_SECONDS at most, for every visitor and
-        copy. A fund without a price or previous close, or not in the symbol list, is left out.
+        in INDEX_FUNDS order}. One snapshot request (2 Alpaca calls) per INDEX_REFRESH_SECONDS at
+        most, for every visitor and copy. A fund without a price or previous close, or not in the
+        symbol list, is left out.
         """
         prices = self.market.snapshots(self.cfg.INDEX_FUNDS, self.cfg.INDEX_REFRESH_SECONDS)
         quotes = [{"symbol": fund.symbol, "name": fund.label, "change_pct": price["change_pct"]}
@@ -82,22 +83,25 @@ class MoversService:
         Seconds until asking again is worth it, or None: keep asking on the page's usual
         interval. None while the market is open, and after the close until the plan's delayed
         prices have settled (delay_minutes + CLOSE_SETTLE_MARGIN_MINUTES); then the time to the
-        next open (None once that has passed: the clock is cached a minute). Seconds, not a time of day, so a visitor's wrong computer clock doesn't matter.
-        If Alpaca's clock or calendar can't be read, None: the page keeps asking, as before.
+        next open (None once that has passed: the clock is cached a minute). Seconds, not a time
+        of day, so a visitor's wrong computer clock doesn't matter. Measured when the answer is
+        built: the answer is reused (here for its cache time, then by the page), so a page may
+        resume up to a couple of minutes after the open. If Alpaca's clock or calendar can't be
+        read, None: the page keeps asking.
         """
         try:
-            now = self.market.clock()
-            if now["is_open"]:
+            market_clock = self.market.clock()
+            if market_clock["is_open"]:
                 return None
             settled = self.market.last_close() + timedelta(
                 minutes=self.market.delay_minutes + self.cfg.CLOSE_SETTLE_MARGIN_MINUTES)
         except ServiceError as e:
             log.warning("Market clock unavailable (%s); pages keep refreshing", e)
             return None
-        current = clock.market_now()
-        if current < settled:
+        now = clock.market_now()
+        if now < settled:
             return None
-        wait = (datetime.fromisoformat(now["next_open"]) - current).total_seconds()
+        wait = (datetime.fromisoformat(market_clock["next_open"]) - now).total_seconds()
         return math.ceil(wait) if wait > 0 else None     # passed: the cached clock is behind the open
 
     @staticmethod
