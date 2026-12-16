@@ -8,13 +8,16 @@ on what a fund is, what it's called, and whether its holdings can be loaded.
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import asdict, dataclass
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from ...core.cache import ttl_cache
-from ...core.errors import UnknownSymbol, Unavailable
+from ...core.errors import ServiceError, UnknownSymbol, Unavailable
 from ...sources import HoldingsSnapshot, MarketData, market, source
 from . import config, stats
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -74,7 +77,7 @@ class FundsService:
         return self.toggle_fund(self.cfg.DEFAULT_FUND) or next(iter(self.toggle_funds()), None)
 
     def stand_in(self, symbol: str) -> Optional[Fund]:
-        """For a popular fund we can't get holdings for (e.g. QQQ), the fund that matches it (SPYG)."""
+        """For a popular fund we can't get holdings for (e.g. QQQ), the fund that matches it (QNDX)."""
         symbol = symbol.upper()
         alt = next((key for key, covered in self.cfg.STAND_INS.items() if symbol in covered), None)
         return self.resolve(alt) if alt else None
@@ -131,6 +134,7 @@ class FundsService:
         """
         fund = self.require(symbol)
         snap = self._load_snapshot(fund)
+        sectors = self.sector_lookup()
         companies, other = [], []
         for h in sorted(snap.holdings, key=lambda h: h.weight, reverse=True):
             company = self.market.company(h.symbol)
@@ -140,7 +144,7 @@ class FundsService:
             else:
                 companies.append({"rank": len(companies) + 1, "symbol": company.symbol,
                                   "name": company.display_name, "weight": weight,
-                                  "sector": h.sector or self.cfg.OTHER_SECTOR})
+                                  "sector": h.sector or sectors.get(company.symbol) or self.cfg.OTHER_SECTOR})
         effective = stats.effective_holdings([c["weight"] for c in companies])
         return {
             "fund": asdict(fund),
@@ -158,6 +162,48 @@ class FundsService:
             "other": other,
             "other_weight": round(sum(o["weight"] for o in other), 2),
         }
+
+    def sector_lookup(self) -> Dict[str, str]:
+        """
+        Each company's sector, for the holdings the issuer gives none: {symbol: GICS sector}.
+        First the Select Sector SPDR fund a company is in (SECTOR_FUNDS), then the sectors the
+        SECTOR_GIVING_FUNDS' own files list (MDY: the mid caps, which SPTM holds too); a company
+        in both keeps the first. The issuer's own sector, where given, still wins (holdings()).
+
+        Small caps are in none of them and stay OTHER_SECTOR (the owner's decision, 2026-12-15:
+        nothing free covers the S&P 600). So SPY, DIA, QNDX, SPYG, MDY and the sector funds get full
+        sectors; SPTM gets its large and mid caps', plus "Other" for its small caps (a few
+        percent of its weight); SPSM is almost all "Other", so its page shows no sector buttons.
+
+        A fund that can't be loaded (no copy kept, no source) is left out with a warning, so its
+        companies show as OTHER_SECTOR until it loads, and holdings still answer.
+        """
+        found: Dict[str, str] = {}
+        given_by = [*self.cfg.SECTOR_FUNDS.items(), *((symbol, None) for symbol in self.cfg.SECTOR_GIVING_FUNDS)]
+        for fund_symbol, sector in given_by:
+            try:
+                fund_sectors = self._fund_sectors(fund_symbol, sector)
+            except ServiceError as e:
+                log.warning("Sectors from %s unavailable (%s); its companies show as %s",
+                            fund_symbol, e, self.cfg.OTHER_SECTOR)
+                continue
+            for company, name in fund_sectors.items():
+                found.setdefault(company, name)
+        return found
+
+    @ttl_cache(seconds=lambda self: self.cfg.SECTOR_FUNDS_CACHE_SECONDS, prefix="funds.sectors")
+    def _fund_sectors(self, fund_symbol: str, sector: Optional[str]) -> Dict[str, str]:
+        """The sector of each company in this fund: `sector` for every one (a sector fund), or
+        each one's own as the issuer gives it (None: a SECTOR_GIVING_FUNDS fund). Its holdings
+        come through the same storage as holdings() (shared by every copy, the last copy served
+        if State Street fails); each fund is cached on its own, so one that fails is asked again
+        next time while the others aren't. Raises as holdings() does."""
+        found: Dict[str, str] = {}
+        for h in self._load_snapshot(self.require(fund_symbol)).holdings:
+            company = self.market.company(h.symbol)
+            if company is not None and (sector or h.sector):
+                found.setdefault(company.symbol, sector or h.sector)
+        return found
 
     def unavailable_message(self, fund: Fund) -> str:
         """Why a fund's holdings can't be shown, with the funds that can and its stand-in."""

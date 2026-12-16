@@ -20,8 +20,8 @@
   <section class="funds__movers" data-fund-movers hidden aria-live="polite">
     <h2 class="funds__movers-title" data-movers-title></h2>
     <dl class="funds__movers-list">
-      <dt>Pushing up</dt><dd data-movers-up></dd>
-      <dt>Pulling down</dt><dd data-movers-down></dd>
+      <dt>{{ cfg.MOVERS_TEXTS.up }}</dt><dd data-movers-up></dd>
+      <dt>{{ cfg.MOVERS_TEXTS.down }}</dt><dd data-movers-down></dd>
     </dl>
     <p class="funds__movers-note muted" data-movers-note></p>
   </section>
@@ -32,22 +32,21 @@
       <div class="funds__meta muted" data-fund-meta></div>
     </div>
     <label class="funds__filter">
-      <span class="visually-hidden">Filter holdings</span>
-      <input class="search__input" type="search" placeholder="Filter by company or ticker" data-fund-filter>
+      <span class="visually-hidden">{{ cfg.HOLDINGS_TEXTS.filter_label }}</span>
+      <input class="search__input" type="search" placeholder="{{ cfg.HOLDINGS_TEXTS.filter }}" data-fund-filter>
     </label>
   </div>
 
-  <div class="funds__sectors" data-fund-sectors role="group" aria-label="Filter by sector" hidden></div>
+  <div class="funds__sectors" data-fund-sectors role="group" aria-label="{{ cfg.HOLDINGS_TEXTS.sectors_label }}" hidden></div>
 
   <div class="funds__state" data-fund-state>{{ cfg.HOLDINGS_TEXTS.loading }}</div>
 
   <table class="data-table funds__table" data-fund-table hidden>
     <thead>
       <tr>
-        <th scope="col" class="funds__col-rank">#</th>
-        <th scope="col" class="funds__col-company">Company</th>
-        <th scope="col" class="funds__col-symbol">Ticker</th>
-        <th scope="col" class="funds__col-weight">Weight</th>
+        {% for key, label in cfg.HOLDINGS_COLUMNS.items() %}
+        <th scope="col" class="funds__col-{{ key }}">{{ label }}</th>
+        {% endfor %}
       </tr>
     </thead>
     <tbody data-fund-rows></tbody>

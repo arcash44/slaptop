@@ -20,8 +20,8 @@ From the project folder:
 
 Then open **http://localhost:8000**. The server reloads by itself when you edit any file. Ctrl+C stops it.
 Your Alpaca keys are read from `alpaca/.env`. For the P/E algorithm (earnings from the SEC, free,
-no key) add one line to `slaptop/.env`: `SEC_USER_AGENT="slaptop you@example.com"` (the SEC asks
-every app for a contact email).
+no key) add one line to `slaptop/.env`: `CONTACT_USER_AGENT="slaptop you@example.com"` (the SEC asks
+every app for a contact email; State Street's holdings downloads send it too).
 
 ## Project layout
 
@@ -114,6 +114,7 @@ the server. Turn a feature off with `DISABLED_FEATURES=<name>`.
 | Add a holdings source (Vanguard, iShares, ...) | a file in `web/backend/sources/` + a line in `SOURCES` there + a line in `ISSUER_SOURCES` (funds/config.py) |
 | Add any other outside service | a file in `web/backend/sources/` (rules in `sources/__init__.py`), called from a feature's `service.py` |
 | Change which fund stands in for VOO, QQQ, SOXX, ... (on every page) | `STAND_INS` in `web/backend/features/funds/config.py` |
+| Change where companies' sectors come from when the issuer gives none (the Select Sector SPDR funds, MDY) | `SECTOR_FUNDS`, `SECTOR_GIVING_FUNDS` in `web/backend/features/funds/config.py` |
 | Change the "Run on" tabs and fund buttons on the Algorithms page | `SCAN_FUNDS` (one tab per group), `STOCKS_TAB` in `web/backend/features/algorithms/config.py` |
 | Change an algorithm's settings (Fibonacci ratio, RSI cut-off, ...), ticker cap, result sizes | `web/backend/features/algorithms/config.py` (`<PREFIX>_<SETTING>`) |
 | Change how the Fibonacci check works | `web/backend/features/algorithms/algorithms/fibonacci.py` (tests: `web/tests/test_fibonacci.py`) |
@@ -123,8 +124,8 @@ the server. Turn a feature off with `DISABLED_FEATURES=<name>`.
 | Change an algorithm's explanation or table columns | `web/frontend/features/algorithms/templates/algorithms/methods/<key>.html` |
 | Change an algorithm's cited sources ("Method: ..." under its explanation) | `METHOD_SOURCES` in `web/backend/features/algorithms/config.py` |
 | Add a dependency or data source | also list it in `web/backend/features/credits/config.py` (a test checks every package is credited) |
-| Add a chart range, change cache times | `web/backend/features/stocks/config.py` |
-| Change the footer notice, the home-page greetings and date format, the search box and error-page words, robots.txt | `web/backend/core/config.py` |
+| Add a chart range, change cache times, the per-visitor limit on new stock lookups | `web/backend/features/stocks/config.py` (`RANGES`, `*_CACHE_SECONDS`, `NEW_LOOKUPS_PER_MINUTE`) |
+| Change the footer notice, the home-page greetings and date format, the search box and error-page words, robots.txt, how long a visitor waits for Alpaca budget | `web/backend/core/config.py` (`ALPACA_QUICK_MAX_WAIT_SECONDS`) |
 | Change how long scan results are kept, the per-visitor limit, what's precomputed | `RESULTS_*`, `NEW_RUNS_PER_MINUTE`, `PRECOMPUTE_FUNDS` in `web/backend/features/algorithms/config.py` |
 
 API docs (auto-generated, interactive; turned off when `ENVIRONMENT=production`):

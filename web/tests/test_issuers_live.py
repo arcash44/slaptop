@@ -40,13 +40,13 @@ def test_every_funds_tab_has_holdings():
 
 def test_sec_earnings_give_a_twelve_month_eps():
     """The SEC's frames and per-company data still work for a big, regular filer.
-    Needs SEC_USER_AGENT="<app> <email>" (skipped without it)."""
+    Needs CONTACT_USER_AGENT="<app> <email>" (skipped without it)."""
     from backend.features.algorithms import config
     from backend.features.algorithms.input_service import inputs
     from backend.features.algorithms.algorithms.earnings import ttm_eps
     from backend.settings import get_settings
-    if not get_settings().sec_user_agent:
-        pytest.skip("set SEC_USER_AGENT to check the SEC")
+    if not get_settings().contact_user_agent:
+        pytest.skip("set CONTACT_USER_AGENT to check the SEC")
     facts = inputs.earnings(["AAPL", "MSFT", "JPM"], {})
     for symbol in ("AAPL", "MSFT", "JPM"):
         ttm = ttm_eps(facts[symbol])

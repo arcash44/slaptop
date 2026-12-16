@@ -128,7 +128,7 @@ def test_default_fund_buttons_cover_the_popular_funds():
     listed = [s for group in config.SCAN_FUNDS.values() for s in group]
     buttons = set(listed)
     covered = buttons | {s for key in buttons for s in funds_config.STAND_INS.get(key, ())}
-    assert {"DIA", "SPY", "VOO", "QQQ", "SOXX", "VTI", "IWM"} <= covered
+    assert {"DIA", "SPY", "VOO", "QQQ", "SOXX", "VTI"} <= covered
     assert set(funds_config.STAND_INS) <= buttons                          # every stand-in is runnable
     assert config.DEFAULT_FUND in buttons
     assert len(buttons) == len(listed)                                     # no duplicates

@@ -15,7 +15,8 @@ from typing import Dict, Tuple
 #
 # Every fund here needs a holdings source (ISSUER_SOURCES below); funds without one are
 # shown through a stand-in (STAND_INS below).
-FUNDS = ["SPY", "DIA", "SPTM", "SPYG", "XLK", "XSD", "SPSM"]
+# The indexes are shown through the SPDR funds that track them (docs/launch-readiness.md F5).
+FUNDS = ["SPY", "DIA", "QNDX", "SPTM", "SPYG", "XLK", "XSD"]
 
 DEFAULT_FUND = "SPY"   # selected when /funds opens (must be one of FUNDS)
 
@@ -24,11 +25,11 @@ DEFAULT_FUND = "SPY"   # selected when /funds opens (must be one of FUNDS)
 FUND_LABELS: Dict[str, str] = {
     "SPTM": "Total US (S&P 1500)",        # 1,500 companies
     "SPY":  "S&P 500",                    # 500
-    "QQQ":  "Nasdaq-100",                 # 100 (no holdings source: STAND_INS)
+    "QNDX": "Nasdaq-100",                 # 100
+    "QQQ":  "Nasdaq-100",                 # the home page's index row (no holdings source: STAND_INS)
     "DIA":  "Dow Jones",                  # 30
     "SPYG": "Large-cap growth",
     "MDY":  "Mid caps (S&P 400)",         # 400
-    "SPSM": "Small caps (S&P 600)",       # 600
     "XSD":  "Semiconductors",
     "XLK":  "Technology",
     "XLC":  "Communication",
@@ -60,17 +61,24 @@ SEARCH_HINT = 'Try a ticker like XLK or DIA, or a name like "SPDR technology".'
 SEARCH_EMPTY_MESSAGE = "Type a fund name or ticker."
 SEARCH_NO_MATCH_MESSAGE = 'No fund matched "{query}".'
 LINK_TEXT = "See what's in {symbol}"     # other pages' link to a fund's holdings
+TOGGLE_LABEL = "Choose a fund"           # the bar of FUNDS, for screen readers
+BACK_LABEL = "All funds"                 # a fund off the bar: the link back to /funds
+SEARCH_TITLE = "Fund search"             # the page title over a search's message
+STAND_IN_LINK = "See {symbol} ({label}) →"   # a fund we can't show: the link to its stand-in
 
 
 # ---------------------------------------------------------------- holdings table
 SHOW_WEIGHT_BARS = True   # the bar next to each weight
 MAX_ROWS = 0              # holdings listed per fund; 0 = all of them
 TOP_N_SUMMARY = 10        # the "Top 10 = 36%" figure above the table
-OTHER_SECTOR = "Other"    # sector name for companies the issuer gives none
+OTHER_SECTOR = "Other"    # sector name for companies with none (from the issuer or SECTOR_FUNDS)
 OTHER_LABEL = "Cash and other holdings"   # heading above cash, futures and holdings not listed in the US
 # The summary line above the table ("503 companies · Largest: NVDA 7.9% · Top 10 = 36.2% · ..."),
-# and the line that replaces the table or sits above it. funds.js fills in each {name}.
+# the filters, and the line that replaces the table or sits above it. funds.js fills in each {name}.
 HOLDINGS_TEXTS = {
+    "filter": "Filter by company or ticker",                     # the text filter's placeholder
+    "filter_label": "Filter holdings",                           # ...and its label, for screen readers
+    "sectors_label": "Filter by sector",                         # the sector buttons, for screen readers
     "companies": {"one": "{n} company", "other": "{n} companies"},
     "largest": "Largest: {symbol} {weight}",
     "top": "Top {n} = {weight}",
@@ -85,6 +93,9 @@ HOLDINGS_TEXTS = {
     "no_match": "No holdings match that filter.",
     "showing": "Showing {shown} of {total} companies",
 }
+# The table's column headers, left to right; each key is its column (funds.css .funds__col-<key>,
+# filled in this order by funds.js).
+HOLDINGS_COLUMNS = {"rank": "#", "company": "Company", "symbol": "Ticker", "weight": "Weight"}
 
 
 # ---------------------------------------------------------------- today's move
@@ -98,6 +109,8 @@ MOVERS_CACHE_SECONDS = 60   # reuse each stock's price, and each fund's card, th
 # in each {name}. "today" and "last" are named after the movers' session (movers_service.py).
 MOVERS_TEXTS = {
     "today": "Today",
+    "up": "Pushing up",                                         # the holdings lifting the fund most
+    "down": "Pulling down",
     "last": "Last session",                                     # the market is closed today
     "title": "{when} · {fund} about {move}%",
     "mover": "{symbol} {points} pts ({change}%)",
@@ -119,6 +132,10 @@ INDEX_TEXTS = {
 }
 INDEX_REFRESH_SECONDS = 15   # how often the home page asks again; each answer is reused this long
                              # (every visitor and copy): 2 Alpaca calls per this many seconds at most
+# The index row and the movers card stop asking after the close and start again at the next open.
+# After the close they keep asking for the plan's price delay (15 minutes free, 0 paid) plus this
+# margin, so the closing moves arrive first.
+CLOSE_SETTLE_MARGIN_MINUTES = 5
 
 
 # ---------------------------------------------------------------- fund search
@@ -147,10 +164,10 @@ KNOWN_ISSUERS = ["SPDR", "iShares", "Vanguard", "Invesco", "Schwab", "ProShares"
 STAND_INS: Dict[str, Tuple[str, ...]] = {
     "SPY":  ("VOO", "IVV", "SPLG"),                # the same S&P 500 index
     "SPTM": ("VTI", "ITOT", "SCHB"),               # total US market
-    "SPYG": ("QQQ", "QQQM", "ONEQ", "VUG"),        # no SPDR tracks the Nasdaq or Nasdaq-100;
+    "QNDX": ("QQQ", "QQQM"),                       # the same Nasdaq-100 index
+    "SPYG": ("ONEQ", "VUG"),                       # no SPDR tracks the Nasdaq Composite;
                                                    # S&P 500 Growth holds the same leaders
     "MDY":  ("IJH", "VO"),                         # mid caps (S&P 400)
-    "SPSM": ("IJR", "IWM", "VB"),                  # small caps (S&P 600)
     "XSD":  ("SOXX", "SMH"),
     "XLK":  ("VGT",),
     "XLC":  ("VOX",),
@@ -165,6 +182,29 @@ STAND_INS: Dict[str, Tuple[str, ...]] = {
     "XLB":  ("VAW",),
     "XLRE": ("VNQ",),
 }
+
+# Each company's sector when the issuer gives none (State Street's files list "-" in their Sector
+# column for almost every fund): the Select Sector SPDR fund it's in. Together they hold the
+# S&P 500, split by GICS sector. Small caps (S&P 600) are in none of them, so they show as
+# OTHER_SECTOR. Loaded like any fund's holdings (ISSUER_SOURCES), so each needs a source.
+SECTOR_FUNDS: Dict[str, str] = {
+    "XLB":  "Materials",
+    "XLC":  "Communication Services",
+    "XLE":  "Energy",
+    "XLF":  "Financials",
+    "XLI":  "Industrials",
+    "XLK":  "Information Technology",
+    "XLP":  "Consumer Staples",
+    "XLRE": "Real Estate",
+    "XLU":  "Utilities",
+    "XLV":  "Health Care",
+    "XLY":  "Consumer Discretionary",
+}
+# Funds whose own file still lists sectors (the same GICS names): their companies' sectors are
+# used for the same companies in other funds (SPTM's mid caps), after SECTOR_FUNDS.
+SECTOR_GIVING_FUNDS = ["MDY"]
+SECTOR_FUNDS_CACHE_SECONDS = 24 * 3600   # rebuild each of those funds' sectors after this long
+                                         # (membership changes only at index rebalances)
 
 HOLDINGS_REFRESH_HOURS = 12      # re-download a fund's holdings after this long (issuers publish
                                  # daily); if a download fails, the last copy is shown, marked

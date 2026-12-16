@@ -1,9 +1,9 @@
 // Quotes (core/templates/partials/quotes.html): fills each [data-quotes="<API URL>"] with its
 // quotes and a note (the last session's moves, prices may be delayed: its data-texts), then asks
-// again every data-quotes-seconds while the page is in view. A failed request keeps what was
-// shown, and the next one tries again.
+// again every data-quotes-seconds while the market is open and the page is in view
+// (market-refresh.js). A failed request keeps what was shown, and the next one tries again.
 (function () {
-  const { el, format, fetchJSON } = window.slaptop;
+  const { el, format, fetchJSON, refreshWhileOpen } = window.slaptop;
 
   function quote(q) {
     const direction = q.change_pct > 0 ? "up" : q.change_pct < 0 ? "down" : "flat";
@@ -19,17 +19,13 @@
     const note = root.querySelector("[data-quotes-note]");
 
     async function load() {
-      try {
-        const { data } = await fetchJSON(root.dataset.quotes);
-        list.replaceChildren(...data.quotes.map(quote));
-        note.textContent = [data.session === "last" && texts.last, data.delayed && texts.delayed]
-          .filter(Boolean).join(" ");
-        note.hidden = !note.textContent;
-      } catch (e) {
-        // keeps what it showed
-      }
+      const { data } = await fetchJSON(root.dataset.quotes);
+      list.replaceChildren(...data.quotes.map(quote));
+      note.textContent = [data.session === "last" && texts.last, data.delayed && texts.delayed]
+        .filter(Boolean).join(" ");
+      note.hidden = !note.textContent;
+      return data;
     }
-    load();
-    setInterval(() => { if (!document.hidden) load(); }, Number(root.dataset.quotesSeconds) * 1000);
+    refreshWhileOpen(load, Number(root.dataset.quotesSeconds));
   });
 })();

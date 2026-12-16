@@ -35,7 +35,7 @@
 {# One panel per feature in core/config.py HOME_PANELS, stacked in that order #}
 {% if home_panels %}
 {% from "partials/panel.html" import panel %}
-<section class="home-panels" aria-label="Explore">
+<section class="home-panels" aria-label="{{ site.HOME_PANELS_LABEL }}">
   <ul class="panels">
     {% for f in home_panels %}
     <li>{{ panel(f.link, f.title, f.description, icon=f.icon_svg, accent=f.accent) }}</li>

@@ -91,7 +91,6 @@ DATA = [
            "Earnings per share from companies' 10-K and 10-Q filings (P/E ratios)",
            url="https://www.sec.gov/os/accessing-edgar-data",
            notice="U.S. government data, free to use."),
-    Credit("Financial Modeling Prep", "Company logos", url="https://financialmodelingprep.com"),
 ]
 
 # ---------------------------------------------------------------- the page

@@ -5,7 +5,7 @@ import pytest
 import requests
 
 from backend.sources import SourceError
-from backend.sources.ssga import Ssga
+from backend.sources.ssga import GENERIC_USER_AGENT, URL, Ssga
 
 
 def _ssga_xlsx(rows):
@@ -37,6 +37,16 @@ def test_ssga_parse():
     assert not hasattr(gs, "shares")                                    # read by nothing: not kept
 
 
+def test_ssga_parse_the_current_format_without_sectors():
+    """State Street's files today: a Sector column holding "-" on every row (all but MDY's). That
+    really is no sector (the funds feature looks it up elsewhere), not a parsing problem."""
+    rows = GOOD[:3] + [HEADER, ["APPLE INC", "AAPL", "x", "x", 8.04, "-", 175806786, "USD"],
+                       ["MICROSOFT CORP", "MSFT", "x", "x", 6.5, "-", 90000000, "USD"]]
+    snap = Ssga().parse(_ssga_xlsx(rows), "SPY")
+    assert [h.symbol for h in snap.holdings] == ["AAPL", "MSFT"]
+    assert all(h.sector is None for h in snap.holdings)
+
+
 def test_ssga_parse_problems():
     odd_date = [GOOD[0], ["Holdings:", "As of sometime"]] + GOOD[2:]
     assert Ssga().parse(_ssga_xlsx(odd_date), "DIA").as_of == "sometime"
@@ -59,8 +69,7 @@ def test_ssga_download_and_storage(monkeypatch):
     seen = []
     monkeypatch.setattr(source.session, "get", lambda url, **kw: seen.append(url) or _Resp())
     snap = source.fetch("DIA", max_age=3600)
-    assert seen[0].endswith("holdings-daily-us-en-dia.xlsx") and len(snap.holdings) == 3
-    assert "slaptop" in source.session.headers["User-Agent"] and not snap.stale
+    assert seen[0] == URL.format(ticker="dia") and len(snap.holdings) == 3 and not snap.stale
     assert source.fetch("dia", max_age=3600).holdings == snap.holdings and len(seen) == 1   # kept in storage
     assert storage().read_text("funds/v2/DIA.json") and storage().read_text("funds/DIA.json") is None
 
@@ -71,3 +80,27 @@ def test_ssga_download_and_storage(monkeypatch):
     assert stale.stale and stale.holdings == snap.holdings
     with pytest.raises(SourceError, match="Couldn't download XLK"):
         source.fetch("XLK", max_age=3600)                     # nothing kept: the error
+
+
+def test_the_holdings_address_is_state_streets_current_one():
+    """The old /us/en/intermediary/ address answers 301 to this one (checked 2026-12-15)."""
+    assert URL.format(ticker="spy") == ("https://www.ssga.com/library-content/products/fund-data/etfs/"
+                                        "us/holdings-daily-us-en-spy.xlsx")
+
+
+@pytest.mark.parametrize("contact,sent", [
+    ("slaptop owner@example.com", "slaptop owner@example.com"),   # who we are, when it's set
+    ("", GENERIC_USER_AGENT),                                     # not required: holdings still work
+])
+def test_state_street_is_told_who_we_are(monkeypatch, contact, sent):
+    source = Ssga(user_agent=lambda: contact)
+    headers = []
+    monkeypatch.setattr(source.session, "get", lambda url, **kw: headers.append(kw["headers"]) or _Resp())
+    source.download("DIA")
+    assert headers == [{"User-Agent": sent}]
+
+
+def test_the_default_identity_comes_from_settings(monkeypatch):
+    from backend.sources import ssga
+    monkeypatch.setattr(ssga, "get_settings", lambda: type("S", (), {"contact_user_agent": "app me@x.org"})())
+    assert Ssga()._user_agent() == "app me@x.org"

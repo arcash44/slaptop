@@ -17,6 +17,9 @@ per request.
 install() routes data_stream's Alpaca limiter through the shared count (create_app calls it),
 so with CACHE_URL=redis://, ALPACA_RATE_BUDGET is the budget for the whole account: every web
 copy and the precompute task together. Without a shared count data_stream counts locally itself.
+It also caps how long a visitor's quick Alpaca call waits for room (config
+ALPACA_QUICK_MAX_WAIT_SECONDS): past it the call fails as "busy" (sources/market.py MarketBusy)
+instead of holding a request thread. Scans run in data_stream's bulk lane and always wait.
 """
 from __future__ import annotations
 
@@ -27,7 +30,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import data_stream as ds
 
-from . import cache
+from . import cache, config
 
 RETRY_AFTER_SECONDS = 30.0        # after a shared-backend failure, count locally this long
 KEY_PREFIX = "slaptop:rate:"
@@ -112,16 +115,18 @@ def is_shared() -> bool:
 
 
 # ---------------------------------------------------------------- Alpaca
-def _alpaca(host: str, bulk_lane: bool, per_minute: int, bulk_limit: int) -> Optional[float]:
-    """data_stream's shared-budget hook: the wait from the shared count, or None (data_stream
-    then counts in this process itself)."""
+def _alpaca(host: str, bulk_lane: bool, per_minute: int, bulk_limit: int, max_wait: float) -> Optional[float]:
+    """data_stream's shared-budget hook: the wait from the shared count (nothing taken if it's
+    over max_wait), or None (data_stream then counts in this process itself)."""
     lanes = [("all", per_minute)] + ([("bulk", bulk_limit)] if bulk_lane else [])
-    return _reserve_shared(_keys(f"alpaca:{host}", lanes), ds.RATE_WINDOW, math.inf)
+    return _reserve_shared(_keys(f"alpaca:{host}", lanes), ds.RATE_WINDOW, max_wait)
 
 
 def install() -> None:
-    """Count data_stream's Alpaca calls in the shared budget (when there is one)."""
+    """Count data_stream's Alpaca calls in the shared budget (when there is one), and cap how
+    long a quick call waits for room."""
     ds.use_shared_budget(_alpaca)
+    ds.use_quick_wait_limit(config.ALPACA_QUICK_MAX_WAIT_SECONDS)
 
 
 def status() -> dict:

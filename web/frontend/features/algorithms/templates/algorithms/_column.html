@@ -9,7 +9,7 @@
 <th scope="col"{% if wide %} class="algos__col-wide"{% endif %}
     {%- if metric %} data-metric="{{ metric }}" data-format="{{ format or 'num' }}"{% endif %}
     {%- if cell %} data-cell="{{ cell }}"{% endif %}>
-  {%- if key in guide_columns %}<a href="{{ guide_url(key) }}" title="What the {{ label }} column means">{{ label }}</a>
+  {%- if key in guide_columns %}<a href="{{ guide_url(key) }}" title="{{ fill(cfg.PAGE_TEXTS.column_guide, label=label) }}">{{ label }}</a>
   {%- else %}{{ label }}{% endif -%}
 </th>
 {%- endmacro %}

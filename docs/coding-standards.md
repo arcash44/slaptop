@@ -123,6 +123,14 @@ the layout and how the pieces connect; read both.
    - **Clean and readable** (rule 4). Names are accurate and specific, types and docstrings
      match what the code really does, functions do one thing, there's no hidden side effect, no
      magic value, no copy-pasted branch, and no resource left open.
+9. **Write down future problems.** While you work, watch for what isn't a problem today but
+   will be later: licences and terms, performance at scale, AWS and deployment, security and
+   abuse, cost, dependencies and outside data that may change, designs that will make later
+   features harder. Look in the code you touch and in the code around it, even outside your
+   task. Fix it in the same change if it belongs there. Otherwise add an entry to
+   [launch-readiness.md](launch-readiness.md), the one list of future problems (its top says
+   how), and tell the owner. It never lives only in chat, a code comment or a temporary doc.
+   When unsure, write it down (AGENTS.md "Working rules": "Write down future problems").
 
 ## Before you finish
 
@@ -156,6 +164,10 @@ Check 1 comes first because a change that breaks is wrong however well it follow
    storage (S3), several copies, accounts later. Nothing that only works on one machine or one
    process, no state kept in memory that should be shared, no setting missing from
    `.env.example` or the AGENTS.md "Moving to AWS" checklist, nothing that breaks with many users.
+   Outside services are used within their terms (what we may call, store and show publicly) and
+   limits, and visitors can't turn their traffic into unlimited outside calls. Anything you found
+   that will matter when slaptop goes public or runs at scale, and didn't fix here, has an entry
+   in [launch-readiness.md](launch-readiness.md) (rule 9).
 7. **Full replacement, nothing lingering.** When a change replaces how something works, the old
    version is gone: functions, settings, templates, JS, CSS, comments, docs, tests. No old code,
    names, flags or comments survive, and there are never two ways of doing one thing.
@@ -182,4 +194,5 @@ Check 1 comes first because a change that breaks is wrong however well it follow
 
 Then finish the way AGENTS.md "Working rules" says: the full test suite with coverage at 100%,
 a browser check of any changed script, `.env.example` and the AWS checklist for new settings,
-and every temporary file deleted.
+[launch-readiness.md](launch-readiness.md) updated with every future problem you noticed (rule 9), and
+every temporary file deleted.

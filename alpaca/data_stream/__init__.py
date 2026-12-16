@@ -36,7 +36,10 @@ import warnings as _warnings
 _warnings.filterwarnings("ignore", message=".*urllib3 v2 only supports OpenSSL.*")
 
 from . import analysis, config, events, historical, live, market, realtime, symbols  # noqa: E402,F401
-from ._ratelimit import WINDOW as RATE_WINDOW, bulk, status as rate_limit_status, use_shared_budget  # noqa: E402,F401
+from ._ratelimit import (  # noqa: E402,F401
+    WINDOW as RATE_WINDOW, RateLimitBusy, bulk, status as rate_limit_status,
+    use_quick_wait_limit, use_shared_budget,
+)
 
 from .realtime import (  # noqa: E402
     get_price, get_prices, get_last_trades, get_delayed_price,

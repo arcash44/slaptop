@@ -1,22 +1,24 @@
 {# "How this works", behind the info button at the end of the algorithm picker
    (partials/info.html): what the run checks, the algorithm's explanation
-   (methods/<key>.html explain()), and where the method comes from (config.py METHOD_SOURCES).
+   (methods/<key>.html explain()), and where the method comes from (config.py METHOD_SOURCES),
+   with a link to the credits page when that feature is on. Words: config.py ABOUT_TEXTS.
    Variables: cfg, algo, target, method #}
 {% from "partials/info.html" import info %}
-{% call info("algo-about", "How " ~ algo.title ~ " works") %}
+{% call info("algo-about", fill(cfg.ABOUT_TEXTS.title, title=algo.title)) %}
+  {% set symbol %}<strong>{{ target.symbol }}</strong>{% endset %}
   <span class="algos__explain">
-    {% if target.kind == "stock" %}Checks <strong>{{ target.symbol }}</strong> ({{ target.name }}) on its own.
-    {% else %}Checks the largest holdings (up to {{ cfg.MAX_TICKERS }}) of <strong>{{ target.symbol }}</strong>
-    ({{ target.name }}).{% endif %} {{ method.explain() }}
+    {{ fill(cfg.ABOUT_TEXTS[target.kind], symbol=symbol, name=target.name, max=cfg.MAX_TICKERS) }}
+    {{ method.explain() }}
   </span>
   {% set sources = cfg.METHOD_SOURCES.get(algo.key, []) %}
   {% if sources %}
   <span class="algos__sources">
-    Method:
+    {{ cfg.ABOUT_TEXTS.method }}
     {% for text, url in sources %}
       {% if url %}<a href="{{ url }}" rel="noopener" target="_blank">{{ text }}</a>{% else %}{{ text }}{% endif %}{{ "; " if not loop.last else "." }}
     {% endfor %}
-    {% if has_feature("credits") %}<a href="{{ path_for('credits_page') }}">Credits &amp; licenses</a>.{% endif %}
+    {% set credits = feature_named("credits") %}
+    {% if credits %}<a href="{{ credits.link }}">{{ credits.title }}</a>.{% endif %}
   </span>
   {% endif %}
 {% endcall %}

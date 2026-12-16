@@ -20,6 +20,10 @@ readable.
      look for bugs, security holes and races ("Reading the code as an engineer").
    - Check all 13 points of emphasis.
    - Check every claim before writing it down.
+   - Anything you notice that isn't a problem now but will be later (licences, performance at
+     scale, AWS, security, cost, dependencies), whether or not the branch caused it: add it to
+     `docs/launch-readiness.md` (AGENTS.md "Write down future problems") and list it in the
+     review's summary.
 3. Write the review to **`docs/reviews/<branch>.md`**, where `<branch>` is
    `git branch --show-current` with any `/` turned into `-` (e.g. `docs/reviews/ui-improvements.md`).
    Use the format it describes, and put the file nowhere else. If that file already exists,

@@ -5,10 +5,12 @@ so another algorithm, ratio or fund over the same companies costs no new calls.
 Each kind of bar is a Series: daily bars adjusted for splits and dividends (what the stock
 page's charts show), or weekly bars adjusted for splits only (in the same shares as filed EPS).
 
-Finished bars don't change during a day, so they are also kept in storage (S3 on AWS), one
-file per company and series, for the rest of the market day: every server copy and the
-scheduled precompute share them. Only the bar still forming (today's, or this week's: see
-Series.current_start) is asked of Alpaca again, about one call for a whole fund.
+Finished bars don't change, so they are also kept in storage (S3 on AWS), one file per company
+and series: every server copy and the scheduled precompute share them, and they are extended
+day by day. Only the bars since a copy was stored (the bar still forming then, see
+Series.current_start, and every one after) are asked of Alpaca, about one call for a whole fund.
+An adjusted history shifts when a split or dividend takes effect, so a company with one since
+its copy was stored is downloaded again in full (Series.adjusted_by, MarketData.adjustments_since).
 
 Each company's bars are kept as one bars.PriceSeries, built straight from Alpaca's table and
 cleaned once, as it's kept (PriceSeries.clean), so algorithms never clean them again; a run gets
@@ -17,6 +19,7 @@ partial.
 """
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from collections import OrderedDict
@@ -29,21 +32,33 @@ import numpy as np
 import pandas as pd
 
 from ...core import clock, storage
+from ...core.errors import UpstreamError
 from ...sources.market import MarketData, market
 from . import config
 from .algorithms import PriceSeries
 
+log = logging.getLogger(__name__)
+
 STORAGE_WORKERS = 16        # companies' stored prices read (or written) at once
 EPOCH_DAY = date(1970, 1, 1).toordinal()   # numpy counts days from here; PriceSeries from year 1
+# The version of the stored files' shape ({"day", "start", "bars"}). Files are kept under it, so
+# raise it whenever that shape changes: files written by older code are then never read (each
+# company is downloaded in full once), and the storage lifecycle rule expires them.
+PRICES_FORMAT = 2
 
 
 @dataclass(frozen=True)
 class Series:
     """A kind of bar the service keeps: its name (in memory and storage keys), Alpaca's timeframe
-    (daily or weekly), and which corporate actions the prices are adjusted for."""
+    (daily or weekly), which corporate actions the prices are adjusted for (Alpaca's `adjust`),
+    and the kinds of action that therefore shift a company's whole history (alpaca-py
+    CorporateActionsType values). Mergers, name changes and removals end or rename a listing
+    rather than shift a surviving history: a renamed company has no stored file under its new
+    symbol."""
     name: str
     timeframe: str
     adjust: str
+    adjusted_by: Tuple[str, ...]
 
     @property
     def daily(self) -> bool:
@@ -55,8 +70,10 @@ class Series:
         return today if self.daily else today - timedelta(days=today.weekday())
 
 
-DAILY = Series("daily", "1Day", "all")                    # splits + dividends: the stock page's charts
-WEEKLY_SPLIT = Series("weekly-split", "1Week", "split")   # splits only: the same shares as filed EPS
+SPLITS = ("forward_split", "reverse_split", "unit_split", "stock_dividend")
+DAILY = Series("daily", "1Day", "all",                    # splits + dividends: the stock page's charts
+               SPLITS + ("cash_dividend", "spin_off", "rights_distribution"))
+WEEKLY_SPLIT = Series("weekly-split", "1Week", "split", SPLITS)   # splits only: the same shares as filed EPS
 
 
 @dataclass(frozen=True)
@@ -64,6 +81,14 @@ class _Prices:
     """One company's bars of one series, as kept in memory."""
     loaded: float                   # time.monotonic() when downloaded
     days: int                       # calendar days of history asked for
+    bars: PriceSeries
+
+
+@dataclass(frozen=True)
+class _Stored:
+    """One company's finished bars of one series, as kept in storage."""
+    day: date                       # the market day it was stored: its bars are those final that day
+    start: date                     # the first date its history was asked from
     bars: PriceSeries
 
 
@@ -150,17 +175,56 @@ class PriceService:
                     del self._loading[key]
 
     def _download(self, symbols: List[str], days: int, series: Series) -> Dict[str, PriceSeries]:
-        """Each company's bars over the last `days`: finished ones from storage when kept there
-        today, else from Alpaca (then kept); the bar still forming from Alpaca."""
+        """Each company's bars over the last `days`. A company kept in storage is extended with
+        Alpaca's bars since its copy was stored (one batched request for all of them); the rest
+        (no copy, too short, too old, or shifted by a split or dividend: _extendable) are
+        downloaded in full. Every copy not already stored today is then stored again."""
         today = clock.market_today()
-        current = series.current_start(today)
-        kept = self._stored(symbols, days, today, series)
+        start = today - timedelta(days=days)
+        kept = self._extendable(self._stored(symbols, start, series), today, series)
         new = [s for s in symbols if s not in kept]
-        fetched = self._fetch(new, f"{days}d", series) if new else {}
-        latest = self._fetch(list(kept), current, series) if kept else {}
-        self._store({s: fetched[s].before(current) for s in new}, days, today, series)
-        loaded = {**{s: kept[s].then(latest[s].since(current)) for s in kept}, **fetched}
+        loaded = {**self._extend(kept, series), **(self._fetch(new, start, series) if new else {})}
+        finished = series.current_start(today)
+        self._store({**{s: _Stored(today, start, loaded[s].before(finished)) for s in new},
+                     **{s: _Stored(today, k.start, loaded[s].before(finished))
+                        for s, k in kept.items() if k.day < today}}, series)
         return self._partial(loaded, today, series)
+
+    def _extendable(self, stored: Dict[str, _Stored], today: date, series: Series) -> Dict[str, _Stored]:
+        """
+        The stored copies that can be extended rather than downloaded again: those stored today,
+        and those stored on an earlier day D at most PRICES_APPEND_MAX_DAYS ago whose company had
+        no corporate action shifting this series (its adjusted_by) take effect from D to today.
+        D itself counts: Alpaca may adjust the day's prices after the copy was written that day.
+        An action Alpaca records only after its effective date is caught by the age cap. If the
+        corporate actions can't be loaded, only today's copies are used: never extend without
+        knowing.
+        """
+        oldest = today - timedelta(days=self.cfg.PRICES_APPEND_MAX_DAYS)
+        fresh = {s: k for s, k in stored.items() if k.day == today}
+        earlier = {s: k for s, k in stored.items() if oldest <= k.day < today}
+        if not earlier:
+            return fresh
+        try:
+            actions = self.market.adjustments_since(oldest, series.adjusted_by)
+        except UpstreamError:
+            log.warning("Corporate actions unavailable: downloading %d companies' %s prices in full",
+                        len(earlier), series.name, exc_info=True)
+            return fresh
+        shifted = {s for s, days in actions.items()
+                   if s in earlier and any(earlier[s].day <= date.fromisoformat(d) <= today for d in days)}
+        return {**fresh, **{s: k for s, k in earlier.items() if s not in shifted}}
+
+    def _extend(self, kept: Dict[str, _Stored], series: Series) -> Dict[str, PriceSeries]:
+        """Each company's stored bars, then Alpaca's from the first bar that wasn't final when it
+        was stored on (its day's, or for weekly bars its week's): one batched request from the
+        earliest such bar, each company taking its own part, so no bar appears twice or goes
+        missing. A company with no new bars (halted) keeps its history."""
+        if not kept:
+            return {}
+        since = {s: series.current_start(k.day) for s, k in kept.items()}
+        latest = self._fetch(list(kept), min(since.values()), series)
+        return {s: k.bars.then(latest[s].since(since[s])) for s, k in kept.items()}
 
     def _partial(self, loaded: Dict[str, PriceSeries], today: date, series: Series) -> Dict[str, PriceSeries]:
         """The bar still forming with no volume (NaN): its volume so far covers part of the
@@ -188,29 +252,30 @@ class PriceService:
     # ---------------------------------------------------------------- earlier days, in storage
     @staticmethod
     def _key(symbol: str, series: Series) -> str:
-        return f"algorithms/prices/{series.name}/{symbol}.json"
+        return f"algorithms/prices/v{PRICES_FORMAT}/{series.name}/{symbol}.json"
 
-    def _stored(self, symbols: List[str], days: int, today: date, series: Series) -> Dict[str, PriceSeries]:
-        """The companies whose earlier bars were stored today, with at least `days` of history."""
-        def read(symbol: str) -> Optional[PriceSeries]:
+    def _stored(self, symbols: List[str], start: date, series: Series) -> Dict[str, _Stored]:
+        """The companies whose stored copy reaches back to `start`."""
+        def read(symbol: str) -> Optional[_Stored]:
             kept = storage.read_json(self._key(symbol, series))
-            if not kept or kept["day"] != today.isoformat() or kept["days"] < days:
+            if not kept or date.fromisoformat(kept["start"]) > start:
                 return None
-            return PriceSeries.clean(*np.array(kept["bars"], dtype=np.float64).reshape(-1, 6).T)
+            bars = PriceSeries.clean(*np.array(kept["bars"], dtype=np.float64).reshape(-1, 6).T)
+            return _Stored(date.fromisoformat(kept["day"]), date.fromisoformat(kept["start"]), bars)
         with ThreadPoolExecutor(STORAGE_WORKERS) as pool:
             found = dict(zip(symbols, pool.map(read, symbols)))
-        return {s: bars for s, bars in found.items() if bars is not None}
+        return {s: kept for s, kept in found.items() if kept is not None}
 
-    def _store(self, earlier: Dict[str, PriceSeries], days: int, today: date, series: Series) -> None:
+    def _store(self, copies: Dict[str, _Stored], series: Series) -> None:
         """Each company's finished bars, one row each: day number, open, high, low, close, volume."""
         def write(item) -> None:
-            symbol, bars = item
-            prices = np.column_stack(bars.columns()[1:]).tolist()
+            symbol, kept = item
+            prices = np.column_stack(kept.bars.columns()[1:]).tolist()
             storage.write_json(self._key(symbol, series), {
-                "day": today.isoformat(), "days": days,
-                "bars": [[day, *row] for day, row in zip(bars.days.tolist(), prices)]})
+                "day": kept.day.isoformat(), "start": kept.start.isoformat(),
+                "bars": [[day, *row] for day, row in zip(kept.bars.days.tolist(), prices)]})
         with ThreadPoolExecutor(STORAGE_WORKERS) as pool:
-            list(pool.map(write, earlier.items()))
+            list(pool.map(write, copies.items()))
 
 
 def _day_numbers(stamps: pd.DatetimeIndex) -> np.ndarray:

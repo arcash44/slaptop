@@ -30,8 +30,9 @@
   </section>
   {% endfor %}
 
-  {% if has_feature("algorithms") %}
-  <p class="muted">{{ cfg.METHODS_NOTE }} <a href="{{ path_for('algorithms_home') }}">{{ cfg.METHODS_LINK }}</a>.</p>
+  {% set algorithms = feature_named("algorithms") %}
+  {% if algorithms %}
+  <p class="muted">{{ cfg.METHODS_NOTE }} <a href="{{ algorithms.link }}">{{ cfg.METHODS_LINK }}</a>.</p>
   {% endif %}
 
   <p class="credits__disclaimer muted">{{ cfg.DISCLAIMER }}</p>

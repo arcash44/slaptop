@@ -1,10 +1,12 @@
 """
 Per-visitor limits on expensive work, so one script can't spend the whole Alpaca budget.
 
-    throttle.limit("algorithm-runs", client_ip(request), calls=20, seconds=60)
+    throttle.limit("algorithm-runs", client_ip(request), calls=20, seconds=60,
+                   message=cfg.BUSY_TEXT)   # "... Try again in {seconds} seconds."
                                             # raises TooManyRequests (HTTP 429) when over
 
-Only count what costs something (e.g. starting a new scan; reading a finished one is free).
+Only count what costs something (e.g. starting a new scan or a stock lookup that isn't cached;
+reading a finished one is free). The message is the feature's own words (its config.py).
 The count is a budget (core/budget.py): with a shared cache (CACHE_URL=redis://) every server
 copy sees it, so a visitor gets the same limit however the load balancer spreads their
 requests; otherwise, or if Redis is down, each process counts on its own. An AWS WAF
@@ -31,9 +33,10 @@ def client_ip(request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def limit(name: str, client: str, calls: int, seconds: float) -> None:
+def limit(name: str, client: str, calls: int, seconds: float, message: str) -> None:
     """Count one use of `name` by `client`; raise TooManyRequests if that's more than `calls`
-    in `seconds` (and then the use isn't counted)."""
+    in `seconds` (and then the use isn't counted), with `message` and its {seconds} filled in
+    (whole seconds until there's room, rounded up)."""
     wait = budget.reserve(f"visitor:{name}:{client}", [("hits", calls)], seconds, max_wait=0)
     if wait > 0:
-        raise TooManyRequests(f"Too many new runs in a short time. Try again in {int(wait) + 1} seconds.")
+        raise TooManyRequests(message.format(seconds=int(wait) + 1))

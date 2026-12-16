@@ -1,6 +1,6 @@
 {# Banner links to the feature pages in core/config.py BANNER_FEATURES (the `banner` global).
    Styles: components/nav.css #}
-<nav class="nav" aria-label="Sections">
+<nav class="nav" aria-label="{{ site.BANNER_LABEL }}">
   {% for f in banner %}
   <a class="nav__link" href="{{ f.link }}"
      {% if feature and feature.key == f.key %}aria-current="page"{% endif %}>{{ f.title }}</a>

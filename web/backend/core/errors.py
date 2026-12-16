@@ -63,3 +63,11 @@ class UpstreamError(ServiceError):
     """An outside source (market data, a fund issuer) failed or sent something unexpected."""
     status_code = 502
     log_traceback = True
+
+
+class MarketBusy(UpstreamError):
+    """The market data budget has no room for a visitor's call right now (HTTP 503). An
+    UpstreamError, so every page that degrades on a failed source degrades on this too; not
+    logged with a traceback: it's expected under load, not a fault."""
+    status_code = 503
+    log_traceback = False

@@ -74,10 +74,11 @@ class Settings:
     search_suggestion_limit: int = _int("SEARCH_SUGGESTION_LIMIT", 8)
 
     # ---- outside data sources
-    # The SEC asks every automated client to identify itself with a name and contact email
-    # (https://www.sec.gov/os/accessing-edgar-data), e.g. SEC_USER_AGENT="slaptop you@example.com".
-    # Used for earnings data (algorithms: P/E). Empty = those requests are refused with a hint.
-    sec_user_agent: str = _env("SEC_USER_AGENT", "")
+    # Who we are, for every outside service that should know: "<app name> <contact email>", e.g.
+    # CONTACT_USER_AGENT="slaptop you@example.com". The SEC requires it of every automated client
+    # (https://www.sec.gov/os/accessing-edgar-data): earnings data (algorithms: P/E) is refused
+    # with a hint while it's empty. State Street gets it as a courtesy (holdings work without it).
+    contact_user_agent: str = _env("CONTACT_USER_AGENT", "")
 
 
 @lru_cache(maxsize=1)

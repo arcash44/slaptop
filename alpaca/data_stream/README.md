@@ -76,7 +76,9 @@ Two free feeds are combined so you always get the best available value:
   you run. A second one is rejected with a clear error.
 - **Rate limit**: 200 REST calls/min. Every call goes through a limiter that pauses when you
   get close instead of erroring, so loops are safe. Check with `ds.rate_limit_status()`.
-  Most functions cost 1 call no matter how many symbols you pass, so batch symbols.
+  Most functions cost 1 call no matter how many symbols you pass, so batch symbols. A server
+  can cap how long a quick call (outside `ds.bulk()`) waits with `ds.use_quick_wait_limit(5)`:
+  past it the call raises `ds.RateLimitBusy` instead of pausing (the web app does this).
 
 Not on the free plan: real-time full-market data (Algo Trader Plus, about $99/mo). If you
 upgrade, add `ALPACA_PLAN=plus` to `alpaca/.env` and everything switches to real-time SIP.

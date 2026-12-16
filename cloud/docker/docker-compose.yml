@@ -9,7 +9,7 @@ services:
       - "8000:8000"
     env_file:
       - ../../alpaca/.env        # APCA_API_KEY_ID / APCA_API_SECRET_KEY
-      - path: ../../.env         # slaptop/.env: SEC_USER_AGENT and any other local settings
+      - path: ../../.env         # slaptop/.env: CONTACT_USER_AGENT and any other local settings
         required: false
     environment:
       ENVIRONMENT: local-docker

@@ -43,24 +43,24 @@
        data-stock-base="{{ path_prefix('stock_page') }}" data-texts='{{ cfg.RESULTS_TEXTS | tojson }}'>
     <div class="algos__loading" data-algo-loading role="status">
       <span class="spinner" aria-hidden="true"></span>
-      <span>{% if target.kind == "stock" %}Running on {{ target.symbol }}…{% else %}Running on up to {{ cfg.MAX_TICKERS }} companies in {{ target.symbol }}…{% endif %}</span>
+      <span>{{ fill(cfg.PAGE_TEXTS["running_" ~ target.kind], symbol=target.symbol, max=cfg.MAX_TICKERS) }}</span>
       <span class="muted" data-algo-elapsed hidden></span>
     </div>
     <div class="notice algos__error" data-algo-error hidden></div>
 
     <div data-algo-output hidden>
       <div class="algos__summary muted" data-algo-summary></div>
-      <div class="notice" data-algo-stale role="status" hidden>These results couldn't be refreshed just now; they're from the last successful run.</div>
+      <div class="notice" data-algo-stale role="status" hidden>{{ cfg.PAGE_TEXTS.stale }}</div>
       <div class="notice" data-algo-left-out role="status" hidden></div>
       <section class="card algos__top" data-algo-table data-ratings-url="{{ guide_url('rating') }}">
-        <h2 class="algos__top-title">Top setups</h2>
+        <h2 class="algos__top-title">{{ cfg.PAGE_TEXTS.top }}</h2>
         <table class="data-table algos__table">
           <thead>
             <tr>
-              {{ column("company", "Company") }}
-              {{ column("rating", "Rating") }}
+              {{ column("company", cfg.COLUMN_LABELS.company) }}
+              {{ column("rating", cfg.COLUMN_LABELS.rating) }}
               {{ method.columns() }}
-              {{ column("signal", "Signal") }}
+              {{ column("signal", cfg.COLUMN_LABELS.signal) }}
             </tr>
           </thead>
           <tbody data-rows></tbody>

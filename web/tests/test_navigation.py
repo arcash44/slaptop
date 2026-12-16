@@ -64,7 +64,7 @@ def test_algorithms_urls_are_canonical(client):
     r = client.get("/algorithms/fibonacci?stock=ZZZ")
     assert r.status_code == 404 and "isn&#39;t a stock we recognize" in r.text and "data-algo-results" not in r.text
     r = client.get("/algorithms/fibonacci?fund=QQQ")                    # fund without holdings data
-    assert r.status_code == 200 and "can't be run yet" in r.text and "data-algo-results" not in r.text
+    assert r.status_code == 200 and "QQQ can&#39;t be run yet" in r.text and "data-algo-results" not in r.text
 
 
 def test_chip_links_are_already_canonical(client):

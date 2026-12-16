@@ -7,7 +7,7 @@
   {% include "partials/page_header.html" %}
 {% endwith %}
 
-<nav class="algos__picker" aria-label="Algorithms">
+<nav class="algos__picker" aria-label="{{ cfg.PICKER_LABEL }}">
   {% for a in algorithms %}
   <a class="algos__pill" href="{{ algo_url(a) }}"
      {% if a.key == algo.key %}aria-current="page"{% endif %}>{{ a.title }}</a>

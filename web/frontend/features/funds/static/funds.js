@@ -6,7 +6,7 @@
 (function () {
   const root = document.querySelector("[data-funds]");
   if (!root) return;
-  const { el, format, cssVars, fetchJSON, urlState } = window.slaptop;
+  const { el, format, cssVars, fetchJSON, urlState, refreshWhileOpen } = window.slaptop;
   const $ = (selector) => root.querySelector(selector);
 
   const panel = $("#fund-panel");
@@ -25,7 +25,7 @@
   const { holdings: TEXTS, movers: MOVER_TEXTS } = JSON.parse(panel.dataset.texts);
   const HOLDINGS_API = root.dataset.holdingsApi;   // ".../funds/{symbol}/holdings", from the server
   const MOVERS_API = root.dataset.moversApi;       // ".../funds/{symbol}/movers"
-  const MOVERS_MS = Number(root.dataset.moversSeconds) * 1000;   // the server's own cache time
+  const MOVERS_SECONDS = Number(root.dataset.moversSeconds);   // the server's own cache time
   const STOCK_BASE = root.dataset.stockBase;       // stock page path, + SYMBOL
   const api = (url, symbol) => url.replace("{symbol}", encodeURIComponent(symbol));
 
@@ -45,6 +45,7 @@
     filter.value = "";
     root.querySelectorAll("[data-fund-links]").forEach((p) => { p.hidden = p.dataset.fundLinks !== symbol; });
     load(symbol);
+    moversRefresh.now();
   }
 
   const toggle = $("[data-funds-toggle]");
@@ -84,7 +85,6 @@
     nameEl.textContent = symbol;
     metaEl.replaceChildren();
     sectorsEl.hidden = otherEl.hidden = moversEl.hidden = true;
-    loadMovers(symbol);
     if (holdings.has(symbol)) return render(holdings.get(symbol));
     tbody.replaceChildren();
     setState(TEXTS.loading, false);
@@ -229,21 +229,18 @@
   // ---------------------------------------------------------------- movers
   // "Today · SPY about +0.84%", the holdings pushing it up and pulling it down, and how much of
   // the fund that covers. Loaded on its own: if it fails, the card keeps what it showed (or stays
-  // hidden). An answer is reused for MOVERS_MS, then asked again: on coming back to the fund, and
-  // every MOVERS_MS while the page is in view.
-  async function loadMovers(symbol) {
+  // hidden). An answer is reused for MOVERS_SECONDS, then asked again: on coming back to the fund,
+  // and every MOVERS_SECONDS while the market is open and the page is in view (market-refresh.js).
+  async function loadMovers() {
+    const symbol = current;
     const kept = movers.get(symbol);
-    if (!kept || Date.now() - kept.at >= MOVERS_MS) {
-      try {
-        movers.set(symbol, { data: (await fetchJSON(api(MOVERS_API, symbol))).data, at: Date.now() });
-      } catch (e) {
-        // the table doesn't depend on it
-      }
+    if (!kept || Date.now() - kept.at >= MOVERS_SECONDS * 1000) {
+      movers.set(symbol, { data: (await fetchJSON(api(MOVERS_API, symbol))).data, at: Date.now() });
     }
-    if (symbol === current && movers.has(symbol)) showMovers(movers.get(symbol).data);
+    const { data } = movers.get(symbol);
+    if (symbol === current) showMovers(data);
+    return data;
   }
-
-  setInterval(() => { if (!document.hidden) loadMovers(current); }, MOVERS_MS);
 
   function moverList(rows, direction) {
     return rows.map((m) => {
@@ -266,4 +263,5 @@
   }
 
   load(current);
+  const moversRefresh = refreshWhileOpen(loadMovers, MOVERS_SECONDS);
 })();

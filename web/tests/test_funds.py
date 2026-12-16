@@ -5,8 +5,10 @@ one URL per fund, today's movers, pages and API.
 Unit tests build a FundsService with their own settings and fake sources (fund()); the
 end-to-end tests go through the app client.
 """
+import re
 import types
 from dataclasses import replace
+from datetime import datetime
 
 import pytest
 from markupsafe import escape
@@ -19,8 +21,8 @@ from backend.features.funds import config
 from backend.features.funds.movers_service import MoversService, movers
 from backend.features.funds.service import Fund, FundsService, funds
 from backend.features.funds.view_service import FundViewService, views
-from backend.sources import market
-from fakes import CashOnlyHoldings, FakeHoldingsSource, copy_config, data_texts, main_html
+from backend.sources import Holding, HoldingsSnapshot, market
+from fakes import CashOnlyHoldings, FakeHoldingsSource, copy_config, data_texts, freeze_market_time, main_html
 
 
 def fund_service(source=None, scope="", **changes) -> FundsService:
@@ -58,11 +60,12 @@ def test_labels_come_from_config_else_the_fund_name():
 
 def test_stand_ins_for_funds_without_a_source():
     """One STAND_INS table for the whole site (the algorithms page uses it too)."""
-    assert funds.stand_in("qqq").symbol == "SPYG" and funds.stand_in("VOO").symbol == "SPY"
+    assert funds.stand_in("qqq").symbol == "QNDX" and funds.stand_in("VOO").symbol == "SPY"
+    assert funds.stand_in("ONEQ").symbol == "SPYG"                       # no SPDR tracks the Composite
     assert funds.stand_in("SOXX").symbol == "XSD" and funds.stand_in("SPY") is None
     assert funds.stands_in_for("spy") == ("VOO", "IVV", "SPLG") and funds.stands_in_for("DIA") == ()
     covered = set(config.FUNDS) | {s for v in config.STAND_INS.values() for s in v}
-    assert {"SPY", "DIA", "VOO", "QQQ", "ONEQ", "SOXX", "VTI", "IWM"} <= covered
+    assert {"SPY", "DIA", "VOO", "QQQ", "ONEQ", "SOXX", "VTI"} <= covered
     assert config.DEFAULT_FUND in config.FUNDS
     for key in config.STAND_INS:                                         # every stand-in can be loaded
         fund = funds.resolve(key)                                        # (if the fake market lists it)
@@ -84,7 +87,7 @@ def test_resolve():
 
 
 def test_supported_examples_name_the_issuers_and_runnable_funds():
-    assert funds.supported_examples() == "SPDR funds (SPY, DIA, SPTM, ...)"
+    assert funds.supported_examples() == "SPDR funds (SPY, DIA, QNDX, ...)"
     assert fund_service(FUNDS=["QQQ"]).supported_examples() == "SPDR funds"
 
 
@@ -131,6 +134,89 @@ def test_the_summary_measures_concentration_and_sectors():
     assert xlk["effective_holdings"] == pytest.approx(2.99, abs=0.01) and len(xlk["sectors"]) == 1
 
 
+# ---------------------------------------------------------------- sectors
+class Files(FakeHoldingsSource):
+    """The fake issuer with some funds' files replaced: {fund: [Holding]}."""
+
+    def __init__(self, files):
+        super().__init__()
+        self.files = files
+
+    def download(self, fund_symbol):
+        if fund_symbol not in self.files:
+            return super().download(fund_symbol)
+        self.asked.append(fund_symbol)
+        return HoldingsSnapshot(fund_symbol, "2026-12-03", self.name, "", self.files[fund_symbol])
+
+
+def sectors_of(data: dict) -> dict:
+    return {h["symbol"]: h["sector"] for h in data["holdings"]}
+
+
+def test_holdings_take_their_sector_from_the_sector_fund_they_are_in():
+    """State Street's files give no sectors today: each company's comes from SECTOR_FUNDS."""
+    got = sectors_of(fund_service().holdings("SPY"))
+    assert got["AAPL"] == got["NVDA"] == "Information Technology"                 # XLK
+    assert (got["JPM"], got["XOM"], got["CAT"], got["TSLA"], got["META"]) == (
+        "Financials", "Energy", "Industrials", "Consumer Discretionary", "Communication Services")
+    assert got["IPO"] == config.OTHER_SECTOR                                     # in none of them
+
+
+def test_the_issuers_own_sector_wins_over_the_lookup():
+    given = Files({"SPY": [Holding("AAPL", "Apple Inc.", 7.0, "Technology Hardware"),
+                           Holding("MSFT", "Microsoft Corp", 6.0)]})
+    got = sectors_of(fund_service(given).holdings("SPY"))
+    assert got == {"AAPL": "Technology Hardware", "MSFT": "Information Technology"}
+
+
+def test_mid_caps_borrow_the_sector_mdys_own_file_gives():
+    """SPTM's rows have no sectors; MDY's do, so its companies get theirs everywhere. A company
+    in a sector fund too keeps the sector fund's name (first in order)."""
+    files = Files({"MDY": [Holding("IPO", "Brand New Listing", 1.0, "Industrials"),
+                           Holding("AAPL", "Apple Inc.", 1.0, "Something Else")],
+                   "SPTM": [Holding("AAPL", "Apple Inc.", 6.0), Holding("IPO", "Brand New Listing", 0.1),
+                            Holding("ROST", "Ross Stores", 0.1)]})
+    got = sectors_of(fund_service(files).holdings("SPTM"))
+    assert got == {"AAPL": "Information Technology", "IPO": "Industrials", "ROST": "Consumer Discretionary"}
+
+
+def test_small_caps_stay_other_so_their_fund_shows_no_sector_buttons():
+    """Accepted by the owner (2026-12-15): nothing free covers the S&P 600, so an SPSM-like fund
+    has one sector, "Other", and funds.js shows no sector row (under 2 sectors)."""
+    small = Files({"SPSM": [Holding("IPO", "Brand New Listing", 0.5), Holding("ZZZZ", "Not Listed Co", 0.4)]})
+    data = fund_service(small).holdings("SPSM")
+    assert data["sectors"] == [{"name": config.OTHER_SECTOR, "weight": 0.5, "count": 1}]
+
+
+def test_a_sector_fund_that_fails_leaves_just_its_companies_other(caplog):
+    source = FakeHoldingsSource()
+    source.failing = {"XLF"}                                          # no copy kept either
+    with caplog.at_level("WARNING"):
+        data = fund_service(source).holdings("SPY")
+    got = sectors_of(data)
+    assert got["JPM"] == got["GS"] == config.OTHER_SECTOR and got["AAPL"] == "Information Technology"
+    assert "Sectors from XLF unavailable" in caplog.text and data["count"] == 15
+
+
+def test_each_sector_funds_sectors_are_cached_and_a_failed_one_is_asked_again():
+    source = FakeHoldingsSource()
+    source.failing = {"XLF"}
+    service = fund_service(source)
+    service.holdings("SPY")
+    asked = list(source.asked)
+    assert sorted(set(asked)) == sorted({"SPY", "XLF", *config.SECTOR_FUNDS, *config.SECTOR_GIVING_FUNDS})
+    source.failing = set()
+    service.holdings.cache_clear()
+    again = service.holdings("SPY")
+    assert source.asked[len(asked):] == ["XLF"]                       # only the failed one again
+    assert sectors_of(again)["JPM"] == "Financials"
+
+
+def test_the_sector_lookup_is_warmed_by_the_precompute():
+    from backend.features.funds import feature
+    assert feature.jobs == [funds.sector_lookup]
+
+
 def test_a_fund_with_no_companies_has_no_largest():
     data = fund_service(CashOnlyHoldings()).holdings("SPY")
     assert (data["count"], data["largest"], data["effective_holdings"], data["sectors"]) == (0, None, None, [])
@@ -147,7 +233,7 @@ def test_holdings_are_kept_in_storage():
     service.holdings("XLK")
     service.holdings.cache_clear()
     service.holdings("XLK")                                           # read back from storage
-    assert source.calls == 1 and storage().read_text("funds/v2/XLK.json")
+    assert source.asked.count("XLK") == 1 and storage().read_text("funds/v2/XLK.json")
 
 
 def test_a_failed_refresh_serves_the_last_copy_marked_stale():
@@ -163,9 +249,9 @@ def test_holdings_errors(client):
     assert client.get("/api/v1/funds/QQQ/holdings").status_code == 503   # no source for Invesco
     detail = client.get("/api/v1/funds/QQQ/holdings").json()["detail"]
     assert detail == funds.unavailable_message(funds.resolve("QQQ"))
-    assert "SPDR" in detail and "closest one available: SPYG (Large-cap growth)" in detail
+    assert "SPDR" in detail and "closest one available: QNDX (Nasdaq-100)" in detail
     assert "closest" not in client.get("/api/v1/funds/TQQQ/holdings").json()["detail"]   # no stand-in
-    assert client.get("/api/v1/funds/XLE/holdings").status_code == 502   # source failed
+    assert client.get("/api/v1/funds/XSD/holdings").status_code == 502   # source failed
     assert client.get("/api/v1/funds/AAPL/holdings").status_code == 404  # not a fund
     with pytest.raises(UnknownSymbol, match="isn't a fund we recognize"):
         funds.holdings("AAPL")
@@ -239,6 +325,7 @@ def test_pages_that_render(client):
     assert r.status_code == 404 and "No fund matched" in r.text
     r = client.get("/funds/search?q=")
     assert r.status_code == 200 and "Type a fund name" in r.text and "data-funds" not in r.text
+    assert f"<h1 class=\"page-header__title\">{config.SEARCH_TITLE}</h1>" in r.text
 
 
 def test_the_toggle_page(client):
@@ -251,20 +338,30 @@ def test_the_toggle_page(client):
     assert 'data-fund-links="XLK">' in page and 'data-fund-links="SPY" hidden>' in page
     assert config.OTHER_LABEL in page and config.HOLDINGS_TEXTS["loading"] in page
     assert data_texts(page) == {"holdings": config.HOLDINGS_TEXTS, "movers": config.MOVERS_TEXTS}   # funds.js's words
-    assert 'class="funds__col-company"' in page
+
+def test_the_holdings_panel_words_come_from_config(client):
+    page = client.get("/funds?fund=XLK").text
+    texts = config.HOLDINGS_TEXTS
+    assert f'aria-label="{config.TOGGLE_LABEL}"' in page
+    assert f'placeholder="{texts["filter"]}"' in page and texts["filter_label"] in page
+    assert f'aria-label="{texts["sectors_label"]}"' in page
+    assert f"<dt>{config.MOVERS_TEXTS['up']}</dt>" in page and f"<dt>{config.MOVERS_TEXTS['down']}</dt>" in page
+    headers = re.findall(r'<th scope="col" class="funds__col-(\w+)">([^<]*)</th>', page)
+    assert headers == list(config.HOLDINGS_COLUMNS.items())               # every column, in order
 
 
 def test_a_fund_off_the_bar(client):
     page = client.get("/funds/XLF").text
     assert "Financial Select Sector SPDR Fund" in page and "data-funds-toggle" not in page
     assert f'href="/algorithms/{DEFAULT_ALGORITHM}?fund=XLF"' in page and "data-fund-links" not in page
-    assert "← All funds" in page and "data-fund-table" in page
+    assert f"← {config.BACK_LABEL}" in page and "data-fund-table" in page
 
 
 def test_a_fund_without_a_source_shows_why_and_its_stand_in(client):
     page = client.get("/funds/QQQ").text
     assert "No holdings data source is set up for QQQ yet" in page
-    assert 'href="/funds?fund=SPYG"' in page and "See SPYG (Large-cap growth)" in page
+    see = escape(config.STAND_IN_LINK.format(symbol="QNDX", label=config.FUND_LABELS["QNDX"]))
+    assert f'<a href="/funds?fund=QNDX">{see}</a>' in page
     assert "data-fund-table" not in page and "data-holdings-api" not in page    # no API request
     assert f'href="/algorithms/{DEFAULT_ALGORITHM}?fund=QQQ"' not in page                   # nothing to run on
     assert "closest" not in client.get("/funds/TQQQ").text and "See " not in main_html(client.get("/funds/TQQQ").text)
@@ -291,13 +388,23 @@ def snapshots(changes, traded_on=None):
 
 
 class Prices:
-    """A fake MarketData for movers: the snapshots it's given, and what it was asked for."""
-    def __init__(self, rows, delayed=True):
+    """A fake MarketData for movers: the snapshots it's given, and what it was asked for; and the
+    market's clock: open, or closed since `closed_at` until `next_open` (New York, ISO)."""
+    def __init__(self, rows, delayed=True, is_open=True, closed_at="2026-11-27T13:00:00-05:00",
+                 next_open="2026-11-30T09:30:00-05:00"):
         self.rows, self.delayed, self.asked = rows, delayed, []
+        self.delay_minutes = 15 if delayed else 0
+        self.is_open, self.closed_at, self.next_open = is_open, closed_at, next_open
 
     def snapshots(self, symbols, max_age):
         self.asked.append((symbols, max_age))
         return {s: self.rows[s] for s in symbols if s in self.rows}
+
+    def clock(self):
+        return {"is_open": self.is_open, "next_open": self.next_open, "next_close": ""}
+
+    def last_close(self):
+        return datetime.fromisoformat(self.closed_at)
 
 
 def mover_service(prices, scope, **changes):
@@ -365,12 +472,56 @@ def test_indexes_say_when_the_market_is_closed():
     assert data["session"] == "last" and data["delayed"] is False           # no trade today: closed
 
 
+# After Friday's early close (1 pm, Thanksgiving week), the next open is Monday 9:30.
+@pytest.mark.parametrize("now,delayed,refresh_in", [
+    ("2026-11-27 13:10", True, None),                 # free plan: closing prices still arriving
+    ("2026-11-27 13:19", True, None),                 # ...until the 15-minute delay + the margin
+    ("2026-11-27 13:30", True, 68 * 3600),            # settled: wait for Monday's open
+    ("2026-11-27 13:04", False, None),                # paid plan: no delay, just the margin
+    ("2026-11-27 13:06", False, 68 * 3600 + 24 * 60),
+    ("2026-11-30 09:30:30", True, None),              # the cached clock is behind the open: keep asking
+])
+def test_answers_say_when_asking_again_is_worth_it(monkeypatch, now, delayed, refresh_in):
+    freeze_market_time(monkeypatch, now)
+    prices = Prices(snapshots({"DIA": 0.3, "NVDA": 1.0}), delayed=delayed, is_open=False)
+    service = mover_service(prices, f"refresh-{now}-{delayed}")
+    assert service.indexes()["refresh_in"] == refresh_in
+    assert service.movers("XLK")["refresh_in"] == refresh_in
+
+
+def test_while_the_market_is_open_pages_keep_asking():
+    assert mover_service(Prices(snapshots({"DIA": 0.3})), "open").indexes()["refresh_in"] is None
+
+
+def test_the_settle_margin_follows_config(monkeypatch):
+    freeze_market_time(monkeypatch, "2026-11-27 13:30")
+    prices = Prices(snapshots({"DIA": 0.3}), is_open=False)
+    assert mover_service(prices, "margin", CLOSE_SETTLE_MARGIN_MINUTES=20).indexes()["refresh_in"] is None
+
+
+def test_the_wait_runs_to_the_next_open_whatever_it_is(monkeypatch):
+    freeze_market_time(monkeypatch, "2026-11-25 16:30")                    # Thursday is a holiday
+    prices = Prices(snapshots({"DIA": 0.3}), is_open=False, closed_at="2026-11-25T16:00:00-05:00",
+                    next_open="2026-11-27T09:30:00-05:00")
+    assert mover_service(prices, "holiday").indexes()["refresh_in"] == 41 * 3600
+
+
+def test_without_the_market_clock_pages_keep_asking(caplog):
+    class NoClock(Prices):
+        def clock(self):
+            raise UpstreamError("Market data provider error")
+    data = mover_service(NoClock(snapshots({"DIA": 0.3})), "no-clock").indexes()
+    assert data["refresh_in"] is None and data["quotes"]                      # the moves still show
+    assert "Market clock unavailable" in caplog.text
+
+
 def test_indexes_api(client):
     data = client.get("/api/v1/funds/indexes").json()
     assert [q["symbol"] for q in data["quotes"]] == config.INDEX_FUNDS
     assert [q["name"] for q in data["quotes"]] == [config.FUND_LABELS[s] for s in config.INDEX_FUNDS]
     assert all(isinstance(q["change_pct"], float) for q in data["quotes"])
     assert data["session"] in ("today", "last") and isinstance(data["delayed"], bool)
+    assert data["refresh_in"] is None or data["refresh_in"] > 0
 
 
 def test_indexes_api_is_502_when_alpaca_fails(client, monkeypatch):
@@ -395,10 +546,13 @@ def test_home_page_shows_the_index_row(client):
     assert data_texts(row, "data-texts") == config.INDEX_TEXTS
     assert f'aria-label="{escape(config.INDEX_TEXTS["label"])}"' in row
     assert '<p class="quotes__note" data-quotes-note hidden></p>' in row
+    scripts = re.findall(r'<script src="/static/js/([\w-]+)\.js', home)
+    assert scripts.index("market-refresh") < scripts.index("quotes")         # quotes.js uses it
 
 
 def test_movers_api(client):
     data = client.get("/api/v1/funds/DIA/movers").json()
-    assert data["fund"]["symbol"] == "DIA" and {"up", "down", "move_pct", "session", "delayed"} <= set(data)
+    assert data["fund"]["symbol"] == "DIA"
+    assert {"up", "down", "move_pct", "session", "delayed", "refresh_in"} <= set(data)
     assert client.get("/api/v1/funds/QQQ/movers").status_code == 503       # the holdings' errors
     assert client.get("/api/v1/funds/AAPL/movers").status_code == 404

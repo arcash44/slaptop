@@ -18,6 +18,9 @@ quickest.
    - Fix every finding, nits included, in the file's "Order of work".
    - Write each fix with its tests and doc updates.
    - Do a final scan of the whole branch against "Before you finish".
+   - Record any future problem you noticed and didn't fix, and anything in the review file
+     still waiting for later, in `docs/launch-readiness.md` before the review file is deleted
+     (AGENTS.md "Write down future problems").
    - Run the full suite with coverage at 100%, and do the browser check for any changed script.
    - Delete the review file `docs/reviews/<branch>.md` once every finding is addressed (never
      `docs/code-review.md`), then make one final commit (no push) that includes the deletion.

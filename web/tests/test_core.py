@@ -259,8 +259,14 @@ def test_formatting_filters():
     assert templating.percent(None) == "—" and templating.percent(12.345, 1) == "12.3%"
 
 
-def test_has_feature_follows_the_registry(client):
-    assert templating.has_feature("funds") and not templating.has_feature("nope")
+def test_fill_escapes_the_text_and_plain_values_but_keeps_built_markup():
+    filled = templating.fill("<b>{a}</b> & {b}", a="<i>", b=templating.Markup("<em>x</em>"))
+    assert filled == "&lt;b&gt;&lt;i&gt;&lt;/b&gt; &amp; <em>x</em>"
+
+
+def test_feature_named_follows_the_registry(client):
+    assert templating.feature_named("funds").key == "funds"
+    assert templating.feature_named("nope") is None
 
 
 def test_add_template_dir_ignores_missing_and_duplicates(tmp_path):

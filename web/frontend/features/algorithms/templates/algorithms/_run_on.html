@@ -6,7 +6,7 @@
    Variables: run_on (view_service.run_on_tabs), algo, cfg, query, link(target) #}
 {% set active = run_on | map(attribute="selected") | list %}
 <div class="algos__run-on" data-tabs>
-  <div class="toggle toggle--accent algos__tabs" role="tablist" aria-label="Run on"
+  <div class="toggle toggle--accent algos__tabs" role="tablist" aria-label="{{ cfg.RUN_ON_LABEL }}"
        data-toggle-count="{{ run_on | length }}" data-toggle-index="{{ active.index(true) }}">
     <span class="toggle__thumb" aria-hidden="true"></span>
     {% for tab in run_on %}
@@ -26,7 +26,7 @@
     <div class="algos__chips">
       {% for f in tab.funds %}
       <a class="algos__chip" href="{{ link({"fund": f.symbol}) }}"
-         title="{{ f.name }}{% if f.stands_in_for %} (in place of {{ f.stands_in_for | join(', ') }}){% endif %}"
+         title="{{ fill(cfg.STANDS_IN_TEXT, name=f.name, funds=f.stands_in_for | join(', ')) if f.stands_in_for else f.name }}"
          {% if f.symbol == tab.current %}aria-current="true"{% endif %}>
         {{ f.label }} <span class="algos__chip-symbol">{{ f.symbol }}</span></a>
       {% endfor %}
