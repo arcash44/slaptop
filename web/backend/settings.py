@@ -48,8 +48,7 @@ def _list(name: str):
 @dataclass(frozen=True)
 class Settings:
     """Read from the environment when created (get_settings() creates it once)."""
-    # ---- app
-    app_name: str = _env("APP_NAME", "slaptop")
+    # ---- app (its name is core/config.py APP_NAME)
     environment: str = _env("ENVIRONMENT", "local")            # local | staging | production
 
     # ---- infrastructure (generic URLs; swap for AWS services, no code changes)

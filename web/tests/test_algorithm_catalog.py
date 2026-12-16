@@ -47,9 +47,12 @@ def test_registry_and_api_list(client):
     data = client.get("/api/v1/algorithms").json()
     assert data["default"] == config.DEFAULT_ALGORITHM in ALGORITHMS
     assert [a["key"] for a in data["algorithms"]] == list(ALGORITHMS)
-    assert list(ALGORITHMS)[0] == config.DEFAULT_ALGORITHM == "pe_ratio"          # P/E is the first choice
-    assert data["algorithms"][1]["params"] == ["ratio"]
-    assert [a["needs"] for a in data["algorithms"]] == [["earnings", "weekly_prices"], [], ["rs_reference"], []]
+    assert list(ALGORITHMS)[0] == config.DEFAULT_ALGORITHM                      # the default is the first choice
+    listed = {a["key"]: a for a in data["algorithms"]}
+    assert listed["fibonacci"]["params"] == ["ratio"]
+    assert {key: a["needs"] for key, a in listed.items()} == {
+        "fibonacci": [], "pe_ratio": ["earnings", "weekly_prices"], "trend_template": ["rs_reference"],
+        "rsi2_pullback": []}
 
 
 def test_get_raises_for_an_unknown_algorithm():

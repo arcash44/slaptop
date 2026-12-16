@@ -24,6 +24,7 @@ DEFAULT_FUND = "SPY"   # selected when /funds opens (must be one of FUNDS)
 FUND_LABELS: Dict[str, str] = {
     "SPTM": "Total US (S&P 1500)",        # 1,500 companies
     "SPY":  "S&P 500",                    # 500
+    "QQQ":  "Nasdaq-100",                 # 100 (no holdings source: STAND_INS)
     "DIA":  "Dow Jones",                  # 30
     "SPYG": "Large-cap growth",
     "MDY":  "Mid caps (S&P 400)",         # 400
@@ -44,11 +45,11 @@ FUND_LABELS: Dict[str, str] = {
 }
 
 
-# ---------------------------------------------------------------- home-page tile
-TILE_TITLE = "Funds"
-TILE_DESCRIPTION = "What's inside the big indexes"
-TILE_ORDER = 10                        # position among tiles (lower = first)
-TILE_ACCENT = "--tile-accent-funds"    # color token, set in frontend/core/static/css/themes/
+# ---------------------------------------------------------------- the feature
+# Its banner tab and home-page panel (which features show: core/config.py BANNER_FEATURES, HOME_PANELS)
+TITLE = "Funds"
+DESCRIPTION = "What's inside the big indexes"
+ACCENT = "--panel-accent-funds"   # its panel icon's color: a token in frontend/core/static/css/themes/
 
 
 # ---------------------------------------------------------------- page text
@@ -103,6 +104,21 @@ MOVERS_TEXTS = {
     "covered": "From its largest companies, {weight} of the fund.",
     "delayed": "Prices may be delayed up to 15 minutes.",       # on Alpaca's free plan
 }
+
+
+# ---------------------------------------------------------------- the big indexes
+# Today's move of the big US indexes in percent, on the home page under the date
+# (templates/funds/_indexes.html), through the funds that track them (Alpaca has no index prices),
+# each shown by its FUND_LABELS name. Left to right.
+INDEX_FUNDS = ["DIA", "SPY", "QQQ"]
+# The row's words (core js/quotes.js). "last" and "delayed" show in a note under it.
+INDEX_TEXTS = {
+    "label": "Today's markets",                 # what the row is, for screen readers
+    "last": "At the last close.",               # the market is closed today
+    "delayed": MOVERS_TEXTS["delayed"],         # on Alpaca's free plan
+}
+INDEX_REFRESH_SECONDS = 15   # how often the home page asks again; each answer is reused this long
+                             # (every visitor and copy): 2 Alpaca calls per this many seconds at most
 
 
 # ---------------------------------------------------------------- fund search

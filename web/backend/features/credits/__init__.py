@@ -1,6 +1,6 @@
 """
 Credits feature: the open-source software and data sources the site uses, with their
-licenses (each algorithm cites its methods on its own page). Linked from every page's footer; no home-page tile.
+licenses (each algorithm cites its methods on its own page). Linked from every page's footer.
 
     backend/features/credits/    config.py  <- SETTINGS: everything the page lists, in SECTIONS
                                  pages.py
@@ -18,7 +18,5 @@ feature = Feature(
     key="credits",
     title=config.PAGE_TITLE,
     page_router=page_router,
-    show_tile=config.SHOW_TILE,
-    order=config.ORDER,
     styles=["credits.css"],
 )

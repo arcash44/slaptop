@@ -25,12 +25,11 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 
 from ...templating import page_renderer
-from . import config
 from .catalog_service import catalog
 from .view_service import views
 
 router = APIRouter(include_in_schema=False)
-render_page = page_renderer(__package__, "algorithms", cfg=config, algorithms=catalog.all())
+render_page = page_renderer(__package__, "algorithms", algorithms=catalog.all())
 
 
 @router.get("/algorithms")

@@ -241,8 +241,8 @@ def test_every_feature_keeps_its_settings_in_config_py():
 
 
 def test_features_register_from_their_config():
-    """A feature's title, tile text and order are settings: Feature(...) reads them from config.py."""
-    literal = re.compile(r'\b(title|description|order|show_tile|accent)=(?!config\.)')
+    """A feature's title, panel text and accent are settings: Feature(...) reads them from config.py."""
+    literal = re.compile(r'\b(title|description|accent)=(?!config\.)')
     offenders = [p.relative_to(WEB) for p in (BACKEND / "features").glob("*/__init__.py")
                  if literal.search(p.read_text().split("Feature(", 1)[-1])]
     assert not offenders, f"Feature(...) values not read from config.py: {offenders}"

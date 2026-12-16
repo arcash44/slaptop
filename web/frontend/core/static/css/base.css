@@ -38,22 +38,20 @@ main { flex: 1; padding: var(--space-8) 0 var(--space-12); }
   clip: rect(0 0 0 0); white-space: nowrap;
 }
 
-/* ---- Top bar ------------------------------------------------------------- */
-.topbar {
+/* ---- Banner: full width; the app's name at the left edge; tabs, search, light/dark at the right */
+.banner {
+  display: flex; align-items: center; gap: var(--space-4);
+  height: var(--banner-height); padding: 0 var(--space-6);
   border-bottom: var(--border-width) solid var(--color-border);
   background: var(--color-surface);
 }
-.topbar .container {
-  display: flex; align-items: center; gap: var(--space-6);
-  height: var(--topbar-height);
-}
-.topbar__logo {
+.banner__name {
   font-weight: var(--weight-bold); font-size: var(--text-lg);
   color: var(--color-text); letter-spacing: var(--tracking-tight);
 }
-.topbar__logo:hover { color: var(--color-text); text-decoration: none; }
-.topbar__search { flex: 1; max-width: var(--topbar-search-width); }
-.topbar__spacer { flex: 1; }
+.banner__name:hover { color: var(--color-text); text-decoration: none; }
+.banner__spacer { flex: 1; }
+.banner__search { flex: 0 1 var(--banner-search-width); min-width: 0; }
 
 /* ---- Footer -------------------------------------------------------------- */
 .footer {

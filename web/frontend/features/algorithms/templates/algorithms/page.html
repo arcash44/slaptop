@@ -11,7 +11,7 @@
 {% import "algorithms/methods/" ~ algo.key ~ ".html" as method with context %}
 {% from "algorithms/_column.html" import column with context %}
 
-{% block title %}{{ algo.title }}{{ " · " ~ target.symbol if target else "" }} · {{ app_name }}{% endblock %}
+{% block title %}{{ algo.title }}{{ " · " ~ target.symbol if target else "" }} · {{ site.APP_NAME }}{% endblock %}
 
 {% block content %}
 <section class="algos">

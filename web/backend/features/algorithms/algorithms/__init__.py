@@ -109,13 +109,13 @@ class Algorithm:
 
 
 ALGORITHMS: Dict[str, Algorithm] = {a.key: a for a in (      # the picker, in this order
-    Algorithm("pe_ratio", "P/E ratio",
-              "Price to trailing-twelve-month earnings for every company, from SEC filings.",
-              prefix="PE", module=pe_ratio),
     Algorithm("fibonacci", "Fibonacci golden ratio",
               "Stocks bouncing off the 61.8% retracement of their latest big rally, with support lined up.",
               prefix="FIB", module=fibonacci,
               params=(Param("ratio", "Ratio", unit="percent"),)),
+    Algorithm("pe_ratio", "P/E ratio",
+              "Price to trailing-twelve-month earnings for every company, from SEC filings.",
+              prefix="PE", module=pe_ratio),
     Algorithm("trend_template", "Trend Template",
               "Mark Minervini's 8 rules for a strong, established uptrend.",
               prefix="TT", module=trend_template),

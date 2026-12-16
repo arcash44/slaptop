@@ -20,7 +20,9 @@ In every template:
     api(path)    an API URL: api("/search") -> /api/v1/search
     links_for(symbol)
                  the other features' pages for a ticker (Feature.link_for): [(url, text), ...]
-    has_feature(key), site (core/config.py), app_name, theme, features
+    has_feature(key), site (core/config.py: site.APP_NAME, ...), theme, features,
+    banner, home_sections, home_panels, footer, ticker_links
+                 (the features each core/config.py list names, in its order)
 """
 from __future__ import annotations
 
@@ -34,7 +36,7 @@ from jinja2 import pass_context
 from .core import config as site
 from .core import navigation
 from .core.assets import asset
-from .core.features import API_PREFIX
+from .core.features import API_PREFIX, features_named
 from .core.navigation import Page
 from .settings import FRONTEND_DIR, get_settings
 
@@ -60,16 +62,18 @@ def page_renderer(package: str, page: str, **shared):
     """
     What one feature's page routes answer with. In a feature's pages.py:
 
-        render_page = page_renderer(__package__, "funds", cfg=config)
+        render_page = page_renderer(__package__, "funds")
         return render_page(request, views.fund_page(request, symbol))     # a navigation.Page
 
-    Every page then gets its Feature (CSS/JS), body data-page="<page>", and `shared`.
+    Every page then gets its Feature (CSS/JS), body data-page="<page>", the feature's config.py
+    as `cfg`, and `shared`.
     """
     def render_page(request: Request, result: Page):
         if result.redirect is not None:
             return result.redirect
         feature = importlib.import_module(package).feature   # looked up late: no circular import
-        return render(request, result.template, {"page": page, **shared, **result.context},
+        return render(request, result.template,
+                      {"page": page, "cfg": feature.config, **shared, **result.context},
                       feature=feature, status_code=result.status)
     return render_page
 
@@ -122,20 +126,26 @@ def api(path: str) -> str:
 
 @pass_context
 def links_for(context, symbol: str) -> List[Tuple[str, str]]:
-    """Every other feature's page for this ticker (Feature.link_for), as (url, text)."""
+    """Every other feature's page for this ticker (Feature.link_for), as (url, text), in
+    core/config.py TICKER_LINKS order."""
     current = context.get("feature")
-    links = (f.link_for(context["request"], symbol) for f in templates.env.globals["features"]
-             if f.link_for and f is not current)
+    links = (f.link_for(context["request"], symbol) for f in templates.env.globals["ticker_links"]
+             if f is not current)
     return [link for link in links if link]
 
 
 def configure(features) -> None:
     """Read the settings and the feature list into the template globals (main.create_app)."""
-    settings = get_settings()
-    templates.env.globals.update(app_name=settings.app_name, theme=settings.theme, features=features)
+    templates.env.globals.update(theme=get_settings().theme, features=features,
+                                 banner=features_named(features, site.BANNER_FEATURES),
+                                 home_sections=features_named(features, site.HOME_SECTIONS),
+                                 home_panels=features_named(features, site.HOME_PANELS),
+                                 footer=features_named(features, site.FOOTER_FEATURES),
+                                 ticker_links=features_named(features, site.TICKER_LINKS))
 
 
 templates.env.filters.update(money=money, signed=signed, compact=compact, percent=percent)
 templates.env.globals.update(asset=asset, path_for=path_for, path_prefix=path_prefix, api=api,
                              links_for=links_for, has_feature=has_feature,
-                             site=site, app_name="", theme="default", features=[])
+                             site=site, theme="default", features=[], banner=[], home_sections=[],
+                             home_panels=[], footer=[], ticker_links=[])

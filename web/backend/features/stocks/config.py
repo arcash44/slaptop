@@ -24,8 +24,6 @@ class ChartRange:
 
 # ---------------------------------------------------------------- the feature
 TITLE = "Stocks"
-DESCRIPTION = "Price and chart for any ticker"
-SHOW_TILE = False             # reached from the search bar, not a home-page bubble
 LINK_TEXT = "{symbol} price and chart"   # other pages' link to a ticker's stock page
 QUOTE_ERROR = "Couldn't load the latest price. Try refreshing in a moment."   # the page shows without it
 # What the chart says while it loads, for a range with no prices, and when it fails (before the

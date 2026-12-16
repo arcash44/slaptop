@@ -1,10 +1,11 @@
 """
-Create a new feature (a home-page bubble + its page): both backend and frontend halves, and
-its tests (web/tests/test_<name>.py: the page and API, and the service).
+Create a new feature: its page and API, both backend and frontend halves, and its tests
+(web/tests/test_<name>.py: the page and API, and the service).
 
     python web/scripts/new_feature.py watchlist --title "Watchlist" --description "Stocks you follow"
 
-Then restart ./run.sh: the bubble appears on the home page, linking to /watchlist.
+Then add its name to core/config.py BANNER_FEATURES and HOME_PANELS for a banner tab and a
+home-page panel, and restart ./run.sh. Its page is at /watchlist either way.
 """
 from __future__ import annotations
 
@@ -31,11 +32,10 @@ from .pages import router as page_router
 
 feature = Feature(
     key="{key}",
-    title=config.TILE_TITLE,
-    description=config.TILE_DESCRIPTION,
+    title=config.TITLE,
+    description=config.DESCRIPTION,
     page_router=page_router,
     api_router=api_router,
-    order=config.TILE_ORDER,
     styles=["{key}.css"],
     scripts=["{key}.js"],
 )
@@ -46,10 +46,10 @@ feature = Feature(
 Plain values only. ./run.sh reloads after you save.
 """
 
-# ---------------------------------------------------------------- home-page tile
-TILE_TITLE = "{title}"
-TILE_DESCRIPTION = "{description}"
-TILE_ORDER = {order}                # position among tiles (lower = first)
+# ---------------------------------------------------------------- the feature
+# Its banner tab and home-page panel (which features show: core/config.py BANNER_FEATURES, HOME_PANELS)
+TITLE = "{title}"
+DESCRIPTION = "{description}"
 
 # ---------------------------------------------------------------- page text
 PAGE_TITLE = "{title}"
@@ -62,11 +62,10 @@ PAGE_TITLE = "{title}"
 from fastapi import APIRouter, Request
 
 from ...templating import page_renderer
-from . import config
 from .service import {key}
 
 router = APIRouter(include_in_schema=False)
-render_page = page_renderer(__package__, "{key}", cfg=config)   # adds this feature's CSS/JS to every page
+render_page = page_renderer(__package__, "{key}")   # adds this feature's CSS/JS and config (cfg) to every page
 
 
 @router.get("/{key}")
@@ -124,7 +123,7 @@ class {cls}Service:
 FRONTEND = {
     "templates/{key}/{key}.html": '''{{% extends "base.html" %}}
 
-{{% block title %}}{{{{ cfg.PAGE_TITLE }}}} · {{{{ app_name }}}}{{% endblock %}}
+{{% block title %}}{{{{ cfg.PAGE_TITLE }}}} · {{{{ site.APP_NAME }}}}{{% endblock %}}
 
 {{% block content %}}
 <section class="{key}">
@@ -173,15 +172,14 @@ def main(argv=None, web: Path = WEB) -> list:
     """Create both halves of a feature and its tests; returns the files written."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("key", help="folder/URL name: lowercase letters, digits, underscores")
-    p.add_argument("--title", help="bubble title (default: from key)")
-    p.add_argument("--description", default="", help="bubble subtitle")
-    p.add_argument("--order", type=int, default=100, help="bubble position (lower = first)")
+    p.add_argument("--title", help="banner tab and home-panel title (default: from key)")
+    p.add_argument("--description", default="", help="home-panel text")
     a = p.parse_args(argv)
 
     if not re.fullmatch(r"[a-z][a-z0-9_]*", a.key):
         sys.exit("Feature name must be lowercase letters/digits/underscores, starting with a letter.")
     values = {"key": a.key, "title": a.title or a.key.replace("_", " ").title(),
-              "cls": a.key.title().replace("_", ""), "description": a.description, "order": a.order}
+              "cls": a.key.title().replace("_", ""), "description": a.description}
 
     backend = web / "backend" / "features" / a.key
     frontend = web / "frontend" / "features" / a.key
@@ -197,7 +195,9 @@ def main(argv=None, web: Path = WEB) -> list:
             path.write_text(template.format(**values))
             written.append(path)
             print("created", path.relative_to(web.parent))
-    print(f"\nDone. Restart ./run.sh and open http://localhost:8000/{a.key}")
+    print(f"\nDone. Add {a.key!r} to BANNER_FEATURES and HOME_PANELS in web/backend/core/config.py "
+          f"to show it in the banner and on the home page, then restart ./run.sh and open "
+          f"http://localhost:8000/{a.key}")
     return written
 
 

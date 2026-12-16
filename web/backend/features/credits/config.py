@@ -23,9 +23,6 @@ class Credit:
 
 
 # ---------------------------------------------------------------- the feature
-SHOW_TILE = False         # linked from every page's footer, not a home-page bubble
-ORDER = 1000              # last in any list of features
-
 PAGE_TITLE = "Credits & licenses"
 PAGE_INTRO = ("This site is built on open-source software and outside data. "
               "Thank you to everyone who makes these available.")

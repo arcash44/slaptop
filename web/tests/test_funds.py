@@ -9,12 +9,14 @@ import types
 from dataclasses import replace
 
 import pytest
+from markupsafe import escape
 
 from backend.core import clock
-from backend.core.errors import UnknownSymbol
+from backend.core.errors import UnknownSymbol, UpstreamError
 from backend.core.storage import storage
+from backend.features.algorithms.config import DEFAULT_ALGORITHM
 from backend.features.funds import config
-from backend.features.funds.movers_service import MoversService
+from backend.features.funds.movers_service import MoversService, movers
 from backend.features.funds.service import Fund, FundsService, funds
 from backend.features.funds.view_service import FundViewService, views
 from backend.sources import market
@@ -255,7 +257,7 @@ def test_the_toggle_page(client):
 def test_a_fund_off_the_bar(client):
     page = client.get("/funds/XLF").text
     assert "Financial Select Sector SPDR Fund" in page and "data-funds-toggle" not in page
-    assert 'href="/algorithms/pe_ratio?fund=XLF"' in page and "data-fund-links" not in page
+    assert f'href="/algorithms/{DEFAULT_ALGORITHM}?fund=XLF"' in page and "data-fund-links" not in page
     assert "← All funds" in page and "data-fund-table" in page
 
 
@@ -264,7 +266,7 @@ def test_a_fund_without_a_source_shows_why_and_its_stand_in(client):
     assert "No holdings data source is set up for QQQ yet" in page
     assert 'href="/funds?fund=SPYG"' in page and "See SPYG (Large-cap growth)" in page
     assert "data-fund-table" not in page and "data-holdings-api" not in page    # no API request
-    assert 'href="/algorithms/pe_ratio?fund=QQQ"' not in page                   # nothing to run on
+    assert f'href="/algorithms/{DEFAULT_ALGORITHM}?fund=QQQ"' not in page                   # nothing to run on
     assert "closest" not in client.get("/funds/TQQQ").text and "See " not in main_html(client.get("/funds/TQQQ").text)
 
 
@@ -341,6 +343,58 @@ def test_movers_with_no_prices_or_no_companies():
     assert prices.asked == []                                               # nothing to ask for
     assert {k: data[k] for k in ("session", "covered_weight", "move_pct", "up", "down")} == {
         "session": "last", "covered_weight": 0, "move_pct": 0, "up": [], "down": []}
+
+
+def test_indexes_are_the_index_funds_moves_in_order():
+    """INDEX_FUNDS' moves in order, named by FUND_LABELS; a fund without a previous close is left
+    out; asked for at once and reused for every visitor."""
+    prices = Prices(snapshots({"QQQ": -0.5, "DIA": 0.3, "SPY": None}))      # SPY: no previous close
+    service = mover_service(prices, "indexes")
+    data = service.indexes()
+    assert data["quotes"] == [{"symbol": "DIA", "name": config.FUND_LABELS["DIA"], "change_pct": 0.3},
+                              {"symbol": "QQQ", "name": config.FUND_LABELS["QQQ"], "change_pct": -0.5}]
+    assert data["session"] == "today" and data["delayed"] is True
+    assert prices.asked == [(config.INDEX_FUNDS, config.INDEX_REFRESH_SECONDS)]   # at once
+    service.indexes()
+    assert len(prices.asked) == 1                                           # reused for every visitor
+
+
+def test_indexes_say_when_the_market_is_closed():
+    prices = Prices(snapshots({"DIA": 0.3, "SPY": 0.1}, traded_on="2020-01-02"), delayed=False)
+    data = mover_service(prices, "closed").indexes()
+    assert data["session"] == "last" and data["delayed"] is False           # no trade today: closed
+
+
+def test_indexes_api(client):
+    data = client.get("/api/v1/funds/indexes").json()
+    assert [q["symbol"] for q in data["quotes"]] == config.INDEX_FUNDS
+    assert [q["name"] for q in data["quotes"]] == [config.FUND_LABELS[s] for s in config.INDEX_FUNDS]
+    assert all(isinstance(q["change_pct"], float) for q in data["quotes"])
+    assert data["session"] in ("today", "last") and isinstance(data["delayed"], bool)
+
+
+def test_indexes_api_is_502_when_alpaca_fails(client, monkeypatch):
+    class Down:
+        """A market whose prices fail, as sources/market.py reports it (test_market.py)."""
+        delayed = True
+
+        def snapshots(self, symbols, max_age):
+            raise UpstreamError("Market data provider error")
+
+    monkeypatch.setattr(movers, "market", Down())
+    assert client.get("/api/v1/funds/indexes").status_code == 502
+
+
+def test_home_page_shows_the_index_row(client):
+    """The home page's section asks the API every INDEX_REFRESH_SECONDS (core js/quotes.js), with
+    its words for the row and its note."""
+    home = client.get("/").text
+    row = home.split('<div class="quotes"')[1].split("</div>")[0]
+    assert 'data-quotes="/api/v1/funds/indexes"' in row
+    assert f'data-quotes-seconds="{config.INDEX_REFRESH_SECONDS}"' in row
+    assert data_texts(row, "data-texts") == config.INDEX_TEXTS
+    assert f'aria-label="{escape(config.INDEX_TEXTS["label"])}"' in row
+    assert '<p class="quotes__note" data-quotes-note hidden></p>' in row
 
 
 def test_movers_api(client):

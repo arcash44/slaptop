@@ -1,14 +1,17 @@
 """
 Core HTML pages: the landing page, plus the files every site answers at its root.
 
-    /                 search bar in the center, feature bubbles below
+    /                 a greeting and today's date (the visitor's own clock), the features'
+                      home sections, then a stack of feature panels (the search bar is in the
+                      banner on every page)
     /search?q=...     resolves a search and sends you to that stock's page (no match: the
                       landing page with suggestions, 404)
     /favicon.ico      the tab icon (browsers ask for it on every site)
     /robots.txt       what search engines may crawl (core/config.py ROBOTS)
 
-Knows nothing about specific features: bubbles come from the feature registry
-(templates read the global `features` list).
+Knows nothing about specific features: the home page's sections and panels and the banner's
+links are the features core/config.py HOME_SECTIONS, HOME_PANELS and BANNER_FEATURES name
+(templates read the globals `home_sections`, `home_panels` and `banner`).
 """
 from __future__ import annotations
 

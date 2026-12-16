@@ -20,9 +20,9 @@ from typing import List, Optional
 import data_stream as ds
 
 from ..settings import get_settings
+from . import config as site
 from .cache import ttl_cache
 
-MAX_QUERY_LENGTH = 64
 _TICKER = re.compile(r"[A-Z0-9.\-]{1,10}")          # BRK.B, BRK-B, SPY, 7203 ...
 SUGGESTION_CACHE_SECONDS = 300
 
@@ -40,7 +40,7 @@ class SearchResult:
 
 
 def clean_query(raw: Optional[str]) -> str:
-    return (raw or "").strip()[:MAX_QUERY_LENGTH]
+    return (raw or "").strip()[:site.MAX_QUERY_LENGTH]
 
 
 def looks_like_ticker(text: Optional[str]) -> bool:
@@ -66,12 +66,12 @@ def resolve(raw: Optional[str]) -> SearchResult:
     """Best ticker for a submitted search, plus alternatives if it wasn't confident."""
     q = clean_query(raw)
     if not q:
-        return SearchResult(query=q, message="Type a ticker or company name.")
+        return SearchResult(query=q, message=site.NO_MATCH_TEXTS["empty"])
     symbol = ds.resolve_symbol(q)
     if symbol:
         return SearchResult(query=q, symbol=symbol)
-    return SearchResult(query=q, suggestions=suggest(q),
-                        message=f'No stock matched "{q}". Try a ticker like AAPL or a company name.')
+    return SearchResult(query=q, suggestions=suggest(q, limit=site.NO_MATCH_SUGGESTIONS),
+                        message=site.NO_MATCH_TEXTS["none"].format(query=q))
 
 
 def warm_up() -> None:

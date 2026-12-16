@@ -7,7 +7,7 @@ this file holds the knobs they run with. ./run.sh reloads after you save.
 from __future__ import annotations
 
 # ---------------------------------------------------------------- what to run on
-DEFAULT_ALGORITHM = "pe_ratio"    # /algorithms opens this one (a key in algorithms/ALGORITHMS);
+DEFAULT_ALGORITHM = "fibonacci"   # /algorithms opens this one (a key in algorithms/ALGORITHMS);
                                   # other pages link to it with a fund or stock already chosen
 DEFAULT_FUND = "SPY"              # fund whose companies are checked when the page opens (its
                                   # results show; the SEARCH_TAB is the tab shown)
@@ -314,11 +314,11 @@ LOGO_URL = "https://financialmodelingprep.com/image-stock/{symbol}.png"
 # Missing logos fall back to initials automatically.
 
 
-# ---------------------------------------------------------------- home-page tile
-TILE_TITLE = "Algorithms"
-TILE_DESCRIPTION = "Run signals across a whole fund"
-TILE_ORDER = 20
-TILE_ACCENT = "--tile-accent-algorithms"   # color token in frontend/core/static/css/themes/
+# ---------------------------------------------------------------- the feature
+# Its banner tab and home-page panel (which features show: core/config.py BANNER_FEATURES, HOME_PANELS)
+TITLE = "Algorithms"
+DESCRIPTION = "Run signals across a whole fund"
+ACCENT = "--panel-accent-algorithms"   # its panel icon's color: a token in frontend/core/static/css/themes/
 
 
 # ---------------------------------------------------------------- page text

@@ -11,7 +11,9 @@ import pytest
 from markupsafe import escape
 
 from backend.core import clock
+from backend.core import config as site
 from backend.core.errors import BadRequest, UpstreamError
+from backend.features.algorithms.config import DEFAULT_ALGORITHM
 from backend.features.stocks import config
 from backend.features.stocks.pages import render_page
 from backend.features.stocks.service import StocksService, _num, price_status, stocks
@@ -55,14 +57,15 @@ def test_stock_page(client):
 
 def test_fund_stock_page_links_to_holdings_and_algorithms(client):
     page = client.get("/stock/SPY").text
-    assert 'href="/funds?fund=SPY"' in page and 'href="/algorithms/pe_ratio?fund=SPY"' in page
+    assert 'href="/funds?fund=SPY"' in page and f'href="/algorithms/{DEFAULT_ALGORITHM}?fund=SPY"' in page
 
 
 def test_stock_page_treats_a_name_as_a_search(client):
     r = client.get("/stock/apple", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/stock/AAPL"
     r = client.get("/stock/qqqqzzzzxxxx")
-    assert r.status_code == 404 and "No stock matched" in r.text
+    none = site.NO_MATCH_TEXTS["none"].format(query="qqqqzzzzxxxx")
+    assert r.status_code == 404 and str(escape(none)) in r.text
 
 
 def test_stock_page_shows_an_error_when_the_quote_fails(app):

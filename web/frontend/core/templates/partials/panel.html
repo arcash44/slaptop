@@ -1,0 +1,20 @@
+{# Panel: a wide rounded box that links somewhere, with an icon on the left, then a title and a
+   short description. Stack several in a <ul class="panels">. Styles: components/panel.css
+
+     {% from "partials/panel.html" import panel %}
+     <ul class="panels">
+       <li>{{ panel(href, title, description, icon=svg_markup, accent="--panel-accent-funds") }}</li>
+     </ul>
+
+   icon     trusted SVG markup (e.g. a feature's icon_svg), drawn in the text color
+   accent   optional theme token for the icon's color (js/css-vars.js sets it) #}
+{% macro panel(href, title, description="", icon="", accent="") -%}
+<a class="panel" href="{{ href }}">
+  {% if icon %}<span class="panel__icon" aria-hidden="true"
+        {% if accent %}data-accent="{{ accent }}"{% endif %}>{{ icon | safe }}</span>{% endif %}
+  <span class="panel__text">
+    <span class="panel__title">{{ title }}</span>
+    {% if description %}<span class="panel__description">{{ description }}</span>{% endif %}
+  </span>
+</a>
+{%- endmacro %}

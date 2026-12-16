@@ -33,7 +33,7 @@
     </div>
     {% else %}
     <div class="algos__search">
-      {% with search_id="algos", compact=True, search_action=path_for("algorithm_search", algo_key=algo.key),
+      {% with search_id="algos", search_action=path_for("algorithm_search", algo_key=algo.key),
               result_base=path_for("algorithm_page", algo_key=algo.key) ~ "?stock=", placeholder=cfg.SEARCH_PLACEHOLDER %}
         {% include "partials/search.html" %}
       {% endwith %}

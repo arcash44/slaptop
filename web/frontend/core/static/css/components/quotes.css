@@ -1,0 +1,21 @@
+/* Quotes: a row of ovals, one per price, its border and percent green when up and red when down,
+   and a note under it. Markup: core/templates/partials/quotes.html (filled by js/quotes.js).
+   Sizes/colors: theme "Quotes". */
+.quotes__list {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: var(--quote-gap);
+  margin: 0; padding: 0; list-style: none;
+}
+.quotes__note {
+  margin: var(--space-2) 0 0; text-align: center;
+  color: var(--color-text-muted); font-size: var(--text-sm);
+}
+.quote {
+  display: flex; align-items: baseline; gap: var(--space-2); padding: var(--quote-padding);
+  border: var(--quote-border-width) solid var(--quote-flat); border-radius: var(--quote-radius);
+  font-variant-numeric: tabular-nums;
+}
+.quote--up { border-color: var(--quote-up); }
+.quote--up .quote__change { color: var(--quote-up); }
+.quote--down { border-color: var(--quote-down); }
+.quote--down .quote__change { color: var(--quote-down); }
+.quote__name { font-weight: var(--weight-bold); }

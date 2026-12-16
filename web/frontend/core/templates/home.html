@@ -1,42 +1,48 @@
 {% extends "base.html" %}
 
+{# A search that found nothing stays in the banner's search bar #}
+{% block banner_query %}{{ search.query if search }}{% endblock %}
+
 {% block content %}
 <section class="hero">
-  <h1 class="hero__title">{{ app_name }}</h1>
-  <p class="hero__subtitle">{{ site.TAGLINE }}</p>
-
-  {% with query=search.query if search else "" %}{% include "partials/search.html" %}{% endwith %}
+  {# Filled in by js/greeting.js from the visitor's own clock (core/config.py GREETINGS, DATE_FORMAT) #}
+  <hgroup class="hero__heading" data-greetings='{{ site.GREETINGS | tojson }}'
+          data-date-format='{{ site.DATE_FORMAT | tojson }}'>
+    <h1 class="hero__title" data-greeting>{{ site.GREETING_DEFAULT }}</h1>
+    <p class="hero__date" data-date hidden></p>
+  </hgroup>
 
   {% if search and search.message %}
   <div class="notice" role="status">
     <strong>{{ search.message }}</strong>
     {% if search.suggestions %}
-    <p class="notice__hint muted">Did you mean:</p>
+    <p class="notice__hint muted">{{ site.NO_MATCH_TEXTS.suggestions }}</p>
     <ul>
-      {% for s in search.suggestions[:5] %}
+      {% for s in search.suggestions %}
       <li><a href="{{ path_for('stock_page', symbol=s.symbol) }}">{{ s.symbol }}</a> <span class="muted">{{ s.display_name }}</span></li>
       {% endfor %}
     </ul>
     {% endif %}
   </div>
-  {% else %}
-  <p class="hero__examples">
-    Try
-    {# core/config.py HOME_EXAMPLES: a ticker (all caps) opens its page; anything else is searched #}
-    {% for example in site.HOME_EXAMPLES %}
-    <a href="{{ path_for('stock_page', symbol=example) if example.isupper() else path_for('search_page') ~ '?' ~ ({'q': example} | urlencode) }}">{{ example }}</a>
-    {% endfor %}
-  </p>
   {% endif %}
+
+  {# Each core/config.py HOME_SECTIONS feature's own section (Feature.home_section), with its config #}
+  {% for f in home_sections %}
+  {% with cfg=f.config %}{% include f.home_section %}{% endwith %}
+  {% endfor %}
 </section>
 
-{# Feature tiles: one bubble per feature package with show_tile=True #}
-{% set tile_features = features | selectattr("show_tile") | list %}
-{% if tile_features %}
-<section class="home-tiles" aria-label="Explore">
-  <ul class="tiles">
-    {% for f in tile_features %}{% include "partials/tile.html" %}{% endfor %}
+{# One panel per feature in core/config.py HOME_PANELS, stacked in that order #}
+{% if home_panels %}
+{% from "partials/panel.html" import panel %}
+<section class="home-panels" aria-label="Explore">
+  <ul class="panels">
+    {% for f in home_panels %}
+    <li>{{ panel(f.link, f.title, f.description, icon=f.icon_svg, accent=f.accent) }}</li>
+    {% endfor %}
   </ul>
 </section>
 {% endif %}
 {% endblock %}
+
+{% block scripts %}<script src="{{ asset('js/greeting.js') }}" defer></script>{% endblock %}
