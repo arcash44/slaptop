@@ -18,19 +18,25 @@ install() routes data_stream's Alpaca limiter through the shared count (create_a
 so with CACHE_URL=redis://, ALPACA_RATE_BUDGET is the budget for the whole account: every web
 copy and the precompute task together. Without a shared count data_stream counts locally itself.
 It also caps how long a visitor's quick Alpaca call waits for room (config
-ALPACA_QUICK_MAX_WAIT_SECONDS): past it the call fails as "busy" (sources/market.py MarketBusy)
-instead of holding a request thread. Scans run in data_stream's bulk lane and always wait.
+ALPACA_QUICK_MAX_WAIT_SECONDS): past it the call fails as "busy" instead of holding a request
+thread. Scans run in data_stream's bulk lane and always wait.
+
+Every Alpaca call the app makes runs inside alpaca_call() (sources/market.py, and the search
+bar's symbol-list lookups), which turns "busy" into MarketBusy (HTTP 503) and any other failure
+into UpstreamError (HTTP 502), so no caller maps market-data errors itself.
 """
 from __future__ import annotations
 
 import math
 import threading
 import time
+from contextlib import contextmanager
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import data_stream as ds
 
 from . import cache, config
+from .errors import MarketBusy, ServiceError, UpstreamError
 
 RETRY_AFTER_SECONDS = 30.0        # after a shared-backend failure, count locally this long
 KEY_PREFIX = "slaptop:rate:"
@@ -121,6 +127,21 @@ def _alpaca(host: str, bulk_lane: bool, per_minute: int, bulk_limit: int, max_wa
     over max_wait), or None (data_stream then counts in this process itself)."""
     lanes = [("all", per_minute)] + ([("bulk", bulk_limit)] if bulk_lane else [])
     return _reserve_shared(_keys(f"alpaca:{host}", lanes), ds.RATE_WINDOW, max_wait)
+
+
+@contextmanager
+def alpaca_call():
+    """No room in the Alpaca budget becomes MarketBusy (retry after ALPACA_QUICK_MAX_WAIT_SECONDS),
+    any other failure UpstreamError; our own errors pass through as they are."""
+    try:
+        yield
+    except ServiceError:
+        raise
+    except ds.RateLimitBusy as e:
+        raise MarketBusy(config.MARKET_TEXTS["busy"],
+                         retry_after=config.ALPACA_QUICK_MAX_WAIT_SECONDS) from e
+    except Exception as e:
+        raise UpstreamError(config.MARKET_TEXTS["failed"]) from e
 
 
 def install() -> None:

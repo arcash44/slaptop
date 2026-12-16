@@ -170,14 +170,14 @@ companies) and from MDY's file (S&P 400 mid caps, `SECTOR_GIVING_FUNDS`). Nothin
 small caps: SPDR has no small-cap sector funds, and the issuers that do block downloads. So:
 - On the funds page, SPTM shows an "Other" sector button for its small companies (a few percent
   of the fund by weight).
-- SPSM (the small-cap fund, no longer on either page but still searchable) shows no sector
-  buttons at all.
+- SPSM (the small-cap fund, no longer on either page's buttons but still searchable, and the
+  closest fund offered for IJR, IWM and VB) shows no sector buttons at all.
 - The approximate alternative (SEC industry codes mapped to sectors) was turned down: it isn't
   the official classification and needs a mapping table kept by hand.
 
 The fix is the licensed provider's company profiles (section 3), which give every company a
 sector. When that lands, delete the borrowed-sector lookup (`SECTOR_FUNDS`,
-`SECTOR_GIVING_FUNDS`, `FundsService.sector_lookup`) in the same change (rule 2).
+`SECTOR_GIVING_FUNDS`, `FundsService.sector_lookup`, `warm_sectors`) in the same change (rule 2).
 
 **Options:** (1) Ask State Street (or read the full US terms at
 https://www.ssga.com/footer/terms-and-conditions) whether showing holdings with attribution is
@@ -295,21 +295,25 @@ each company's sector from the eleven Select Sector SPDR funds plus MDY
 `features/funds/service.py` `FundsService.sector_lookup`). So every fund page's sector buttons
 now depend on twelve more State Street downloads.
 
-**Why it will matter.** When a file moves or changes shape again, `sector_lookup` logs a
-warning and every company quietly shows as "Other": the page still works, so nobody notices.
-Privately the owner will see it; publicly, visitors will see a fund page with no sector buttons
-for days. The scheduled precompute won't show it either: its sector job
-(`features/funds/__init__.py`, `jobs=[funds.sector_lookup]`) never fails, because
-`sector_lookup` turns each fund's failure into that warning, so `python -m server.warm` exits 0
-even when every sector fund failed. Watch the warning, not the job's exit code.
+**Why it will matter.** When a file moves or changes shape again, a page request's
+`sector_lookup` logs a warning and the affected companies quietly show as "Other": the page
+still works, so a visitor sees a fund page with no (or wrong) sector buttons. Two guards exist
+already: the precompute's sector job (`FundsService.warm_sectors`, `jobs=[funds.warm_sectors]`)
+fails when any sector fund can't be loaded, so `python -m server.warm` exits 1; and the live
+tests (`pytest -m live`) check that every sector fund downloads and that MDY's file still lists
+sectors (`test_sector_giving_funds_still_list_sectors`). Neither is watched by anything yet: the
+precompute's exit code needs an alarm on AWS, and the live tests only run when someone runs them.
+A sector fund whose file still downloads but whose rows stop matching companies is caught by
+neither.
 
 **Where:** `sources/ssga.py` (`Ssga.download`, the parser), `features/funds/service.py`
-(`sector_lookup`, `_fund_sectors`), `web/tests/test_issuers_live.py` (`pytest -m live`).
+(`sector_lookup`, `warm_sectors`, `_fund_sectors`), `web/tests/test_issuers_live.py`
+(`pytest -m live`).
 
 **Options:**
-1. **Alarm on it (recommended for launch).** A CloudWatch metric filter on the
-   "Sectors from ... unavailable" warning, and a live test that checks one Select Sector file
-   still parses with holdings (`pytest -m live`, run before each deploy).
+1. **Alarm on it (recommended for launch).** A CloudWatch alarm on the precompute task's failed
+   runs (its exit code), a metric filter on the "Sectors from ... unavailable" warning, and
+   `pytest -m live` run before each deploy.
 2. **Get sectors from the licensed provider** (section 3): GICS sectors per company, every fund
    and small caps included, which also resolves L3's sector part.
 
@@ -344,6 +348,44 @@ Found in the review of branch `third-part-improvments`. The per-visitor limits
 **Owner's decision:** none yet.
 
 **Done when:** IPv6 is counted per /64 and the limits are reviewed with accounts in place.
+
+---
+
+### F8. Data: stored price histories trust Alpaca's corporate-actions list to know when to re-download (found 2026-12-16)
+
+Found in the final review of branch `third-part-improvments`. Earlier days' prices are now
+kept in storage and *extended* day by day instead of downloaded again
+(`web/backend/features/algorithms/price_service.py`, `PriceService._extendable`). An adjusted
+history (splits and dividends) shifts whenever an action takes effect, so a stored copy is
+downloaded again in full only when Alpaca's market-wide corporate-actions list
+(`sources/market.py` `MarketData.adjustments_since`) names an action for that company since the
+copy's last full download, or after `PRICES_APPEND_MAX_DAYS` (10) days at the latest.
+
+**Why it will matter.** If Alpaca records an action late (after the copy's next full
+download), records it under another symbol (a ticker change on the same day), or misses one,
+the stored history stays adjusted the old way for up to 10 days. Every algorithm then reads a
+false jump at the action's date (e.g. a 2:1 split looks like a 50% drop), and ratings shown to
+visitors are wrong until the next full download. Today, with one private user, that is a rare
+oddity; publicly, wrong ratings on a split day are a visible data-quality bug, and the same
+logic must be rebuilt against whatever corporate-actions feed a licensed provider offers
+(section 3).
+
+**Where:** `price_service.py` (`Series.adjusted_by`, `_extendable`, `PRICES_FORMAT`),
+`sources/market.py` (`adjustments_since`, `ACTION_SYMBOL_FIELDS`, `ACTION_DATE_FIELDS`),
+`features/algorithms/config.py` (`PRICES_APPEND_MAX_DAYS`).
+
+**Options:**
+1. **Add a cheap consistency check (recommended at launch):** when extending, compare the
+   stored copy's last close with the same day's close in the newly fetched bars (ask Alpaca from
+   one bar earlier). A mismatch beyond rounding means the history was re-adjusted: download that
+   company in full. Catches every case the actions list misses, at no extra call.
+2. Lower `PRICES_APPEND_MAX_DAYS` (more full downloads, more Alpaca calls).
+3. Accept it, documented.
+
+**Owner's decision:** none yet.
+
+**Done when:** an extended history can't stay wrongly adjusted after an action the list missed
+(option 1), or the owner accepts the risk.
 
 ---
 
@@ -456,7 +498,7 @@ import `data_stream`**: `web/backend/sources/market.py` (`MarketData`), `web/bac
    - `SCAN_FUNDS` can add QQQ and friends.
    - **The indexes (F5):** the Nasdaq-100 is already on both pages as QNDX (done
      2026-12-15). Keep SPYG ("Large-cap growth") on both only if the owner still wants it; ask.
-     Small-cap funds (IJR, IWM, VB) lost their stand-in when SPSM left both pages, so with the
+     Small-cap funds (IJR, IWM, VB) are stood in for by SPSM (searchable, no button); with the
      provider's holdings they need no stand-in.
    - Label each index as what it is: the index's own data where the licence covers it, or
      the index with its fund, e.g. "S&P 500 (SPY)", plus any attribution the index owners'
@@ -464,7 +506,7 @@ import `data_stream`**: `web/backend/sources/market.py` (`MarketData`), `web/bac
      "Today's markets" row (`INDEX_FUNDS`) uses them instead of the funds' prices.
 6. **Sectors**: from the provider's company profile (cached long, e.g. a week, in storage).
    Delete the borrowed-sector lookup (`SECTOR_FUNDS`, `SECTOR_GIVING_FUNDS`,
-   `FundsService.sector_lookup`) and its tests (rule 2).
+   `FundsService.sector_lookup`, `warm_sectors`) and its tests (rule 2).
 7. **Logos**: the L2 design (downloaded by the server, kept in storage, served from our origin).
 8. **Words and labels**: the "delayed" note, `price_source` labels ("iex", "delayed_sip" are
    Alpaca feed names: `features/stocks/config.py` `FEED_TEXTS`) and the stock page's price

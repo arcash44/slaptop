@@ -143,6 +143,7 @@ def test_new_stock_lookups_per_visitor_are_limited_but_cached_ones_are_free(clie
     for over in ("/api/v1/stocks/MSFT/quote", "/api/v1/stocks/AAPL/chart?range=5y"):
         r = client.get(over)
         assert r.status_code == 429 and filled(config.BUSY_TEXT, r.json()["detail"]), over
+        assert 0 < int(r.headers["retry-after"]) <= 61, over        # when the visitor may come back
 
 
 def test_each_visitor_has_their_own_lookup_count():
@@ -168,9 +169,11 @@ def test_a_busy_market_budget_is_503_on_the_api_and_the_page_still_shows(client,
     monkeypatch.setattr(market, "ds", Busy())
     r = client.get("/api/v1/stocks/AAPL/quote")
     assert r.status_code == 503 and r.json()["detail"] == site.MARKET_TEXTS["busy"]
-    assert "MarketBusy" not in caplog.text                     # expected under load: no traceback
+    assert r.headers["retry-after"] == str(site.ALPACA_QUICK_MAX_WAIT_SECONDS)
     page = client.get("/stock/AAPL")
-    assert page.status_code == 200 and str(escape(config.QUOTE_ERROR)) in page.text
+    assert page.status_code == 200 and str(escape(site.MARKET_TEXTS["busy"])) in page.text
+    assert str(escape(config.QUOTE_ERROR)) not in page.text
+    assert "MarketBusy" not in caplog.text and "Quote failed" not in caplog.text   # expected under load
 
 
 # ---------------------------------------------------------------- API

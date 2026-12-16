@@ -22,14 +22,16 @@ DEFAULT_FUND = "SPY"   # selected when /funds opens (must be one of FUNDS)
 
 # Each fund's short name, everywhere on the site: this toggle bar, the algorithms page's fund
 # buttons, messages. A fund not listed here shows its full name.
+NASDAQ_100_LABEL = "Nasdaq-100"   # QNDX and QQQ track the same index, so they share one name
 FUND_LABELS: Dict[str, str] = {
     "SPTM": "Total US (S&P 1500)",        # 1,500 companies
     "SPY":  "S&P 500",                    # 500
-    "QNDX": "Nasdaq-100",                 # 100
-    "QQQ":  "Nasdaq-100",                 # the home page's index row (no holdings source: STAND_INS)
+    "QNDX": NASDAQ_100_LABEL,             # 100
+    "QQQ":  NASDAQ_100_LABEL,             # the home page's index row (no holdings source: STAND_INS)
     "DIA":  "Dow Jones",                  # 30
     "SPYG": "Large-cap growth",
     "MDY":  "Mid caps (S&P 400)",         # 400
+    "SPSM": "Small caps (S&P 600)",       # 600 (no button: its sectors are almost all "Other")
     "XSD":  "Semiconductors",
     "XLK":  "Technology",
     "XLC":  "Communication",
@@ -168,6 +170,7 @@ STAND_INS: Dict[str, Tuple[str, ...]] = {
     "SPYG": ("ONEQ", "VUG"),                       # no SPDR tracks the Nasdaq Composite;
                                                    # S&P 500 Growth holds the same leaders
     "MDY":  ("IJH", "VO"),                         # mid caps (S&P 400)
+    "SPSM": ("IJR", "IWM", "VB"),                  # small caps (S&P 600)
     "XSD":  ("SOXX", "SMH"),
     "XLK":  ("VGT",),
     "XLC":  ("VOX",),

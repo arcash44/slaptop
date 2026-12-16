@@ -65,6 +65,7 @@ def test_stand_ins_for_funds_without_a_source():
     assert funds.stand_in("qqq").symbol == "QNDX" and funds.stand_in("VOO").symbol == "SPY"
     assert funds.stand_in("ONEQ").symbol == "SPYG"                       # no SPDR tracks the Composite
     assert funds.stand_in("SOXX").symbol == "XSD" and funds.stand_in("SPY") is None
+    assert funds.stand_in("IWM").symbol == "SPSM" and funds.stand_in("IWM").label == "Small caps (S&P 600)"
     assert funds.stands_in_for("spy") == ("VOO", "IVV", "SPLG") and funds.stands_in_for("DIA") == ()
     covered = set(config.FUNDS) | {s for v in config.STAND_INS.values() for s in v}
     assert {"SPY", "DIA", "VOO", "QQQ", "ONEQ", "SOXX", "VTI"} <= covered
@@ -231,9 +232,24 @@ def test_the_sector_funds_load_at_once():
     assert got["AAPL"] == "Information Technology" and got["JPM"] == "Financials"
 
 
-def test_the_sector_lookup_is_warmed_by_the_precompute():
+def test_the_precompute_loads_every_sector_fund():
     from backend.features.funds import feature
-    assert feature.jobs == [funds.sector_lookup]
+    assert feature.jobs == [funds.warm_sectors]
+    source = FakeHoldingsSource()
+    fund_service(source).warm_sectors()
+    assert sorted(source.asked) == sorted({*config.SECTOR_FUNDS, *config.SECTOR_GIVING_FUNDS})
+
+
+def test_a_failed_sector_fund_fails_the_precompute_after_the_others_load(caplog):
+    """The precompute's exit code is its alarm: a sector fund that can't load fails the job,
+    though every other one is still loaded (and kept) first."""
+    source = FakeHoldingsSource()
+    source.failing = {"XLF"}
+    total = len(config.SECTOR_FUNDS) + len(config.SECTOR_GIVING_FUNDS)
+    with caplog.at_level("WARNING"), pytest.raises(RuntimeError, match=f"^1 of {total} sector funds failed: XLF$"):
+        fund_service(source).warm_sectors()
+    assert set(source.asked) == {*config.SECTOR_FUNDS, *config.SECTOR_GIVING_FUNDS}
+    assert "Sector fund XLF failed to load" in caplog.text
 
 
 def test_a_fund_with_no_companies_has_no_largest():

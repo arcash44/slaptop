@@ -181,7 +181,7 @@ class FundsService:
         row. A fund that can't be loaded (no copy kept, no source) is left out with a warning, so
         its companies show as OTHER_SECTOR until it loads, and holdings still answer.
         """
-        given_by = [*self.cfg.SECTOR_FUNDS.items(), *((symbol, None) for symbol in self.cfg.SECTOR_GIVING_FUNDS)]
+        given_by = self._sector_sources()
         with ThreadPoolExecutor(max(1, len(given_by))) as pool:
             loaded = list(pool.map(lambda given: self._sectors_or_none(*given), given_by))
         found: Dict[str, str] = {}
@@ -189,6 +189,29 @@ class FundsService:
             for company, name in fund_sectors.items():
                 found.setdefault(company, name)
         return found
+
+    def warm_sectors(self) -> None:
+        """
+        The precompute job (python -m server.warm): load every fund sector_lookup reads, so each
+        is kept in storage for every copy. Tries them all, then raises if any failed, so the
+        precompute exits 1 (its alarm) instead of reporting success while companies quietly show
+        as OTHER_SECTOR. Page requests use the forgiving sector_lookup instead.
+        """
+        given_by = self._sector_sources()
+        failed = []
+        for fund_symbol, sector in given_by:
+            try:
+                self._fund_sectors(fund_symbol, sector)
+            except ServiceError as e:
+                log.warning("Sector fund %s failed to load (%s)", fund_symbol, e)
+                failed.append(fund_symbol)
+        if failed:
+            raise RuntimeError(f"{len(failed)} of {len(given_by)} sector funds failed: {', '.join(failed)}")
+
+    def _sector_sources(self) -> List[Tuple[str, Optional[str]]]:
+        """Where sectors come from, in the order they count: (fund, its one sector) for each
+        SECTOR_FUNDS fund, then (fund, None) for each SECTOR_GIVING_FUNDS fund (its own file's)."""
+        return [*self.cfg.SECTOR_FUNDS.items(), *((symbol, None) for symbol in self.cfg.SECTOR_GIVING_FUNDS)]
 
     def _sectors_or_none(self, fund_symbol: str, sector: Optional[str]) -> Dict[str, str]:
         """_fund_sectors, or no sectors (with a warning) if this fund can't be loaded."""

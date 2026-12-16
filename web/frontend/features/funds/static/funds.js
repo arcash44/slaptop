@@ -35,6 +35,50 @@
   let current = root.dataset.selected;
   let sector = new URL(window.location).searchParams.get("sector") || "";
 
+  // ---------------------------------------------------------------- movers
+  // "Today · SPY about +0.84%", the holdings pushing it up and pulling it down, and how much of
+  // the fund that covers. Loaded on its own: if it fails, the card shows the fund's last answer
+  // (or stays hidden). An answer is reused for MOVERS_SECONDS, then asked again: on coming back to
+  // the fund, and every MOVERS_SECONDS while the market is open and the page is in view
+  // (market-refresh.js, which also retries a failed load).
+  async function loadMovers() {
+    const symbol = current;
+    const kept = movers.get(symbol);
+    if (!kept || Date.now() - kept.at >= MOVERS_SECONDS * 1000) {
+      try {
+        movers.set(symbol, { data: (await fetchJSON(api(MOVERS_API, symbol))).data, at: Date.now() });
+      } catch (e) {
+        if (kept && symbol === current) showMovers(kept.data);
+        throw e;
+      }
+    }
+    const { data } = movers.get(symbol);
+    if (symbol === current) showMovers(data);
+    return data;
+  }
+
+  function moverList(rows, direction) {
+    return rows.map((m) => {
+      const item = el("span", `funds__mover funds__mover--${direction}`, format.fill(MOVER_TEXTS.mover, {
+        symbol: m.symbol, points: format.signed(m.points, 2), change: format.signed(m.change_pct) }));
+      item.title = m.name;
+      return item;
+    });
+  }
+
+  function showMovers(data) {
+    $("[data-movers-title]").textContent = format.fill(MOVER_TEXTS.title, {
+      when: MOVER_TEXTS[data.session], fund: data.fund.symbol, move: format.signed(data.move_pct, 2) });
+    $("[data-movers-up]").replaceChildren(...moverList(data.up, "up"));
+    $("[data-movers-down]").replaceChildren(...moverList(data.down, "down"));
+    const note = [format.fill(MOVER_TEXTS.covered, { weight: format.pct(data.covered_weight, 0) })];
+    if (data.delayed) note.push(MOVER_TEXTS.delayed);
+    $("[data-movers-note]").textContent = note.join(" ");
+    moversEl.hidden = !(data.up.length || data.down.length);
+  }
+
+  const moversRefresh = refreshWhileOpen(loadMovers, MOVERS_SECONDS);
+
   // ---------------------------------------------------------------- toggle and URL state
   // Each fund switch is a real history entry (/funds?fund=DIA), so Back/Forward step through the
   // funds viewed; arrow keys replace the entry instead. The sector filter is kept in the URL too
@@ -239,48 +283,5 @@
     otherEl.hidden = !data.other.length;
   }
 
-  // ---------------------------------------------------------------- movers
-  // "Today · SPY about +0.84%", the holdings pushing it up and pulling it down, and how much of
-  // the fund that covers. Loaded on its own: if it fails, the card shows the fund's last answer
-  // (or stays hidden). An answer is reused for MOVERS_SECONDS, then asked again: on coming back to
-  // the fund, and every MOVERS_SECONDS while the market is open and the page is in view
-  // (market-refresh.js, which also retries a failed load).
-  async function loadMovers() {
-    const symbol = current;
-    const kept = movers.get(symbol);
-    if (!kept || Date.now() - kept.at >= MOVERS_SECONDS * 1000) {
-      try {
-        movers.set(symbol, { data: (await fetchJSON(api(MOVERS_API, symbol))).data, at: Date.now() });
-      } catch (e) {
-        if (kept && symbol === current) showMovers(kept.data);
-        throw e;
-      }
-    }
-    const { data } = movers.get(symbol);
-    if (symbol === current) showMovers(data);
-    return data;
-  }
-
-  function moverList(rows, direction) {
-    return rows.map((m) => {
-      const item = el("span", `funds__mover funds__mover--${direction}`, format.fill(MOVER_TEXTS.mover, {
-        symbol: m.symbol, points: format.signed(m.points, 2), change: format.signed(m.change_pct) }));
-      item.title = m.name;
-      return item;
-    });
-  }
-
-  function showMovers(data) {
-    $("[data-movers-title]").textContent = format.fill(MOVER_TEXTS.title, {
-      when: MOVER_TEXTS[data.session], fund: data.fund.symbol, move: format.signed(data.move_pct, 2) });
-    $("[data-movers-up]").replaceChildren(...moverList(data.up, "up"));
-    $("[data-movers-down]").replaceChildren(...moverList(data.down, "down"));
-    const note = [format.fill(MOVER_TEXTS.covered, { weight: format.pct(data.covered_weight, 0) })];
-    if (data.delayed) note.push(MOVER_TEXTS.delayed);
-    $("[data-movers-note]").textContent = note.join(" ");
-    moversEl.hidden = !(data.up.length || data.down.length);
-  }
-
   load(current);
-  const moversRefresh = refreshWhileOpen(loadMovers, MOVERS_SECONDS);
 })();

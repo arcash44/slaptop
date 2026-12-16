@@ -14,6 +14,7 @@ from typing import Callable
 import pandas as pd
 import requests
 
+from ..core import config as site
 from ..core.storage import cached_download
 from ..settings import get_settings
 from . import http
@@ -23,7 +24,7 @@ from .holdings import Holding, HoldingsSnapshot
 URL = "https://www.ssga.com/library-content/products/fund-data/etfs/us/holdings-daily-us-en-{ticker}.xlsx"
 # Sent when CONTACT_USER_AGENT isn't set: State Street doesn't require a contact, so holdings must
 # keep working without one.
-GENERIC_USER_AGENT = "slaptop/0.1 (fund holdings viewer)"
+GENERIC_USER_AGENT = f"{site.APP_NAME}/0.1 (fund holdings viewer)"
 
 
 class Ssga:

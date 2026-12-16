@@ -325,7 +325,7 @@ def test_visitor_limit(monkeypatch):
     throttle.limit("test", "b", 2, 60, BUSY)
     with pytest.raises(TooManyRequests) as e:
         throttle.limit("test", "a", 2, 60, BUSY)
-    assert e.value.status_code == 429 and str(e.value) == "Slow down: 61 s."
+    assert e.value.status_code == 429 and str(e.value) == "Slow down: 61 s." and e.value.retry_after == 61
     clock[0] += 60                                             # the window moved on
     throttle.limit("test", "a", 2, 60, BUSY)
 

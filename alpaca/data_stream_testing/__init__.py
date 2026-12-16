@@ -68,6 +68,7 @@ ASSETS: List[dict] = [
     {"symbol": "SPYG", "name": "SPDR Portfolio S&P 500 Growth ETF", "exchange": "ARCA"},
     {"symbol": "SPSM", "name": "SPDR Portfolio S&P 600 Small Cap ETF", "exchange": "ARCA"},
     {"symbol": "XSD", "name": "SPDR S&P Semiconductor ETF", "exchange": "ARCA"},
+    {"symbol": "XBI", "name": "SPDR S&P Biotech ETF", "exchange": "ARCA"},
     {"symbol": "QNDX", "name": "SPDR Series Trust State Street SPDR Portfolio Nasdaq 100 ETF", "exchange": "NASDAQ"},
     {"symbol": "QQQ", "name": "Invesco QQQ Trust, Series 1", "exchange": "NASDAQ"},
     {"symbol": "ONEQ", "name": "Fidelity Nasdaq Composite Index ETF", "exchange": "NASDAQ"},

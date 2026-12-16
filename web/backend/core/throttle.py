@@ -36,7 +36,8 @@ def client_ip(request) -> str:
 def limit(name: str, client: str, calls: int, seconds: float, message: str) -> None:
     """Count one use of `name` by `client`; raise TooManyRequests if that's more than `calls`
     in `seconds` (and then the use isn't counted), with `message` and its {seconds} filled in
-    (whole seconds until there's room, rounded up)."""
+    (whole seconds until there's room, rounded up; also its Retry-After)."""
     wait = budget.reserve(f"visitor:{name}:{client}", [("hits", calls)], seconds, max_wait=0)
     if wait > 0:
-        raise TooManyRequests(message.format(seconds=int(wait) + 1))
+        retry_after = int(wait) + 1
+        raise TooManyRequests(message.format(seconds=retry_after), retry_after=retry_after)

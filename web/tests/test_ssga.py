@@ -4,8 +4,9 @@ import io
 import pytest
 import requests
 
+from backend.core import config as site
 from backend.sources import SourceError
-from backend.sources.ssga import GENERIC_USER_AGENT, URL, Ssga
+from backend.sources.ssga import URL, Ssga
 
 
 def _ssga_xlsx(rows):
@@ -90,7 +91,7 @@ def test_the_holdings_address_is_state_streets_current_one():
 
 @pytest.mark.parametrize("contact,sent", [
     ("slaptop owner@example.com", "slaptop owner@example.com"),   # who we are, when it's set
-    ("", GENERIC_USER_AGENT),                                     # not required: holdings still work
+    ("", f"{site.APP_NAME}/0.1 (fund holdings viewer)"),          # not required: holdings still work
 ])
 def test_state_street_is_told_who_we_are(monkeypatch, contact, sent):
     source = Ssga(user_agent=lambda: contact)

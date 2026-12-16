@@ -129,7 +129,8 @@ def test_default_fund_buttons_cover_the_popular_funds():
     buttons = set(listed)
     covered = buttons | {s for key in buttons for s in funds_config.STAND_INS.get(key, ())}
     assert {"DIA", "SPY", "VOO", "QQQ", "SOXX", "VTI"} <= covered
-    assert set(funds_config.STAND_INS) <= buttons                          # every stand-in is runnable
+    assert all(targets.find(s).available for s in funds_config.STAND_INS)   # every stand-in can run,
+                                                                           # with or without a button (SPSM)
     assert config.DEFAULT_FUND in buttons
     assert len(buttons) == len(listed)                                     # no duplicates
     assert buttons <= set(funds_config.FUND_LABELS)                        # every button has a label

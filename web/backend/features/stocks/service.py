@@ -21,7 +21,7 @@ from fastapi import Request
 from ...core import clock, navigation, throttle
 from ...core import config as site
 from ...core.cache import ttl_cache
-from ...core.errors import BadRequest, TooManyRequests, UpstreamError
+from ...core.errors import BadRequest, MarketBusy, TooManyRequests, UpstreamError
 from ...core.navigation import Page
 from ...sources import Company, MarketData, market
 from . import config
@@ -65,8 +65,9 @@ class StocksService:
         """
         /stock/<TICKER>?range=: name, price header and chart; None if it isn't a ticker (the
         route treats it as a search). Canonical: the ticker's own spelling, a known range in
-        lowercase, the default left out. If the price can't be loaded, or the visitor is over
-        NEW_LOOKUPS_PER_MINUTE, the page still shows, with a message instead of the price.
+        lowercase, the default left out. If the price can't be loaded, the market data budget is
+        busy, or the visitor is over NEW_LOOKUPS_PER_MINUTE, the page still shows, with a message
+        instead of the price (only a real failure is logged).
         """
         company = self.market.company(symbol)
         if company is None:
@@ -80,7 +81,7 @@ class StocksService:
         quote, error = None, None
         try:
             quote = self._counted_quote(company, throttle.client_ip(request))
-        except TooManyRequests as e:
+        except (TooManyRequests, MarketBusy) as e:
             error = str(e)
         except UpstreamError:
             log.warning("Quote failed for %s", company.symbol, exc_info=True)

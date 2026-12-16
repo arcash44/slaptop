@@ -267,6 +267,30 @@ def test_no_room_in_the_budget_is_market_busy():
         MarketData(client=Busy()).snapshots(["AAPL"], 15)
     assert isinstance(e.value, UpstreamError) and e.value.status_code == 503
     assert not e.value.log_traceback                            # expected under load, not a fault
+    assert e.value.retry_after == site.ALPACA_QUICK_MAX_WAIT_SECONDS
+
+
+class SymbolListLoad:
+    """data_stream whose symbol list isn't loaded yet, and whose first load fails with `error`."""
+    def __init__(self, error):
+        self.error = error
+
+    def get_company(self, symbol):
+        raise self.error
+
+    def search_funds(self, query, limit):
+        raise self.error
+
+
+@pytest.mark.parametrize("call", [lambda m: m.company("AAPL"), lambda m: m.search_funds("spdr", 3)])
+def test_a_failed_symbol_list_load_is_a_market_error(call):
+    """Startup's warm-up failed, so the first lookup loads the list: a failure maps like any
+    Alpaca call, never a raw exception (a 500 on every stock, fund and search page)."""
+    with pytest.raises(MarketBusy):
+        call(MarketData(client=SymbolListLoad(ds.RateLimitBusy("no room"))))
+    with pytest.raises(UpstreamError, match=site.MARKET_TEXTS["failed"]) as e:
+        call(MarketData(client=SymbolListLoad(RuntimeError("asset list down"))))
+    assert not isinstance(e.value, MarketBusy) and e.value.status_code == 502
 
 
 def test_our_own_errors_pass_through():

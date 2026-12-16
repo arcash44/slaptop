@@ -1,15 +1,15 @@
 """
 Alpaca market data, as the web app uses it: the only door from features to data_stream.
 
-Symbol-list lookups (company, search_funds) cost no API call. Every Alpaca call that fails
-raises UpstreamError (HTTP 502, logged), so no feature maps market-data errors itself; one that
-found no room in the Alpaca budget in time (a visitor's quick call: core/budget.py) raises its
-subclass MarketBusy (HTTP 503, "try again in a few seconds").
+Symbol-list lookups (company, search_funds) cost no API call once the list is loaded; the first
+one loads it if startup couldn't. Every Alpaca call, that first load included, runs inside
+core/budget.py alpaca_call(): a failure raises UpstreamError (HTTP 502, logged), so no feature
+maps market-data errors itself, and one that found no room in the Alpaca budget in time (a
+visitor's quick call) raises its subclass MarketBusy (HTTP 503, "try again in a few seconds").
 """
 from __future__ import annotations
 
 import time
-from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
@@ -19,9 +19,9 @@ import pandas as pd
 import data_stream as ds
 
 from ..core import cache, clock
-from ..core import config as site
+from ..core.budget import alpaca_call
 from ..core.cache import ttl_cache
-from ..core.errors import MarketBusy, ServiceError, UnknownSymbol, UpstreamError
+from ..core.errors import UnknownSymbol
 
 # How long Alpaca's market clock answer is reused (sources have no config.py): a session's
 # close is known within a minute, at one Alpaca call a minute, for every caller and copy.
@@ -60,20 +60,6 @@ class Company:
     is_fund: bool
 
 
-@contextmanager
-def _alpaca_call():
-    """No room in the budget becomes MarketBusy, any other failure UpstreamError; our own errors
-    pass through as they are."""
-    try:
-        yield
-    except ServiceError:
-        raise
-    except ds.RateLimitBusy as e:
-        raise MarketBusy(site.MARKET_TEXTS["busy"]) from e
-    except Exception as e:
-        raise UpstreamError(site.MARKET_TEXTS["failed"]) from e
-
-
 def _new_york(wall_clock) -> str:
     """A calendar time (New York wall clock, no zone) as ISO text with New York's offset."""
     return pd.Timestamp(wall_clock).tz_localize(clock.MARKET_TZ).isoformat()
@@ -102,7 +88,10 @@ class MarketData:
     # ---------------------------------------------------------------- the symbol list
     def company(self, symbol: str) -> Optional[Company]:
         """The company or fund with this ticker, or None ("" or unknown)."""
-        found = self.ds.get_company(symbol) if symbol else None
+        if not symbol:
+            return None
+        with alpaca_call():
+            found = self.ds.get_company(symbol)
         if found is None:
             return None
         name = found.get("name", "")
@@ -118,7 +107,8 @@ class MarketData:
 
     def search_funds(self, query: str, limit: int) -> List[dict]:
         """Funds matching typed text, best first: [{symbol, display_name, exchange, score, match}]."""
-        return self.ds.search_funds(query, limit=limit)
+        with alpaca_call():
+            return self.ds.search_funds(query, limit=limit)
 
     # ---------------------------------------------------------------- Alpaca calls
     def snapshots(self, symbols: List[str], max_age: float) -> Dict[str, dict]:
@@ -140,7 +130,7 @@ class MarketData:
             else:
                 missing.append(symbol)
         if missing:
-            with _alpaca_call():
+            with alpaca_call():
                 table = self.ds.get_snapshots(missing)
             fetched_at, keep = time.time(), max(max_age, SNAPSHOT_KEEP_SECONDS)
             for symbol in missing:                       # unknown ones are kept too (as None)
@@ -162,7 +152,7 @@ class MarketData:
     def clock(self) -> dict:
         """Alpaca's market clock: {"is_open", "next_open", "next_close"} (times as ISO text, New
         York). The one copy every caller reads: one Alpaca call per CLOCK_CACHE_SECONDS at most."""
-        with _alpaca_call():
+        with alpaca_call():
             now = self.ds.get_clock()
         return {"is_open": bool(now["is_open"]), "next_open": now["next_open"].isoformat(),
                 "next_close": now["next_close"].isoformat()}
@@ -187,7 +177,7 @@ class MarketData:
         closes are right. Kept SESSIONS_CACHE_SECONDS for every caller and copy; a new day is a
         new key.
         """
-        with _alpaca_call():
+        with alpaca_call():
             days = self.ds.get_trading_days(start=day - timedelta(days=SESSIONS_LOOKBACK_DAYS), end=day)
         return [{"date": str(d), "open": _new_york(r["open"]), "close": _new_york(r["close"])}
                 for d, r in days.iterrows()]
@@ -200,12 +190,12 @@ class MarketData:
 
     def bars(self, symbols, timeframe: str, start, end=None, adjust: str = "all") -> pd.DataFrame:
         """OHLCV bars; adjust: "all" (splits and dividends, what charts show) or "split" (splits only)."""
-        with _alpaca_call():
+        with alpaca_call():
             return self.ds.get_bars(symbols, timeframe, start=start, end=end, adjust=adjust)
 
     def splits(self, start) -> pd.DataFrame:
         """Every company's stock splits since `start`."""
-        with _alpaca_call():
+        with alpaca_call():
             return self.ds.get_splits(None, start=start)
 
     @ttl_cache(seconds=ADJUSTMENTS_CACHE_SECONDS, prefix="market.adjustments")
@@ -217,7 +207,7 @@ class MarketData:
         market-wide request (1 call per 1,000 actions), kept ADJUSTMENTS_CACHE_SECONDS for every
         caller and copy.
         """
-        with _alpaca_call():
+        with alpaca_call():
             groups = self.ds.get_corporate_actions(None, start=start, types=list(kinds))
         found: Dict[str, List[str]] = {}
         for table in groups.values():
