@@ -17,6 +17,7 @@
   const tipTime = root.querySelector("[data-tooltip-time]");
   const rangeChange = document.querySelector("[data-range-change]");
   const table = document.querySelector("[data-chart-table]");
+  const COLUMNS = JSON.parse(table.closest("table").dataset.columns);   // config.py TABLE_COLUMNS' keys
   const rangeButtons = document.querySelectorAll("[data-range]:not([data-stock-chart])");
 
   // Times arrive as New York wall-clock encoded as UTC, so format them in UTC.
@@ -118,11 +119,20 @@
     rangeChange.textContent = `${up ? "▲" : "▼"} ${format.signedPct(summary.change_pct, 2)} (${label})`;
   }
 
+  // Each column's text for a day, by TABLE_COLUMNS key.
+  const CELLS = {
+    date: (d) => d.date,
+    open: (d) => format.money(d.open),
+    high: (d) => format.money(d.high),
+    low: (d) => format.money(d.low),
+    close: (d) => format.money(d.close),
+    volume: (d) => format.compact(d.volume),
+  };
+
   function renderTable(days) {
     table.replaceChildren(...days.slice().reverse().map((d) => {
       const tr = el("tr");
-      tr.append(...[d.date, format.money(d.open), format.money(d.high), format.money(d.low),
-                    format.money(d.close), format.compact(d.volume)].map((v) => el("td", "", v)));
+      tr.append(...COLUMNS.map((key) => el("td", "", CELLS[key](d))));
       return tr;
     }));
   }

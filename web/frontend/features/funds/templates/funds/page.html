@@ -15,7 +15,7 @@
     {% with title=cfg.PAGE_TITLE, subtitle=cfg.PAGE_SUBTITLE, back=False %}{% include "funds/_header.html" %}{% endwith %}
 
     {# Toggle bar: one option per fund. Styles: components/toggle.css #}
-    <div class="toggle funds__toggle" role="tablist" aria-label="Choose a fund" data-funds-toggle
+    <div class="toggle funds__toggle" role="tablist" aria-label="{{ cfg.TOGGLE_LABEL }}" data-funds-toggle
          data-toggle-count="{{ toggle | length }}" data-toggle-index="{{ selected_index }}">
       <span class="toggle__thumb" aria-hidden="true"></span>
       {% for f in toggle %}
@@ -29,7 +29,7 @@
       {% endfor %}
     </div>
   {% else %}
-    {% with title=(fund.name if fund else "Fund search"),
+    {% with title=(fund.name if fund else cfg.SEARCH_TITLE),
             subtitle=((fund.symbol ~ (" · " ~ fund.issuer if fund.issuer else "")) if fund else None),
             back=True, links=(links_for(fund.symbol) if fund and fund.available else []) %}
       {% include "funds/_header.html" %}
@@ -41,7 +41,7 @@
   {% elif fund %}
     <div class="notice" role="status">
       <strong>{{ unavailable }}</strong>
-      {% if stand_in %}<p class="notice__hint"><a href="{{ stand_in_url }}">See {{ stand_in.symbol }} ({{ stand_in.label }}) →</a></p>{% endif %}
+      {% if stand_in %}<p class="notice__hint"><a href="{{ stand_in_url }}">{{ fill(cfg.STAND_IN_LINK, symbol=stand_in.symbol, label=stand_in.label) }}</a></p>{% endif %}
     </div>
   {% elif message %}
     <div class="notice" role="status">

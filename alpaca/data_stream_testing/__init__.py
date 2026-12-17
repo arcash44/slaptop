@@ -55,10 +55,21 @@ ASSETS: List[dict] = [
     {"symbol": "XLK", "name": "Technology Select Sector SPDR Fund", "exchange": "ARCA"},
     {"symbol": "XLF", "name": "Financial Select Sector SPDR Fund", "exchange": "ARCA"},
     {"symbol": "XLE", "name": "Energy Select Sector SPDR Fund", "exchange": "ARCA"},
+    {"symbol": "XLB", "name": "Materials Select Sector SPDR Fund", "exchange": "ARCA"},
+    {"symbol": "XLC", "name": "Communication Services Select Sector SPDR Fund", "exchange": "ARCA"},
+    {"symbol": "XLI", "name": "Industrial Select Sector SPDR Fund", "exchange": "ARCA"},
+    {"symbol": "XLP", "name": "Consumer Staples Select Sector SPDR Fund", "exchange": "ARCA"},
+    {"symbol": "XLRE", "name": "Real Estate Select Sector SPDR Fund", "exchange": "ARCA"},
+    {"symbol": "XLU", "name": "Utilities Select Sector SPDR Fund", "exchange": "ARCA"},
+    {"symbol": "XLV", "name": "Health Care Select Sector SPDR Fund", "exchange": "ARCA"},
+    {"symbol": "XLY", "name": "Consumer Discretionary Select Sector SPDR Fund", "exchange": "ARCA"},
+    {"symbol": "MDY", "name": "SPDR S&P MidCap 400 ETF Trust", "exchange": "ARCA"},
     {"symbol": "SPTM", "name": "SPDR Portfolio S&P 1500 Composite Stock Market ETF", "exchange": "ARCA"},
     {"symbol": "SPYG", "name": "SPDR Portfolio S&P 500 Growth ETF", "exchange": "ARCA"},
     {"symbol": "SPSM", "name": "SPDR Portfolio S&P 600 Small Cap ETF", "exchange": "ARCA"},
     {"symbol": "XSD", "name": "SPDR S&P Semiconductor ETF", "exchange": "ARCA"},
+    {"symbol": "XBI", "name": "SPDR S&P Biotech ETF", "exchange": "ARCA"},
+    {"symbol": "QNDX", "name": "SPDR Series Trust State Street SPDR Portfolio Nasdaq 100 ETF", "exchange": "NASDAQ"},
     {"symbol": "QQQ", "name": "Invesco QQQ Trust, Series 1", "exchange": "NASDAQ"},
     {"symbol": "ONEQ", "name": "Fidelity Nasdaq Composite Index ETF", "exchange": "NASDAQ"},
     {"symbol": "SOXX", "name": "iShares Semiconductor ETF", "exchange": "NASDAQ"},
@@ -308,16 +319,14 @@ class FakeNewsClient:
 
 class FakeCorporateActionsClient:
     def __init__(self):
-        # what a market-wide request (no symbols) returns: (symbol, old_rate, new_rate, ex_date)
-        self.market_splits = []
+        # what a market-wide request (no symbols) returns, each kept to the types and dates asked:
+        self.market_splits = []        # (symbol, old_rate, new_rate, ex_date)
+        self.market_dividends = []     # (symbol, rate, ex_date): cash dividends
 
     def get_corporate_actions(self, req):
         """Like Alpaca's: at most req.limit actions, oldest first (None = every one)."""
         if not req.symbols:
-            rows = [Obj(id=f"m{i}", symbol=sym, old_rate=old, new_rate=new, ex_date=ex)
-                    for i, (sym, old, new, ex) in enumerate(self.market_splits)][:req.limit]
-            return Obj(data={"forward_splits": [r for r in rows if r.new_rate >= r.old_rate],
-                             "reverse_splits": [r for r in rows if r.new_rate < r.old_rate]})
+            return Obj(data=self._market_wide(req))
         sym = req.symbols[0]
         return Obj(data={
             "cash_dividends": [Obj(id="d2", symbol=sym, rate=0.25, ex_date=date(2025, 8, 1), special=False),
@@ -327,6 +336,21 @@ class FakeCorporateActionsClient:
             "name_changes": [Obj(id="n1", old_symbol="OLD", new_symbol=sym)],
             "spin_offs": [],
         })
+
+    def _market_wide(self, req) -> dict:
+        """Every company's actions of the types asked (all if none), with an ex-date in range."""
+        wanted = {getattr(t, "value", t) for t in req.types} if req.types else None
+        splits = [Obj(id=f"m{i}", symbol=sym, old_rate=old, new_rate=new, ex_date=ex)
+                  for i, (sym, old, new, ex) in enumerate(self.market_splits)]
+        kinds = {
+            "forward_splits": ("forward_split", [r for r in splits if r.new_rate >= r.old_rate]),
+            "reverse_splits": ("reverse_split", [r for r in splits if r.new_rate < r.old_rate]),
+            "cash_dividends": ("cash_dividend", [Obj(id=f"c{i}", symbol=sym, rate=rate, ex_date=ex, special=False)
+                                                 for i, (sym, rate, ex) in enumerate(self.market_dividends)]),
+        }
+        in_range = lambda a: a.ex_date >= req.start and (req.end is None or a.ex_date <= req.end)
+        return {plural: [a for a in actions if in_range(a)][:req.limit]
+                for plural, (kind, actions) in kinds.items() if wanted is None or kind in wanted}
 
 
 class FakeStream:

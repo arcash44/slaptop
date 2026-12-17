@@ -3,6 +3,10 @@ Stocks feature: the /stock/<TICKER> page, its quote + chart API, and its service
 chart). Unit tests build a StocksService with a fake market or settings (stock_service()); the
 end-to-end tests go through the app client.
 """
+import importlib
+import json
+import math
+import re
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -10,17 +14,22 @@ import pandas as pd
 import pytest
 from markupsafe import escape
 
+import data_stream as ds
+
 from backend.core import clock
 from backend.core import config as site
-from backend.core.errors import BadRequest, UpstreamError
+from backend.core.errors import BadRequest, TooManyRequests, UpstreamError
 from backend.features.algorithms.config import DEFAULT_ALGORITHM
 from backend.features.stocks import config
 from backend.features.stocks.pages import render_page
-from backend.features.stocks.service import StocksService, _num, price_status, stocks
-from backend.sources import Company, market
-from fakes import copy_config, data_texts, main_html, page_request
+from backend.features.funds.movers_service import MoversService
+from backend.features.stocks.service import StocksService, price_session, stocks
+from backend.sources import Company, MarketData, market
+from fakes import copy_config, data_texts, filled, main_html, page_request
 
+market_module = importlib.import_module("backend.sources.market")   # `sources.market` is the instance
 ET = ZoneInfo("America/New_York")
+VISITOR = "203.0.113.7"          # the visitor's address, for the per-visitor lookup limit
 
 
 class Market:
@@ -36,7 +45,7 @@ class Market:
 class Down(Market):
     """A market whose quotes fail, as sources/market.py reports it (test_market.py)."""
 
-    def snapshot(self, symbol):
+    def snapshots(self, symbols, max_age):
         raise UpstreamError("Market data provider error")
 
 
@@ -53,6 +62,26 @@ def test_stock_page(client):
     assert page.status_code == 200 and "Apple Inc." in page.text and 'data-range="5d"' in page.text
     assert 'href="/funds/' not in main_html(page.text)           # not a fund: no fund links
     assert data_texts(page.text) == config.CHART_TEXTS and config.CHART_TEXTS["loading"] in page.text
+
+
+def test_stock_page_words_come_from_config(client):
+    page = client.get("/stock/AAPL").text
+    texts = config.PAGE_TEXTS
+    description = texts["description"].format(name="Apple Inc.", symbol="AAPL")
+    assert f'<meta name="description" content="{description}">' in page
+    assert f'>{texts["today"]}</span>' in page and f'aria-label="{texts["ranges"]}"' in page
+    assert f'{texts["chart"]}<span class="chart-card__range-change"' in page
+    assert re.findall(r"<dt>([^<]*)</dt>", page) == [*config.QUOTE_STATS.values(), config.VOLUME_LABEL]
+    assert f"<summary>{texts['table']}</summary>" in page
+    assert re.findall(r"<th>([^<]*)</th>", page) == list(config.TABLE_COLUMNS.values())
+    assert f"data-columns='{json.dumps(list(config.TABLE_COLUMNS))}'" in page        # stock-chart.js fills them in this order
+
+
+def test_the_day_by_day_columns_follow_config(client, monkeypatch):
+    monkeypatch.setattr(config, "TABLE_COLUMNS", {"close": "Close", "date": "Date"})
+    page = client.get("/stock/AAPL").text
+    assert re.findall(r"<th>([^<]*)</th>", page) == ["Close", "Date"]
+    assert """data-columns='["close", "date"]'""" in page
 
 
 def test_fund_stock_page_links_to_holdings_and_algorithms(client):
@@ -94,6 +123,59 @@ def test_other_pages_link_to_a_tickers_chart(app):
     assert stocks.link(request, "ZZZZZZ") is None
 
 
+def test_the_page_over_the_lookup_limit_shows_without_a_price(app):
+    service = stock_service(NEW_LOOKUPS_PER_MINUTE=1)
+    request = page_request(app, "/stock/MSFT")                 # no address: client_ip says "unknown"
+    service.quote("AAPL", "unknown")                           # the visitor's one new lookup
+    page = service.page(request, "MSFT", "")
+    assert page.context["quote"] is None and filled(config.BUSY_TEXT, page.context["error"])
+    html = render_page(request, page)
+    assert html.status_code == 200 and str(escape(page.context["error"])) in html.body.decode()
+
+
+# ---------------------------------------------------------------- per-visitor limit
+def test_new_stock_lookups_per_visitor_are_limited_but_cached_ones_are_free(client, monkeypatch):
+    monkeypatch.setattr(config, "NEW_LOOKUPS_PER_MINUTE", 2)
+    assert client.get("/api/v1/stocks/AAPL/quote").status_code == 200              # new: 1
+    assert client.get("/api/v1/stocks/AAPL/quote").status_code == 200              # cached: free
+    assert client.get("/api/v1/stocks/AAPL/chart?range=1y").status_code == 200     # new: 2
+    assert client.get("/api/v1/stocks/AAPL/chart?range=1y").status_code == 200     # cached: free
+    for over in ("/api/v1/stocks/MSFT/quote", "/api/v1/stocks/AAPL/chart?range=5y"):
+        r = client.get(over)
+        assert r.status_code == 429 and filled(config.BUSY_TEXT, r.json()["detail"]), over
+        assert 0 < int(r.headers["retry-after"]) <= 61, over        # when the visitor may come back
+
+
+def test_each_visitor_has_their_own_lookup_count():
+    service = stock_service(NEW_LOOKUPS_PER_MINUTE=1)
+    service.quote("AAPL", "visitor-a")
+    with pytest.raises(TooManyRequests):
+        service.quote("MSFT", "visitor-a")
+    assert service.quote("MSFT", "visitor-b")["symbol"] == "MSFT"
+    assert service.quote("AAPL", "visitor-b")["symbol"] == "AAPL"      # cached by visitor-a: free
+
+
+class Busy:
+    """data_stream with no room left in the Alpaca budget for quick calls."""
+
+    def get_snapshots(self, symbols):
+        raise ds.RateLimitBusy("no room")
+
+    def __getattr__(self, name):
+        return getattr(ds, name)
+
+
+def test_a_busy_market_budget_is_503_on_the_api_and_the_page_still_shows(client, monkeypatch, caplog):
+    monkeypatch.setattr(market, "ds", Busy())
+    r = client.get("/api/v1/stocks/AAPL/quote")
+    assert r.status_code == 503 and r.json()["detail"] == site.MARKET_TEXTS["busy"]
+    assert r.headers["retry-after"] == str(site.ALPACA_QUICK_MAX_WAIT_SECONDS)
+    page = client.get("/stock/AAPL")
+    assert page.status_code == 200 and str(escape(site.MARKET_TEXTS["busy"])) in page.text
+    assert str(escape(config.QUOTE_ERROR)) not in page.text
+    assert "MarketBusy" not in caplog.text and "Quote failed" not in caplog.text   # expected under load
+
+
 # ---------------------------------------------------------------- API
 def test_quote_api(client):
     q = client.get("/api/v1/stocks/aapl/quote").json()
@@ -104,7 +186,7 @@ def test_quote_api(client):
 
 def test_a_failed_quote_is_an_upstream_error():
     with pytest.raises(UpstreamError):
-        stock_service(Down()).quote("MSFT")
+        stock_service(Down()).quote("MSFT", VISITOR)
 
 
 def test_chart_api_every_range(client):
@@ -121,7 +203,7 @@ def test_chart_api_every_range(client):
 
 
 def test_year_ranges_reach_back_n_years():
-    one, five = (stocks.chart("AAPL", k)["points"] for k in ("1y", "5y"))
+    one, five = (stocks.chart("AAPL", k, VISITOR)["points"] for k in ("1y", "5y"))
     span = lambda pts: (pts[-1]["time"] - pts[0]["time"]) / 86400 / 365.25
     assert 0.95 < span(one) <= 1.0 and 4.95 < span(five) <= 5.0
     assert len(five) > 4.5 * len(one)
@@ -137,7 +219,7 @@ def test_a_failed_chart_download_is_an_upstream_error():
     def down(*a, **k):
         raise UpstreamError("Market data provider error")
     with pytest.raises(UpstreamError):
-        stock_service(Market(down)).chart("AAPL", "1d")
+        stock_service(Market(down)).chart("AAPL", "1d", VISITOR)
 
 
 def test_ranges_and_their_canonical_spelling():
@@ -150,7 +232,7 @@ def test_ranges_and_their_canonical_spelling():
 
 # ---------------------------------------------------------------- chart service
 def test_intraday_chart_keeps_session_bars_and_ends_on_the_official_close():
-    data = stocks.chart("MSFT", "1d")
+    data = stocks.chart("MSFT", "1d", VISITOR)
     session = stocks._recent_sessions(1)[0]
     if session["close"] <= clock.market_wall_clock():                    # session finished
         last = datetime.fromtimestamp(data["points"][-1]["time"], timezone.utc)
@@ -162,7 +244,7 @@ def test_intraday_chart_keeps_session_bars_and_ends_on_the_official_close():
 
 
 def test_change_is_measured_from_the_close_before_the_range():
-    data = stocks.chart("NVDA", "5d")
+    data = stocks.chart("NVDA", "5d", VISITOR)
     s = data["summary"]
     assert s["start"] != data["days"][0]["open"]                           # prior close, not first open
     assert s["change"] == pytest.approx(s["end"] - s["start"], abs=1e-3)
@@ -172,7 +254,7 @@ def test_chart_edge_cases_return_an_empty_chart():
     assert stocks._chart("ZZZZ", "1y")["points"] == []                     # unlisted: no daily bars
 
     odd = stock_service(RANGES=config.RANGES + [config.ChartRange("odd", "Odd", "1Day", start="ten years")])
-    assert odd.chart("AAPL", "odd")["summary"] is None                      # unknown start rule
+    assert odd.chart("AAPL", "odd", VISITOR)["summary"] is None                      # unknown start rule
 
     class BeforeTheFirstSession(StocksService):
         def _recent_sessions(self, n):
@@ -200,35 +282,138 @@ def test_inside_range_empty():
     assert stock_service(stale)._chart("AAPL", "1m")["points"] == []
 
 
+def test_the_calendar_lookback_covers_every_intraday_range():
+    """The shared calendar (sources/market.py) reaches back SESSIONS_LOOKBACK_DAYS: enough for
+    the longest intraday range's sessions as calendar days (5 a week), plus room for holidays.
+    A longer range needs a longer lookback, or its chart would quietly draw fewer sessions."""
+    holidays = 10
+    longest = max(r.sessions for r in config.RANGES if r.intraday)
+    assert math.ceil(longest * 7 / 5) + holidays <= market_module.SESSIONS_LOOKBACK_DAYS
+
+
 def test_recent_sessions_are_started_trading_days():
+    longest = max(r.sessions for r in config.RANGES)
+    assert len(stocks._recent_sessions(longest)) == longest               # the shared calendar reaches back far enough
     sessions = stocks._recent_sessions(3)
     assert len(sessions) == 3
     assert all(s["open"] <= clock.market_wall_clock() for s in sessions)
 
 
 # ---------------------------------------------------------------- quote service
+REGULAR_DAY = {"date": "2026-01-05", "open": "2026-01-05T09:30:00-05:00", "close": "2026-01-05T16:00:00-05:00"}
+
+
+@pytest.mark.parametrize("hour,minute,is_open,session,expected", [
+    (11, 0, True, None, "open"),                     # open: whatever the calendar says
+    (8, 0, False, REGULAR_DAY, "before"),
+    (12, 0, False, REGULAR_DAY, "closed"),           # the day's last price, once it has ended
+    (16, 0, False, REGULAR_DAY, "after"),            # from the close on
+    (17, 0, False, REGULAR_DAY, "after"),
+    (17, 0, False, None, "closed"),                  # a day with no session
+])
+def test_price_session(hour, minute, is_open, session, expected):
+    assert price_session(datetime(2026, 1, 5, hour, minute, tzinfo=ET), is_open, session) == expected
+
+
+class Calendar(Market):
+    """The fake market on Black Friday 2026 (closes at 1 pm), on a plan `delay` minutes late."""
+
+    def __init__(self, delay=15):
+        super().__init__()
+        self.delay = delay
+
+    def sessions(self, day):
+        return [{"date": "2026-11-27", "open": "2026-11-27T09:30:00-05:00", "close": "2026-11-27T13:00:00-05:00"}]
+
+    @property
+    def delay_minutes(self):
+        return self.delay
+
+
 @pytest.mark.parametrize("hour,minute,is_open,source,expected", [
     (11, 0, True, "iex", "Live · IEX"),
-    (17, 0, False, "delayed_sip", "After hours · delayed 15 min"),
+    (12, 0, False, "sip", "At close"),               # a feed with no words: the session's alone
+    (14, 30, False, "delayed_sip", "After hours · delayed 15 min"),   # after the early close
     (8, 0, False, None, "Pre-market"),
-    (12, 0, False, "sip", "At close"),
 ])
-def test_price_status(hour, minute, is_open, source, expected):
-    assert price_status(datetime(2026, 1, 5, hour, minute, tzinfo=ET), source, is_open) == expected
+def test_price_status_words(hour, minute, is_open, source, expected):
+    status = stock_service(Calendar())._price_status(datetime(2026, 11, 27, hour, minute, tzinfo=ET), source, is_open)
+    assert status == expected
 
 
-def test_price_status_without_a_time_and_number_cleanup():
-    assert price_status(None, "iex", True) == ""
-    assert _num(None) is None and _num(float("nan")) is None
-    assert _num("abc") is None and _num("2.5") == 2.5
+def test_price_status_fills_in_the_plans_delay_and_needs_a_time():
+    service = stock_service(Calendar(delay=20))
+    assert service._price_status(datetime(2026, 11, 27, 17, 0, tzinfo=ET), "delayed_sip", False) == (
+        "After hours · delayed 20 min")
+    assert service._price_status(None, "iex", True) == ""
 
 
 def test_quote_handles_a_missing_price_time():
     class NoTime(Market):
-        def snapshot(self, symbol):
-            return {"price": 10.0, "change": None, "price_time": pd.NaT, "price_source": "iex"}
+        def snapshots(self, symbols, max_age):
+            row = market.snapshots(["AAPL"], max_age)["AAPL"]
+            return {"NEWCO": {**row, "price": 10.0, "change": None, "price_time": None}}
     newco = Company("NEWCO", "New Co", "New Co Common Stock", None, False)
     q = stock_service(NoTime())._quote(newco)
     assert (q["symbol"], q["name"], q["exchange"]) == ("NEWCO", "New Co", None)
-    assert q["price"] == 10.0 and q["price_time"] is None and q["status"] == ""
-    assert stocks._clock()["next_open"]
+    assert q["price"] == 10.0 and q["change"] is None and q["price_time"] is None and q["status"] == ""
+
+
+def test_a_listed_ticker_alpaca_has_no_price_for_is_an_upstream_error():
+    class NoPrice(Market):
+        def snapshots(self, symbols, max_age):
+            return {}                                   # sources/market.py leaves unknown ones out
+    with pytest.raises(UpstreamError, match=site.MARKET_TEXTS["failed"]):
+        stock_service(NoPrice()).quote("AAPL", VISITOR)
+
+
+class Counting(Market):
+    """The fake Alpaca's market through a MarketData of its own, counting snapshot and clock calls."""
+
+    def __init__(self):
+        super().__init__()
+        self.alpaca = CountingAlpaca()
+        self.shared = MarketData(client=self.alpaca)
+
+    def snapshots(self, symbols, max_age):
+        return self.shared.snapshots(symbols, max_age)
+
+    def clock(self):
+        return self.shared.clock()
+
+    def session_closed(self, day):
+        return self.shared.session_closed(day)
+
+
+class CountingAlpaca:
+    """data_stream, counting the snapshot requests and clock calls that reach it."""
+
+    def __init__(self):
+        self.snapshot_calls, self.clock_calls = 0, 0
+
+    def get_snapshots(self, symbols):
+        self.snapshot_calls += 1
+        return ds.get_snapshots(symbols)
+
+    def get_clock(self):
+        self.clock_calls += 1
+        return ds.get_clock()
+
+    def __getattr__(self, name):
+        return getattr(ds, name)
+
+
+def test_the_stock_page_and_the_movers_card_share_one_snapshot():
+    alpaca = Counting()
+    movers = MoversService(market=alpaca)
+    movers.cache_scope = "test"
+    movers.movers("XLK")                                       # holds AAPL
+    quote = stock_service(alpaca).quote("AAPL", VISITOR)
+    assert quote["price"] > 0 and alpaca.alpaca.snapshot_calls == 1
+
+
+def test_one_market_clock_serves_the_quote_and_the_session():
+    alpaca = Counting()
+    stock_service(alpaca).quote("AAPL", VISITOR)
+    alpaca.session_closed(clock.market_today())
+    assert alpaca.alpaca.clock_calls == 1

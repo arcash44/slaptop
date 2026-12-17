@@ -13,6 +13,7 @@ from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
 from backend.core import assets, budget, cache, jobs, replies, search, security, storage, throttle
+from backend.core import config as site
 from backend.core.errors import TooManyRequests
 from backend.sources import http
 
@@ -314,21 +315,25 @@ def test_run_scheduled_counts_failures(caplog):
 
 
 # ---------------------------------------------------------------- per-visitor limits
+BUSY = "Slow down: {seconds} s."               # a feature's own words, filled in by limit()
+
+
 def test_visitor_limit(monkeypatch):
     clock = [1000.0]
     monkeypatch.setattr(budget.time, "monotonic", lambda: clock[0])
-    throttle.limit("test", "a", 2, 60), throttle.limit("test", "a", 2, 60), throttle.limit("test", "b", 2, 60)
-    with pytest.raises(TooManyRequests, match="Try again in 61 seconds") as e:
-        throttle.limit("test", "a", 2, 60)
-    assert e.value.status_code == 429
+    throttle.limit("test", "a", 2, 60, BUSY), throttle.limit("test", "a", 2, 60, BUSY)
+    throttle.limit("test", "b", 2, 60, BUSY)
+    with pytest.raises(TooManyRequests) as e:
+        throttle.limit("test", "a", 2, 60, BUSY)
+    assert e.value.status_code == 429 and str(e.value) == "Slow down: 61 s." and e.value.retry_after == 61
     clock[0] += 60                                             # the window moved on
-    throttle.limit("test", "a", 2, 60)
+    throttle.limit("test", "a", 2, 60, BUSY)
 
 
 def test_visitor_limit_forgets_the_quietest_visitors(monkeypatch):
     monkeypatch.setattr(budget, "MAX_LOCAL_KEYS", 10)
     for i in range(11):
-        throttle.limit("test", f"visitor-{i}", 5, 60)
+        throttle.limit("test", f"visitor-{i}", 5, 60, BUSY)
     assert len(budget._local) <= 10 and not any("visitor-0" in k for k in budget._local)
     assert any("visitor-10" in k for k in budget._local)
 
@@ -338,9 +343,9 @@ def test_visitor_limit_counts_in_the_budget(monkeypatch):
     asked, answers = [], [0.0, 12.3]
     monkeypatch.setattr(budget, "reserve", lambda name, lanes, window, max_wait: asked.append(
         (name, lanes, window, max_wait)) or answers.pop(0))
-    throttle.limit("runs", "1.2.3.4", 2, 60)
-    with pytest.raises(TooManyRequests, match="Try again in 13 seconds"):
-        throttle.limit("runs", "1.2.3.4", 2, 60)
+    throttle.limit("runs", "1.2.3.4", 2, 60, BUSY)
+    with pytest.raises(TooManyRequests, match="Slow down: 13 s."):
+        throttle.limit("runs", "1.2.3.4", 2, 60, BUSY)
     assert asked == [("visitor:runs:1.2.3.4", [("hits", 2)], 60, 0)] * 2
 
 
@@ -401,7 +406,7 @@ def test_every_response_has_security_headers(client):
     assert h["referrer-policy"] == "strict-origin-when-cross-origin" and "camera=()" in h["permissions-policy"]
     csp = h["content-security-policy"]
     assert "default-src 'self'" in csp and "frame-ancestors 'none'" in csp and "object-src 'none'" in csp
-    assert "https://financialmodelingprep.com" in csp            # company logos (Feature.img_sources)
+    assert "img-src 'self' data:;" in csp                       # no outside image host (initials, no logos)
     assert "'unsafe-inline'" not in csp                          # no inline script or style anywhere
     assert "strict-transport-security" not in h                  # only in production (HTTPS)
     assert "content-security-policy" in client.get("/api/v1/search?q=a").headers
@@ -437,6 +442,7 @@ def test_favicon_and_robots(client):
     assert icon.status_code == 200 and icon.content[:4] == b"\x00\x00\x01\x00" and "max-age" in icon.headers["cache-control"]
     robots = client.get("/robots.txt")
     assert robots.status_code == 200 and "Disallow: /api/" in robots.text
+    assert "Disallow: /stock/" in robots.text                  # stock pages call Alpaca on a cache miss
 
 
 def test_pages_describe_themselves(client):
@@ -535,6 +541,7 @@ def test_budgets_are_counted_in_the_shared_backend(counting):
     assert counting.asked == [([("slaptop:rate:{sec}:all", 9)], 1.0, float("inf")),
                               ([("slaptop:rate:{v}:hits", 3)], 60, 0)]
     assert budget.is_shared() and budget.status()["shared"] is True
+    assert budget.status()["shared_reservations"] == 1          # the refused one took nothing
 
 
 def test_a_broken_budget_store_falls_back_to_local_counts_for_a_while(counting, monkeypatch, caplog):
@@ -548,18 +555,20 @@ def test_a_broken_budget_store_falls_back_to_local_counts_for_a_while(counting, 
     counting.answer = 0.0
     assert budget.reserve("sec", [("all", 1)], 1.0) == 1.0              # skipped: no slow retries
     assert len(counting.asked) == 1 and budget.is_shared() is False
-    assert budget._alpaca("data.alpaca.markets", False, 190, 142) is None   # data_stream counts itself
+    assert budget._alpaca("data.alpaca.markets", False, 190, 142, 5) is None   # data_stream counts itself
     clock[0] += budget.RETRY_AFTER_SECONDS
     assert budget.reserve("sec", [("all", 1)], 1.0) == 0.0              # tried again later
     assert budget.is_shared() and len(counting.asked) == 2
 
 
 def test_alpaca_calls_use_the_shared_budget(counting):
-    """create_app() hands data_stream the shared count; bulk calls also take a bulk-lane slot."""
+    """create_app() hands data_stream the shared count and the quick-wait ceiling; bulk calls
+    also take a bulk-lane slot."""
     import data_stream as ds
     from data_stream import _ratelimit
     budget.install()
     assert _ratelimit._shared[0] is budget._alpaca
+    assert _ratelimit._quick_max_wait == [site.ALPACA_QUICK_MAX_WAIT_SECONDS]
     lim = _ratelimit.RateLimiter(per_minute=190, host="data.alpaca.markets")
     counting.answer = 0.0
     assert lim.reserve() == 0
@@ -568,4 +577,5 @@ def test_alpaca_calls_use_the_shared_budget(counting):
     key = "slaptop:rate:{alpaca:data.alpaca.markets}:"
     assert [a[0] for a in counting.asked] == [[(key + "all", 190)], [(key + "all", 190), (key + "bulk", 142)]]
     assert counting.asked[0][1] == ds.RATE_WINDOW and lim.status()["shared_calls"] == 2
+    assert [a[2] for a in counting.asked] == [site.ALPACA_QUICK_MAX_WAIT_SECONDS, float("inf")]   # bulk waits
     assert "alpaca" in budget.status()

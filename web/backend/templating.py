@@ -18,9 +18,16 @@ In every template:
     path_prefix(route_name)
                  the start of a route ending in a parameter: path_prefix("stock_page") -> /stock/
     api(path)    an API URL: api("/search") -> /api/v1/search
+    fill(text, **values)
+                 a config text with its {name}s filled in, every value escaped unless it's markup
+                 the template built: fill(cfg.ABOUT_TEXTS.stock, symbol=bold_symbol) (scripts:
+                 format.fill)
     links_for(symbol)
                  the other features' pages for a ticker (Feature.link_for): [(url, text), ...]
-    has_feature(key), site (core/config.py: site.APP_NAME, ...), theme, features,
+    feature_named(key)
+                 another feature, or None when it's turned off: link to it by its own link and
+                 title without naming its words, e.g. {% set credits = feature_named("credits") %}
+    site (core/config.py: site.APP_NAME, ...), theme, features,
     banner, home_sections, home_panels, footer, ticker_links
                  (the features each core/config.py list names, in its order)
 """
@@ -32,11 +39,12 @@ from typing import List, Optional, Tuple
 from fastapi import Request
 from fastapi.templating import Jinja2Templates
 from jinja2 import pass_context
+from markupsafe import Markup, escape
 
 from .core import config as site
 from .core import navigation
 from .core.assets import asset
-from .core.features import API_PREFIX, features_named
+from .core.features import API_PREFIX, Feature, features_named
 from .core.navigation import Page
 from .settings import FRONTEND_DIR, get_settings
 
@@ -102,9 +110,15 @@ def percent(x: Optional[float], digits: int = 2) -> str:
 
 
 # ---------------------------------------------------------------- template helpers
-def has_feature(key: str) -> bool:
-    """In templates: link to another feature only if it's turned on, e.g. {% if has_feature("funds") %}."""
-    return any(f.key == key for f in templates.env.globals["features"])
+def feature_named(key: str) -> Optional[Feature]:
+    """The feature with this key, or None when it's turned off (DISABLED_FEATURES)."""
+    return next((f for f in templates.env.globals["features"] if f.key == key), None)
+
+
+def fill(text: str, **values) -> Markup:
+    """A config text with its {name}s filled in. The text and every plain value are escaped;
+    markup the template built ({% set x %}<strong>..</strong>{% endset %}) is kept."""
+    return escape(text).format(**values)
 
 
 @pass_context
@@ -146,6 +160,6 @@ def configure(features) -> None:
 
 templates.env.filters.update(money=money, signed=signed, compact=compact, percent=percent)
 templates.env.globals.update(asset=asset, path_for=path_for, path_prefix=path_prefix, api=api,
-                             links_for=links_for, has_feature=has_feature,
+                             links_for=links_for, feature_named=feature_named, fill=fill,
                              site=site, theme="default", features=[], banner=[], home_sections=[],
                              home_panels=[], footer=[], ticker_links=[])

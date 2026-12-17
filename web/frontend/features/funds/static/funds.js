@@ -6,7 +6,7 @@
 (function () {
   const root = document.querySelector("[data-funds]");
   if (!root) return;
-  const { el, format, cssVars, fetchJSON, urlState } = window.slaptop;
+  const { el, format, cssVars, fetchJSON, urlState, refreshWhileOpen } = window.slaptop;
   const $ = (selector) => root.querySelector(selector);
 
   const panel = $("#fund-panel");
@@ -25,14 +25,59 @@
   const { holdings: TEXTS, movers: MOVER_TEXTS } = JSON.parse(panel.dataset.texts);
   const HOLDINGS_API = root.dataset.holdingsApi;   // ".../funds/{symbol}/holdings", from the server
   const MOVERS_API = root.dataset.moversApi;       // ".../funds/{symbol}/movers"
-  const MOVERS_MS = Number(root.dataset.moversSeconds) * 1000;   // the server's own cache time
+  const MOVERS_SECONDS = Number(root.dataset.moversSeconds);   // the server's own cache time
   const STOCK_BASE = root.dataset.stockBase;       // stock page path, + SYMBOL
+  const COLUMNS = JSON.parse(table.dataset.columns);   // config.py HOLDINGS_COLUMNS' keys, in order
   const api = (url, symbol) => url.replace("{symbol}", encodeURIComponent(symbol));
 
   const holdings = new Map();   // fund -> {data, rows}: rows built once, reattached on toggling back
   const movers = new Map();     // fund -> {data, at}: its movers answer, and when it came
   let current = root.dataset.selected;
   let sector = new URL(window.location).searchParams.get("sector") || "";
+
+  // ---------------------------------------------------------------- movers
+  // "Today · SPY about +0.84%", the holdings pushing it up and pulling it down, and how much of
+  // the fund that covers. Loaded on its own: if it fails, the card shows the fund's last answer
+  // (or stays hidden). An answer is reused for MOVERS_SECONDS, then asked again: on coming back to
+  // the fund, and every MOVERS_SECONDS while the market is open and the page is in view
+  // (market-refresh.js, which also retries a failed load).
+  async function loadMovers() {
+    const symbol = current;
+    const kept = movers.get(symbol);
+    if (!kept || Date.now() - kept.at >= MOVERS_SECONDS * 1000) {
+      try {
+        movers.set(symbol, { data: (await fetchJSON(api(MOVERS_API, symbol))).data, at: Date.now() });
+      } catch (e) {
+        if (kept && symbol === current) showMovers(kept.data);
+        throw e;
+      }
+    }
+    const { data } = movers.get(symbol);
+    if (symbol === current) showMovers(data);
+    return data;
+  }
+
+  function moverList(rows, direction) {
+    return rows.map((m) => {
+      const item = el("span", `funds__mover funds__mover--${direction}`, format.fill(MOVER_TEXTS.mover, {
+        symbol: m.symbol, points: format.signed(m.points, 2), change: format.signed(m.change_pct) }));
+      item.title = m.name;
+      return item;
+    });
+  }
+
+  function showMovers(data) {
+    $("[data-movers-title]").textContent = format.fill(MOVER_TEXTS.title, {
+      when: MOVER_TEXTS[data.session], fund: data.fund.symbol, move: format.signed(data.move_pct, 2) });
+    $("[data-movers-up]").replaceChildren(...moverList(data.up, "up"));
+    $("[data-movers-down]").replaceChildren(...moverList(data.down, "down"));
+    const note = [format.fill(MOVER_TEXTS.covered, { weight: format.pct(data.covered_weight, 0) })];
+    if (data.delayed) note.push(MOVER_TEXTS.delayed);
+    $("[data-movers-note]").textContent = note.join(" ");
+    moversEl.hidden = !(data.up.length || data.down.length);
+  }
+
+  const moversRefresh = refreshWhileOpen(loadMovers, MOVERS_SECONDS);
 
   // ---------------------------------------------------------------- toggle and URL state
   // Each fund switch is a real history entry (/funds?fund=DIA), so Back/Forward step through the
@@ -45,6 +90,7 @@
     filter.value = "";
     root.querySelectorAll("[data-fund-links]").forEach((p) => { p.hidden = p.dataset.fundLinks !== symbol; });
     load(symbol);
+    moversRefresh.now();
   }
 
   const toggle = $("[data-funds-toggle]");
@@ -84,7 +130,6 @@
     nameEl.textContent = symbol;
     metaEl.replaceChildren();
     sectorsEl.hidden = otherEl.hidden = moversEl.hidden = true;
-    loadMovers(symbol);
     if (holdings.has(symbol)) return render(holdings.get(symbol));
     tbody.replaceChildren();
     setState(TEXTS.loading, false);
@@ -174,18 +219,30 @@
     return box;
   }
 
+  // Each column's cell for a holding (`max`: the largest weight), by HOLDINGS_COLUMNS key.
+  const CELLS = {
+    rank: (h) => el("td", "funds__rank", String(h.rank)),
+    company: (h) => {
+      const link = el("a", "", h.name);
+      link.href = STOCK_BASE + encodeURIComponent(h.symbol);
+      const cell = el("td", "funds__company");
+      cell.appendChild(link);
+      return cell;
+    },
+    symbol: (h) => el("td", "funds__symbol", h.symbol),
+    weight: (h, max) => {
+      const cell = el("td");
+      cell.appendChild(weightCell(h.weight, max));
+      return cell;
+    },
+  };
+
   function companyRow(h, i, all) {
-    const link = el("a", "", h.name);
-    link.href = STOCK_BASE + encodeURIComponent(h.symbol);
-    const company = el("td", "funds__company");
-    company.appendChild(link);
-    const weight = el("td");
-    weight.appendChild(weightCell(h.weight, all[0].weight));
     const tr = el("tr");
     tr.dataset.search = `${h.name} ${h.symbol}`.toLowerCase();
     tr.dataset.sector = h.sector;
     tr.title = h.sector;
-    tr.append(el("td", "funds__rank", String(h.rank)), company, el("td", "funds__symbol", h.symbol), weight);
+    tr.append(...COLUMNS.map((key) => CELLS[key](h, all[0].weight)));
     cssVars.apply(tr);
     return tr;
   }
@@ -224,45 +281,6 @@
       return tr;
     }));
     otherEl.hidden = !data.other.length;
-  }
-
-  // ---------------------------------------------------------------- movers
-  // "Today · SPY about +0.84%", the holdings pushing it up and pulling it down, and how much of
-  // the fund that covers. Loaded on its own: if it fails, the card keeps what it showed (or stays
-  // hidden). An answer is reused for MOVERS_MS, then asked again: on coming back to the fund, and
-  // every MOVERS_MS while the page is in view.
-  async function loadMovers(symbol) {
-    const kept = movers.get(symbol);
-    if (!kept || Date.now() - kept.at >= MOVERS_MS) {
-      try {
-        movers.set(symbol, { data: (await fetchJSON(api(MOVERS_API, symbol))).data, at: Date.now() });
-      } catch (e) {
-        // the table doesn't depend on it
-      }
-    }
-    if (symbol === current && movers.has(symbol)) showMovers(movers.get(symbol).data);
-  }
-
-  setInterval(() => { if (!document.hidden) loadMovers(current); }, MOVERS_MS);
-
-  function moverList(rows, direction) {
-    return rows.map((m) => {
-      const item = el("span", `funds__mover funds__mover--${direction}`, format.fill(MOVER_TEXTS.mover, {
-        symbol: m.symbol, points: format.signed(m.points, 2), change: format.signed(m.change_pct) }));
-      item.title = m.name;
-      return item;
-    });
-  }
-
-  function showMovers(data) {
-    $("[data-movers-title]").textContent = format.fill(MOVER_TEXTS.title, {
-      when: MOVER_TEXTS[data.session], fund: data.fund.symbol, move: format.signed(data.move_pct, 2) });
-    $("[data-movers-up]").replaceChildren(...moverList(data.up, "up"));
-    $("[data-movers-down]").replaceChildren(...moverList(data.down, "down"));
-    const note = [format.fill(MOVER_TEXTS.covered, { weight: format.pct(data.covered_weight, 0) })];
-    if (data.delayed) note.push(MOVER_TEXTS.delayed);
-    $("[data-movers-note]").textContent = note.join(" ");
-    moversEl.hidden = !(data.up.length || data.down.length);
   }
 
   load(current);

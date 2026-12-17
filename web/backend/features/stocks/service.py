@@ -12,21 +12,26 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import asdict
-from datetime import datetime, timedelta
+from datetime import date, datetime
 from typing import Dict, List, Optional, Tuple
 
 import pandas as pd
 from fastapi import Request
 
-from ...core import clock, navigation
+from ...core import clock, navigation, throttle
+from ...core import config as site
 from ...core.cache import ttl_cache
-from ...core.errors import BadRequest, UpstreamError
+from ...core.errors import BadRequest, MarketBusy, TooManyRequests, UpstreamError
 from ...core.navigation import Page
 from ...sources import Company, MarketData, market
 from . import config
 from .config import ChartRange
 
 log = logging.getLogger(__name__)
+
+# The snapshot's values the price header shows, as they come (JSON-ready: numbers, ISO text, None).
+QUOTE_FIELDS = ("price", "change", "change_pct", "prev_close", "open", "high", "low", "volume",
+                "price_time", "price_source")
 
 
 class StocksService:
@@ -60,8 +65,9 @@ class StocksService:
         """
         /stock/<TICKER>?range=: name, price header and chart; None if it isn't a ticker (the
         route treats it as a search). Canonical: the ticker's own spelling, a known range in
-        lowercase, the default left out. If the price can't be loaded the page still shows,
-        with a message instead of the price.
+        lowercase, the default left out. If the price can't be loaded, the market data budget is
+        busy, or the visitor is over NEW_LOOKUPS_PER_MINUTE, the page still shows, with a message
+        instead of the price (only a real failure is logged).
         """
         company = self.market.company(symbol)
         if company is None:
@@ -74,7 +80,9 @@ class StocksService:
             return Page.go(redirect)
         quote, error = None, None
         try:
-            quote = self._quote(company)
+            quote = self._counted_quote(company, throttle.client_ip(request))
+        except (TooManyRequests, MarketBusy) as e:
+            error = str(e)
         except UpstreamError:
             log.warning("Quote failed for %s", company.symbol, exc_info=True)
             error = self.cfg.QUOTE_ERROR
@@ -96,48 +104,68 @@ class StocksService:
         return (navigation.path(request, "stock_page", symbol=company.symbol),
                 self.cfg.LINK_TEXT.format(symbol=company.symbol))
 
+    # ---------------------------------------------------------------- per-visitor limit
+    def _count_if_new(self, cached, args: tuple, client: str) -> None:
+        """A lookup that isn't cached costs Alpaca calls: count it against the visitor's
+        NEW_LOOKUPS_PER_MINUTE (TooManyRequests, HTTP 429, when over). Cached ones are free."""
+        found, _ = cached.peek(*args)
+        if not found:
+            throttle.limit("stock-lookups", client, self.cfg.NEW_LOOKUPS_PER_MINUTE, 60, self.cfg.BUSY_TEXT)
+
     # ---------------------------------------------------------------- quote (page header)
-    def quote(self, symbol: str) -> dict:
-        """Header data for one company. Raises UnknownSymbol (HTTP 404)."""
-        return self._quote(self.market.require_company(symbol))
+    def quote(self, symbol: str, client: str) -> dict:
+        """Header data for one company, for the visitor at `client`. Raises UnknownSymbol (HTTP
+        404) or TooManyRequests (HTTP 429)."""
+        return self._counted_quote(self.market.require_company(symbol), client)
+
+    def _counted_quote(self, company: Company, client: str) -> dict:
+        self._count_if_new(self._quote, (company,), client)
+        return self._quote(company)
 
     @ttl_cache(seconds=lambda self: self.cfg.QUOTE_CACHE_SECONDS)
     def _quote(self, company: Company) -> dict:
-        """Costs 2 Alpaca calls, cached briefly."""
-        snap = self.market.snapshot(company.symbol)
-        is_open = self._clock()["is_open"]
-        price_time = snap.get("price_time")
-        if price_time is not None and price_time != price_time:  # NaT
-            price_time = None
+        """The stock's snapshot (shared with every other caller: 2 Alpaca calls only if no one
+        fetched it within QUOTE_CACHE_SECONDS) shaped for the header, with the market clock.
+        Raises UpstreamError if Alpaca has no price for this listed ticker."""
+        snap = self.market.snapshots([company.symbol], self.cfg.QUOTE_CACHE_SECONDS).get(company.symbol)
+        if snap is None:
+            raise UpstreamError(site.MARKET_TEXTS["failed"])
+        is_open = self.market.clock()["is_open"]
+        price_time = datetime.fromisoformat(snap["price_time"]) if snap["price_time"] else None
         return {
             "symbol": company.symbol,
             "name": company.display_name,
             "exchange": company.exchange,
-            "price": _num(snap.get("price")),
-            "change": _num(snap.get("change")),
-            "change_pct": _num(snap.get("change_pct")),
-            "prev_close": _num(snap.get("prev_close")),
-            "open": _num(snap.get("open")),
-            "high": _num(snap.get("high")),
-            "low": _num(snap.get("low")),
-            "volume": _num(snap.get("volume")),
-            "price_time": price_time.isoformat() if price_time else None,
-            "price_source": snap.get("price_source"),
-            "status": price_status(price_time, snap.get("price_source"), is_open),
+            **{field: snap[field] for field in QUOTE_FIELDS},
+            "status": self._price_status(price_time, snap["price_source"], is_open),
             "market_open": is_open,
         }
 
-    @ttl_cache(seconds=lambda self: self.cfg.CLOCK_CACHE_SECONDS)
-    def _clock(self) -> dict:
-        c = self.market.clock()
-        return {"is_open": c["is_open"], "next_open": c["next_open"].isoformat(),
-                "next_close": c["next_close"].isoformat()}
+    def _price_status(self, price_time: Optional[datetime], source: Optional[str], is_open: bool) -> str:
+        """How current the price is, in the config's words: "Live · IEX", "After hours · delayed
+        15 min", ...; "" without a price time. The part of the day comes from the price's own
+        session in Alpaca's calendar, so an early close is right too."""
+        if price_time is None:
+            return ""
+        session = None if is_open else self._session_on(price_time.date())
+        words = self.cfg.SESSION_TEXTS[price_session(price_time, is_open, session)]
+        feed = self.cfg.FEED_TEXTS.get(source or "")
+        if feed is None:
+            return words
+        return words + self.cfg.STATUS_JOINER + feed.format(minutes=self.market.delay_minutes)
+
+    def _session_on(self, day: date) -> Optional[dict]:
+        """The trading session of `day` (a market date) from the shared calendar: {"date",
+        "open", "close"}, or None if the market didn't open that day."""
+        return next((s for s in self.market.sessions(day) if s["date"] == day.isoformat()), None)
 
     # ---------------------------------------------------------------- chart
-    def chart(self, symbol: str, range_key: Optional[str]) -> dict:
-        """Price series plus a per-day table and range summary. Raises UnknownSymbol (HTTP 404)
-        or BadRequest (an unknown range)."""
-        return self._chart(self.market.require_company(symbol).symbol, self.range(range_key).key)
+    def chart(self, symbol: str, range_key: Optional[str], client: str) -> dict:
+        """Price series plus a per-day table and range summary, for the visitor at `client`.
+        Raises UnknownSymbol (HTTP 404), BadRequest (an unknown range) or TooManyRequests (HTTP 429)."""
+        args = (self.market.require_company(symbol).symbol, self.range(range_key).key)
+        self._count_if_new(self._chart, args, client)
+        return self._chart(*args)
 
     @ttl_cache(seconds=lambda self: self.cfg.CHART_CACHE_SECONDS)
     def _chart(self, symbol: str, range_key: str) -> dict:
@@ -207,50 +235,37 @@ class StocksService:
         return now.normalize() - pd.DateOffset(years=int(years.group(1))) if years else None
 
     def _recent_sessions(self, n: int) -> List[dict]:
-        """The last n trading sessions that have started: [{date, open, close}] in New York time."""
+        """The last n trading sessions that have started: [{date, open, close}], times as New
+        York wall clock (no zone), like the bars they cut."""
         now = clock.market_wall_clock()
-        return [{"date": s["date"], "open": pd.Timestamp(s["open"]), "close": pd.Timestamp(s["close"])}
-                for s in self._calendar(n) if pd.Timestamp(s["open"]) <= now]
-
-    @ttl_cache(seconds=lambda self: self.cfg.CALENDAR_CACHE_SECONDS)
-    def _calendar(self, n: int) -> List[dict]:
-        """The last n trading days up to today, times as ISO text (cached values stay JSON-ready)."""
-        now = clock.market_wall_clock()
-        days = self.market.trading_days(start=(now - timedelta(days=n * 2 + 10)).date(), end=now.date())
-        days = days[pd.to_datetime(days["open"]) <= now]
-        return [{"date": str(d), "open": pd.Timestamp(r["open"]).isoformat(),
-                 "close": pd.Timestamp(r["close"]).isoformat()} for d, r in days.tail(n).iterrows()]
+        sessions = [{"date": s["date"], "open": _wall_clock(s["open"]), "close": _wall_clock(s["close"])}
+                    for s in self.market.sessions(now.date())]
+        return [s for s in sessions if s["open"] <= now][-n:]
 
 
 stocks = StocksService()
 
 
 # ---------------------------------------------------------------- pure helpers
-def _num(x) -> Optional[float]:
-    try:
-        return None if x is None or x != x else float(x)  # x != x catches NaN
-    except (TypeError, ValueError):
-        return None
-
-
-def price_status(price_time: Optional[datetime], source: Optional[str], is_open: bool) -> str:
-    """Human label for how current the price is: 'Live', 'After hours · delayed 15 min', ..."""
-    if price_time is None:
-        return ""
-    minutes = price_time.hour * 60 + price_time.minute
+def price_session(price_time: datetime, is_open: bool, session: Optional[dict]) -> str:
+    """The part of the trading day a price is from, as a config.SESSION_TEXTS key: "open" while
+    the market is; otherwise "before" its session's open, "after" from its close on, and
+    "closed" in between (a session's last price, once it has ended) or on a day with no session.
+    `session`: the price's day's {"open", "close"}, ISO text with New York's offset, or None."""
     if is_open:
-        session = "Live"
-    elif minutes >= 16 * 60:
-        session = "After hours"
-    elif minutes < 9 * 60 + 30:
-        session = "Pre-market"
-    else:
-        session = "At close"
-    if source == "delayed_sip":
-        session += " · delayed 15 min"
-    elif source == "iex":
-        session += " · IEX"
-    return session
+        return "open"
+    if session is None:
+        return "closed"
+    if price_time < datetime.fromisoformat(session["open"]):
+        return "before"
+    if price_time >= datetime.fromisoformat(session["close"]):
+        return "after"
+    return "closed"
+
+
+def _wall_clock(iso: str) -> pd.Timestamp:
+    """ISO text with New York's offset -> New York wall-clock time, without the zone."""
+    return pd.Timestamp(iso).tz_localize(None)
 
 
 def _spec(r: ChartRange) -> dict:

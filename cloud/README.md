@@ -30,12 +30,19 @@ Switching to an AWS service is a setting, not a code change:
 
 ## Path to deployment (when you're ready)
 
+0. **STOP: settle the launch blockers first.** slaptop is private by the owner's decision.
+   Alpaca's terms forbid showing its market data to anyone but the account holder, and every
+   price, chart and rating comes from Alpaca. Don't create a URL anyone else can open until
+   every blocker in [docs/launch-readiness.md](../docs/launch-readiness.md) is resolved: a data
+   provider licensed for public display, or an owner-only deployment behind sign-in. That file
+   also lists the future problems to plan for (rate limits, other fund issuers, crawlers,
+   contact identity).
 1. **Install Docker Desktop** and test the production image locally:
    `docker compose -f cloud/docker/docker-compose.yml up --build` → http://localhost:8000
 2. **Push the image to ECR** (Elastic Container Registry):
    `docker build -f cloud/docker/Dockerfile -t slaptop .` from the project root.
 3. **Run it on App Runner** (HTTPS, scaling and a URL with no servers to manage).
-   Set `APCA_API_KEY_ID` / `APCA_API_SECRET_KEY` and `SEC_USER_AGENT` from Secrets Manager,
+   Set `APCA_API_KEY_ID` / `APCA_API_SECRET_KEY` and `CONTACT_USER_AGENT` from Secrets Manager,
    port `8000`, health check path `/readyz` (it answers 503 until the symbol list is loaded;
    `/healthz` is the plain liveness check). One worker per container: scale with containers.
    Set `TRUSTED_PROXIES=1` (App Runner adds one `X-Forwarded-For` entry; `2` with CloudFront
@@ -47,11 +54,15 @@ Switching to an AWS service is a setting, not a code change:
    Fargate task with the command `python -m server.warm` and the same settings. It needs
    `STORAGE_URL=s3://...` so the web copies read what it computed, and the same `DATABASE_URL`
    (it saves ratings). It exits 1 if any run failed.
-   Earlier days' prices are kept in the bucket too (`<prefix>/algorithms/prices/<series>/<SYMBOL>.json`,
-   one file per company and series, `daily` or `weekly-split`, rewritten each market day), so
-   neither the task nor a new web copy downloads 5 years of prices again. Add an S3 lifecycle rule
-   expiring objects under `<prefix>/algorithms/` after ~7 days, so companies that left every fund
-   don't linger. SEC earnings are merged into one EPS index (`<prefix>/sec/eps-index.json`,
+   Earlier days' prices are kept in the bucket too (`<prefix>/algorithms/prices/v<N>/<series>/<SYMBOL>.json`,
+   one file per company and series, `daily` or `weekly-split`, rewritten each market day). Each
+   day's first run extends them with the new days instead of downloading 5 years again; a stored
+   history is downloaded again in full at least every `PRICES_APPEND_MAX_DAYS` days, and after
+   any split or dividend since its last full download. Add an S3 lifecycle rule
+   expiring objects under `<prefix>/algorithms/` after ~14 days, so companies that left every
+   fund, and folders of older file formats, don't linger. Keep it longer than
+   `PRICES_APPEND_MAX_DAYS` (10, `features/algorithms/config.py`): an expired file just means
+   one full download. SEC earnings are merged into one EPS index (`<prefix>/sec/eps-index.json`,
    rewritten in place each day), so it needs no rule.
 5. **Custom domain** via Route 53 + App Runner's custom domain setting.
 6. **Rate limits** (shared call budgets, `web/backend/core/budget.py`):
@@ -62,9 +73,10 @@ Switching to an AWS service is a setting, not a code change:
      as you add copies.
    - Add a CloudWatch alarm for when `/readyz` shows `"rate_limits": {"shared": false}` (Redis
      unreachable, each copy counting on its own).
-   - Add an AWS WAF web ACL with a rate-based rule on `/api/v1/*` (e.g. 100 requests per
-     5 minutes per IP) against floods. The app's own per-visitor scan limit is shared by all
-     copies once `CACHE_URL=redis://`.
+   - Add an AWS WAF web ACL with a rate-based rule on `/api/v1/*` and `/stock/*` (e.g. 100
+     requests per 5 minutes per IP) against floods: both call Alpaca on a cache miss. The app's
+     own per-visitor limits (new scans, new stock lookups) are shared by all copies once
+     `CACHE_URL=redis://`.
 
 As it grows:
 - **Static files on S3 + CloudFront**: every page links to `<STATIC_URL>/<version>/<file>`, where
@@ -80,7 +92,7 @@ As it grows:
   they share one cache, and a scan started by one copy is waited on by the others instead of
   repeated. Redis also keeps the call budgets for the whole site: `ALPACA_RATE_BUDGET` (keep 190)
   is shared by every copy and the precompute task, the SEC's 10/s is shared, and the per-visitor
-  scan limit counts a visitor's runs on every copy. Values in Redis are JSON (never pickle), with
+  limits count a visitor's new scans and stock lookups on every copy. Values in Redis are JSON (never pickle), with
   short timeouts; if Redis fails, pages keep working uncached and each process falls back to
   counting on its own (`/readyz` shows `"rate_limits": {"shared": false}`; alarm on it).
 - **User accounts**: set `DATABASE_URL` to RDS Postgres (`postgres://...` from the console works;

@@ -3,6 +3,14 @@
 Read this before changing anything. These goals come from the project owner and are
 permanent. Every change must keep all five true, and the tests in `*/tests/` enforce them.
 
+> **Every agent, every task: write down future problems.** Whenever you notice something that
+> isn't a problem today but will be later (a licence or terms issue, performance at scale, an
+> AWS or deployment problem, security, cost, a dependency that may go away, anything), record
+> it in **[docs/launch-readiness.md](docs/launch-readiness.md)** before you finish. That
+> applies whether you are coding, reviewing, researching, planning or just answering a
+> question, and whether or not you were asked to look. Details: "Working rules", "Write down
+> future problems".
+
 ## The five goals
 
 1. **Hosted on AWS eventually, always runnable on localhost.**
@@ -61,7 +69,8 @@ slaptop/
 ├── server/              RUNS THE APP: app.py (entrypoint), logging, /healthz, run.sh
 ├── cloud/               AWS ONLY: aws/ adapters, docker/, scripts/, deploy README
 ├── docs/                EVERY DOCUMENT FOR AGENTS: standing instructions, plans, research,
-│                        reviews, notes ("Documents for agents" below)
+│                        reviews, notes ("Documents for agents" below), and
+│                        launch-readiness.md: launch blockers and every future problem we know of
 └── .claude/skills/      Claude Code project skills (/review-branch, /address-review)
 ```
 
@@ -109,6 +118,19 @@ frontend <- backend -> data_stream          server -> backend, cloud
   (`core/security.py`), so templates have no inline scripts or styles (tests check).
 
 ## Moving to AWS
+
+> **STOP: LAUNCH BLOCKER. slaptop is private by the owner's decision (2026-12-15).**
+> Alpaca's terms forbid showing its market data to anyone but the account holder ("you cannot
+> redistribute Alpaca API data"), and every price, chart and rating here comes from Alpaca.
+> **Never deploy, share or make public a copy that anyone but the owner can open** (no public
+> App Runner URL, no domain, no "just for friends") while
+> **[docs/launch-readiness.md](docs/launch-readiness.md)** has an open blocker. Its section 1
+> lists the open blockers, and its section 3 says what moving to a licensed data provider takes
+> (the usual way out). If asked to deploy,
+> point the owner to that file first. Moving to AWS starts by resolving those blockers (a
+> licensed data provider, or an owner-only, sign-in-only deployment), then the steps below.
+> Anything new that will matter at launch goes in that file ("Working rules").
+
 The checklist for going live. Keep it current: whenever a change adds a setting, a secret,
 an outside service, or something that behaves differently on AWS, add it here in the same
 change (a test checks that every setting in `.env.example` is listed below).
@@ -123,10 +145,10 @@ secrets come from Secrets Manager, never baked into the image.
 | `APCA_API_KEY_ID`, `APCA_API_SECRET_KEY` | **secret** (Secrets Manager) | Alpaca keys; required |
 | `ALPACA_PLAN` | only if upgraded | `plus` for paid real-time data |
 | `ALPACA_RATE_BUDGET` | set it | calls/min. With `CACHE_URL=redis://` it's the budget for the **whole account** (every copy and the precompute task share it): keep 190. Without Redis it's per process, so processes × budget must stay under 200/min on the free plan |
-| `SEC_USER_AGENT` | **required** for P/E | `"slaptop <contact email>"`; the SEC refuses requests without it. Locally in `slaptop/.env` |
+| `CONTACT_USER_AGENT` | **required** for P/E | `"slaptop <contact email>"`, sent to the SEC (which refuses requests without it) and to State Street (a courtesy; holdings work without it). On AWS a monitored project address (docs/launch-readiness.md F4). Locally in `slaptop/.env` |
 | `DATABASE_URL` | RDS Postgres URL (**secret**) | `postgres://...` works; driver installed from `cloud/requirements.txt` |
-| `CACHE_URL` | `redis://<elasticache>:6379/0` once there are 2+ copies (and on the precompute task) | shared cache so copies don't repeat Alpaca/SEC calls, and the shared call budgets (Alpaca, SEC, per-visitor scans; `web/backend/core/budget.py`). Redis 5+ |
-| `STORAGE_URL` | `s3://<bucket>/cache` | fund holdings, SEC earnings (frames, per-company filings `sec/companies/<cik>/<concept>.json`, and one EPS index: `sec/eps-index.json`, rebuilt daily), scan results (`algorithms/results/v<RESULTS_FORMAT>/`: a new folder whenever the results' shape changes; old ones are never read again, so add an S3 lifecycle rule expiring them), the RS reference (`algorithms/strength/<fund>.json`) and earlier days' prices (`algorithms/prices/<series>/`, one file per company and series, rewritten daily); IAM role needs read/write on that prefix |
+| `CACHE_URL` | `redis://<elasticache>:6379/0` once there are 2+ copies (and on the precompute task) | shared cache so copies don't repeat Alpaca/SEC calls, and the shared call budgets (Alpaca, SEC, per-visitor scans and stock lookups; `web/backend/core/budget.py`). Redis 5+ |
+| `STORAGE_URL` | `s3://<bucket>/cache` | fund holdings, SEC earnings (frames, per-company filings `sec/companies/<cik>/<concept>.json`, and one EPS index: `sec/eps-index.json`, rebuilt daily), scan results (`algorithms/results/v<RESULTS_FORMAT>/`: a new folder whenever the results' shape changes; old ones are never read again, so add an S3 lifecycle rule expiring them), the RS reference (`algorithms/strength/<fund>.json`) and earlier days' prices (`algorithms/prices/v<PRICES_FORMAT>/<series>/`, one file per company and series, extended each market day and downloaded again in full at least every `PRICES_APPEND_MAX_DAYS` days, and after any split or dividend since its last full download; the same lifecycle rule expires old versions' folders, after more than `PRICES_APPEND_MAX_DAYS`); IAM role needs read/write on that prefix |
 | `STATIC_URL` | `https://<cloudfront>/static` (optional) | after `cloud/scripts/collect_static.py` + `aws s3 sync` |
 | `DATA_STREAM_CACHE_DIR` | Dockerfile: `/tmp/slaptop-cache` | daily symbol list; per container, rebuilt on start |
 | `ENVIRONMENT` | `production` (Dockerfile) | shown by `/healthz` |
@@ -144,14 +166,22 @@ secrets come from Secrets Manager, never baked into the image.
 - Call budgets (`web/backend/core/budget.py`): with `CACHE_URL=redis://` every limit is counted
   once for the whole site, across all copies and the precompute task: Alpaca
   (`ALPACA_RATE_BUDGET`, with 25% kept free for visitors' quick calls while scans run), the SEC
-  (9 requests/s; it counts per user, not per machine) and new scans per visitor
-  (`NEW_RUNS_PER_MINUTE`). Without Redis, or while Redis is down, each process counts on its
+  (9 requests/s; it counts per user, not per machine), new scans per visitor
+  (`NEW_RUNS_PER_MINUTE`) and new stock quotes and charts per visitor (`NEW_LOOKUPS_PER_MINUTE`,
+  `features/stocks/config.py`; cached ones are free). A visitor's quick Alpaca call waits at most
+  `ALPACA_QUICK_MAX_WAIT_SECONDS` (5, `core/config.py`) for room, then answers 503 "busy", so a
+  burst never holds request threads; scans wait in their own lane. Crawlers are kept off stock
+  pages (`ROBOTS`). Without Redis, or while Redis is down, each process counts on its
   own (split `ALPACA_RATE_BUDGET` by hand then); Alpaca's own rate headers and 429 retries are
   the last guard. The funds page's "today's move" card costs at most 2 Alpaca calls (one snapshot
-  batch, 1 on a paid plan) per fund every `MOVERS_CACHE_SECONDS` (60), however many visitors look,
+  batch, 1 on a paid plan) per fund every `MOVERS_CACHE_SECONDS` (60), however many visitors look
+  (and nothing once the market has closed and its delayed prices have settled: pages wait for the
+  next open, `CLOSE_SETTLE_MARGIN_MINUTES`),
   and asks only for companies no other fund asked about in that time: each stock's snapshot is
   shared by every fund it's in (`MarketData.snapshots`).
   To launch for many visitors, do all of these:
+  - [ ] **First: every blocker in [docs/launch-readiness.md](docs/launch-readiness.md) is
+        resolved** (data licensing above all), and its future problems each have a plan.
   - [ ] Set `CACHE_URL=redis://<elasticache>:6379/0` on **both** the web service and the
         precompute task (ElastiCache Redis 5 or newer: the shared counting uses a Lua script
         with `TIME`). Without it, budgets are per process and `ALPACA_RATE_BUDGET` must be
@@ -159,17 +189,21 @@ secrets come from Secrets Manager, never baked into the image.
   - [ ] Keep `ALPACA_RATE_BUDGET=190`. Don't lower it as copies are added; it's account-wide.
   - [ ] Add a CloudWatch alarm for when `/readyz` shows `"rate_limits": {"shared": false}`
         (Redis unreachable: every copy is counting on its own and could overspend together).
-  - [ ] Add an AWS WAF web ACL with a rate-based rule on `/api/v1/*` (e.g. 100 requests per
-        5 minutes per IP) against floods from many addresses.
+  - [ ] Add an AWS WAF web ACL with a rate-based rule on `/api/v1/*` **and `/stock/*`** (e.g.
+        100 requests per 5 minutes per IP) against floods from many addresses: both call Alpaca
+        on a cache miss.
   - [ ] Set `TRUSTED_PROXIES` to the number of proxies in front (1 for App Runner or an ALB).
         The visitor's address is read from the right of `X-Forwarded-For`; the left part is
         whatever the visitor sent, so trusting it would let a script dodge every limit.
 - Several copies: with `CACHE_URL=redis://` a background scan runs once for the whole site (a
   copy that starts one leaves a marker; a poll reaching another copy answers 202 without
-  starting it again), and earlier days' prices are shared through S3, so a new copy doesn't
-  download 5 years of prices again. So is the Trend Template's RS reference (every
-  `RS_REFERENCE_FUND` company's 12-month strength, `algorithms/strength/<fund>.json`, rebuilt
-  hourly), so each copy doesn't score the S&P 500 again. Every file kept in storage
+  starting it again), and earlier days' prices are shared through S3 and extended day by day,
+  so neither a new copy nor the day's first precompute downloads 5 years of prices again (a
+  stored history is downloaded again in full at least every `PRICES_APPEND_MAX_DAYS` days, and
+  after any split or dividend since its last full download). So is the Trend Template's RS
+  reference (every `RS_REFERENCE_FUND` company's 12-month strength,
+  `algorithms/strength/<fund>.json`, rebuilt hourly), so each copy doesn't score the S&P 500
+  again. Every file kept in storage
   (`core/storage.cached_download`: the RS reference, the SEC's EPS index, fund holdings, scan
   results) is downloaded or built by one copy at a time: the others wait for its file instead of
   building their own after a deploy. Without Redis each copy runs its own.
@@ -197,8 +231,8 @@ secrets come from Secrets Manager, never baked into the image.
 - Images are built from `cloud/requirements.lock` (exact versions, matching what the tests run
   against). Regenerate it whenever a requirements file changes (command at its top).
 - Outside sources the server must reach (outbound HTTPS): Alpaca (`*.alpaca.markets`), State
-  Street (`www.ssga.com`), the SEC (`www.sec.gov`, `data.sec.gov`), company logos
-  (`financialmodelingprep.com`, from visitors' browsers).
+  Street (`www.ssga.com`), the SEC (`www.sec.gov`, `data.sec.gov`). Visitors' browsers contact
+  no outside host (the CSP allows only our own origin and `STATIC_URL`).
 
 ## Documents for agents
 
@@ -213,6 +247,7 @@ where the file is.
 | The owner asks for... | It goes in | Kept until |
 |---|---|---|
 | Standing rules or instructions for agents ("from now on...", "write instructions for...") | `docs/<topic>.md`, e.g. `docs/coding-standards.md`, `docs/code-review.md` | permanent: edit it, don't add a second one on the same topic |
+| Anything that isn't a problem now but will be later: going public, AWS, scale, licences, performance, security, cost, dependencies (found by anyone, during any task, asked or not) | an entry in **`docs/launch-readiness.md`** (one register, never a second file) | the file is permanent; each entry until it's resolved ("Working rules") |
 | A plan ("draft a plan", "how would we build...", "plan out...") | `docs/plans/<topic>.md` | it's built: deleted in the commit that finishes it |
 | Research ("research this", "look into", "compare options for...") | `docs/research/<topic>.md` | its decision is made and recorded in the code or a permanent doc, or the owner says it's done |
 | A code review | `docs/reviews/<branch>.md` ([docs/code-review.md](docs/code-review.md)) | all its findings are fixed |
@@ -248,8 +283,40 @@ where the file is.
 - Production runs Python 3.15 (`.python-version`, the Dockerfile and the lock file agree; a test
   checks). `./run.sh` uses the newest Python it finds and says so if it's older than 3.15.
 - Never paste API keys into chat or code. Keys live in `alpaca/.env` (git-ignored); other
-  local settings (e.g. `SEC_USER_AGENT`) in `slaptop/.env` (git-ignored).
+  local settings (e.g. `CONTACT_USER_AGENT`) in `slaptop/.env` (git-ignored).
 - New setting or outside service? Add it to `.env.example` AND the "Moving to AWS" checklist above.
+- **Write down future problems.** slaptop is small and private today, and it will grow, move
+  to AWS and go public later. Nothing that will hurt then may be forgotten now.
+  - **When:** during **any** work: writing code, fixing a bug, a code review, addressing one,
+    research, a plan, notes, or answering a question. It applies even when the problem is
+    outside what you were asked to do, and even when you only suspect it.
+  - **What:** anything that isn't a problem today but will or could be one later. For example:
+    - **licences and terms:** what we may call, store, show or derive from an outside service
+    - **performance and scale:** work per request, calls that grow with visitors, memory, slow
+      paths, tables that grow
+    - **AWS and deployment:** anything that only works on one machine or one process
+    - **security and abuse:** crawlers, floods, privacy, what visitors' browsers send to third
+      parties
+    - **cost** that grows with traffic
+    - **dependencies and outside data** that may change format or disappear
+    - **maintainability:** something that will make the next features harder
+    - **decisions the owner still has to make**
+  - **Where:** an entry in **[docs/launch-readiness.md](docs/launch-readiness.md)** (its top
+    says how to write one), in the same change or task that found it. That one file is the
+    single list of future problems: never a second file, and never only in chat, a temporary
+    doc (plans, research, reviews and notes get deleted) or a code comment. A temporary doc may
+    also mention the problem, but the register entry is what lasts.
+  - **Then:** tell the owner in your reply what you added. If you fix it in the same change
+    instead, no entry is needed. When an entry is resolved later, remove it in the change that
+    resolves it.
+  - Not sure if it's worth an entry? Add it. A short entry the owner closes costs little; a
+    forgotten problem found at launch costs a lot.
+  - New settings, secrets and hosts still go in the "Moving to AWS" table above as well. Before
+    any deployment work, read the register first.
+- Adding an outside service (a new client in `web/backend/sources/`, a hotlinked image, a
+  script or font from another host) needs its terms read first: may we call it automatically,
+  may we show its data publicly, what are its limits. Record the answer in
+  `docs/launch-readiness.md`. Never hotlink a third party into visitors' browsers.
 - Don't commit or push unless asked.
 - Code reviews: follow [docs/code-review.md](docs/code-review.md) (the owner's points of
   emphasis and the review file format). A review changes no code; it writes
@@ -274,5 +341,5 @@ where the file is.
   `docs/reviews/` or `docs/notes/` once its work is finished ("Documents for agents" says when).
   The finished state lives in the code, its docstrings and the permanent docs, not in leftover
   notes. The permanent docs stay: AGENTS.md, CLAUDE.md, the READMEs, the standing instructions in
-  `docs/` (`docs/*.md`: coding-standards.md, code-review.md, ...) and the project skills in
+  `docs/` (`docs/*.md`: coding-standards.md, code-review.md, launch-readiness.md, ...) and the project skills in
   `.claude/skills/`.

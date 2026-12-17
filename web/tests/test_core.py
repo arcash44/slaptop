@@ -179,6 +179,26 @@ def test_search_helpers():
     assert not miss.found and miss.message
 
 
+class SymbolListDown:
+    """data_stream whose symbol list can't be loaded (startup's warm-up failed too)."""
+    def search_symbols(self, q, limit):
+        raise ConnectionError("asset list down")
+
+    def resolve_symbol(self, q):
+        raise ConnectionError("asset list down")
+
+
+def test_a_failed_symbol_list_load_is_a_market_error_on_search(client, monkeypatch):
+    """The first search loads the list if startup couldn't: a failure answers like any failed
+    Alpaca call (502 with the market words), never a 500."""
+    monkeypatch.setattr(search, "ds", SymbolListDown())
+    api = client.get("/api/v1/search?q=zzzfail")
+    assert api.status_code == 502 and api.json()["detail"] == site.MARKET_TEXTS["failed"]
+    assert "retry-after" not in api.headers                     # only "too many" and "busy" say when
+    page = client.get("/search?q=zzzfail")
+    assert page.status_code == 502 and str(escape(site.MARKET_TEXTS["failed"])) in page.text
+
+
 # ---------------------------------------------------------------- feature discovery
 def test_feature_paths_and_links():
     f = features.Feature(key="demo", title="Demo")
@@ -259,8 +279,14 @@ def test_formatting_filters():
     assert templating.percent(None) == "—" and templating.percent(12.345, 1) == "12.3%"
 
 
-def test_has_feature_follows_the_registry(client):
-    assert templating.has_feature("funds") and not templating.has_feature("nope")
+def test_fill_escapes_the_text_and_plain_values_but_keeps_built_markup():
+    filled = templating.fill("<b>{a}</b> & {b}", a="<i>", b=templating.Markup("<em>x</em>"))
+    assert filled == "&lt;b&gt;&lt;i&gt;&lt;/b&gt; &amp; <em>x</em>"
+
+
+def test_feature_named_follows_the_registry(client):
+    assert templating.feature_named("funds").key == "funds"
+    assert templating.feature_named("nope") is None
 
 
 def test_add_template_dir_ignores_missing_and_duplicates(tmp_path):

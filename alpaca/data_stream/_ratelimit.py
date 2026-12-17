@@ -20,6 +20,11 @@ How it works:
   5. A 429 (rate limited) or a network blip (connection reset, timeout) is retried, waiting
      at most MAX_RETRY_WAIT seconds each time and MAX_RETRY_TOTAL in all: a web request
      shouldn't hang for minutes.
+  6. Optionally a ceiling on how long a quick call waits for room: with
+     use_quick_wait_limit(seconds), a call outside bulk() that would wait longer takes no slot
+     and raises RateLimitBusy, so a web server answers "busy, try again" instead of holding a
+     request thread while a crawl or a burst uses the budget. The bulk lane always waits
+     (background work), and so does everything by default (scripts and notebooks).
 
 Check usage any time:  data_stream.rate_limit_status()
 """
@@ -28,6 +33,7 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import logging
+import math
 import threading
 import time
 from typing import Callable, Iterable, List, Optional
@@ -45,17 +51,30 @@ MAX_RETRY_TOTAL = 30.0        # seconds, give up retrying past this
 
 _bulk = contextvars.ContextVar("data_stream_bulk", default=False)
 
-# (host, bulk_lane, per_minute, bulk_limit) -> seconds to wait, or None to count locally
-SharedBudget = Callable[[str, bool, int, int], Optional[float]]
+# (host, bulk_lane, per_minute, bulk_limit, max_wait) -> seconds to wait, or None to count locally
+SharedBudget = Callable[[str, bool, int, int, float], Optional[float]]
 _shared: List[Optional[SharedBudget]] = [None]
+_quick_max_wait: List[Optional[float]] = [None]   # seconds a quick call may wait; None: no limit
+
+
+class RateLimitBusy(Exception):
+    """A quick call would have waited longer than use_quick_wait_limit() allows for room in
+    the budget. Nothing was counted: trying again later is safe."""
 
 
 def use_shared_budget(reserve: Optional[SharedBudget]) -> None:
     """Count calls in a budget shared with other processes. `reserve(host, bulk_lane,
-    per_minute, bulk_limit)` takes the next free moment in that shared rolling window (the
-    bulk lane limited to bulk_limit) and returns the seconds to wait, or None if it can't, in
-    which case this process's own count is used. None turns sharing off."""
+    per_minute, bulk_limit, max_wait)` takes the next free moment in that shared rolling window
+    (the bulk lane limited to bulk_limit) and returns the seconds to wait; if that's over
+    max_wait it takes nothing (and still returns the wait). It returns None if it can't count,
+    in which case this process's own count is used. None turns sharing off."""
     _shared[0] = reserve
+
+
+def use_quick_wait_limit(seconds: Optional[float]) -> None:
+    """Quick calls (outside bulk()) that would wait more than `seconds` for room raise
+    RateLimitBusy instead, taking no slot. None (the default) waits as long as it takes."""
+    _quick_max_wait[0] = seconds
 
 
 @contextlib.contextmanager
@@ -95,23 +114,37 @@ class RateLimiter:
         self.shared_calls = 0    # calls whose moment came from the shared budget
 
     def reserve(self, bulk_lane: bool = False) -> float:
-        """Take the next free moment for one call; returns how long to wait for it."""
+        """Take the next free moment for one call; returns how long to wait for it. A quick call
+        whose wait would be over the quick-wait limit takes nothing and raises RateLimitBusy.
+        Alpaca's own count is checked first, so a call it rules out never takes a moment in the
+        shared budget (a slot other copies would then wait behind for nothing)."""
+        max_wait = _quick_max_wait[0]
+        if bulk_lane or max_wait is None:
+            max_wait = math.inf
+        with self._lock:
+            now = time.time()
+            server_ready = self._server_ready_at(now)
+        if server_ready - now > max_wait:
+            raise RateLimitBusy(f"Alpaca's own count has no room for {server_ready - now:.1f}s")
         shared = _shared[0]
-        shared_wait = shared(self.host, bulk_lane, self.per_minute, self.bulk_limit) if shared else None
+        shared_wait = shared(self.host, bulk_lane, self.per_minute, self.bulk_limit, max_wait) if shared else None
         with self._lock:
             now = time.time()
             self._calls = [t for t in self._calls if t > now - WINDOW]
             self._bulk_calls = [t for t in self._bulk_calls if t > now - WINDOW]
             if shared_wait is not None:          # the account-wide count decided
                 slot = now + shared_wait
-                self.shared_calls += 1
             else:
                 slot = _next_slot(self._calls, self.per_minute, now)
                 if bulk_lane:
                     slot = max(slot, _next_slot(self._bulk_calls, self.bulk_limit, now))
-            if self.remaining is not None and self.remaining <= 1 and self.reset_at and self.reset_at > now:
-                slot = max(slot, self.reset_at + 0.05)
+            slot = max(slot, server_ready)
+            if slot - now > max_wait:
+                raise RateLimitBusy(f"No room in the Alpaca budget for {slot - now:.1f}s")
+            if server_ready > now:               # this call waits for the reset: the next needn't
                 self.remaining = None
+            if shared_wait is not None:
+                self.shared_calls += 1
             self._calls.append(slot)
             if bulk_lane:
                 self._bulk_calls.append(slot)
@@ -119,6 +152,13 @@ class RateLimiter:
             wait = slot - now
             self.total_wait += wait
             return wait
+
+    def _server_ready_at(self, now: float) -> float:
+        """When Alpaca's own count (its last response's headers) has room again: just after its
+        reset if it said at most one call was left before then, otherwise `now`."""
+        if self.remaining is not None and self.remaining <= 1 and self.reset_at and self.reset_at > now:
+            return self.reset_at + 0.05
+        return now
 
     def before_call(self, bulk_lane: bool = False) -> None:
         wait = self.reserve(bulk_lane)

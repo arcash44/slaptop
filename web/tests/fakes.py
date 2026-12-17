@@ -5,11 +5,16 @@ import re
 import types
 from datetime import date, timedelta
 
+import pandas as pd
+
+from backend.core import clock
 from backend.sources import Fact, Holding, HoldingsSnapshot, SourceError
 from backend.sources.ssga import Ssga
 
 # Fund -> [(ticker, name, weight%)]. Includes a cash line (no ticker) and a ticker
-# that isn't in the symbol list, to exercise both "no page" cases.
+# that isn't in the symbol list, to exercise both "no page" cases. Like State Street's files today,
+# rows carry no sector (ISSUER_SECTORS has the exceptions); the Select Sector funds (config
+# SECTOR_FUNDS) give each company its sector. IPO is in none of them (shown as OTHER_SECTOR).
 HOLDINGS = {
     "SPY": [("AAPL", "Apple Inc.", 7.1), ("MSFT", "Microsoft Corp", 6.5), ("NVDA", "Nvidia Corp", 6.2),
             ("AMZN", "Amazon.Com Inc", 3.9), ("META", "Meta Platforms Inc", 2.6), ("GOOGL", "Alphabet Inc A", 2.1),
@@ -19,13 +24,20 @@ HOLDINGS = {
             ("ZZZZ", "Not Listed Co", 0.01), ("", "Us Dollar", 0.1), ("ESZ6", "S&P500 Emini Fut Dec26", 0.3)],
     "DIA": [("GS", "Goldman Sachs", 9.8), ("CAT", "Caterpillar", 6.9), ("MSFT", "Microsoft Corp", 5.4),
             ("AAPL", "Apple Inc.", 3.8), ("JPM", "Jpmorgan Chase", 3.0)],
+    "QNDX": [("AAPL", "Apple Inc.", 8.6), ("MSFT", "Microsoft Corp", 5.7), ("NVDA", "Nvidia Corp", 5.3),
+             ("AMZN", "Amazon.Com Inc", 4.9), ("META", "Meta Platforms Inc", 3.5), ("TSLA", "Tesla Inc", 3.4),
+             ("ROST", "Ross Stores", 0.4)],
     "XLK": [("NVDA", "Nvidia Corp", 14.0), ("AAPL", "Apple Inc.", 13.0), ("MSFT", "Microsoft Corp", 12.0)],
+    "XLY": [("AMZN", "Amazon.Com Inc", 22.0), ("TSLA", "Tesla Inc", 15.0), ("ROST", "Ross Stores", 1.0)],
+    "XLC": [("META", "Meta Platforms Inc", 20.0), ("GOOGL", "Alphabet Inc A", 11.0), ("GOOG", "Alphabet Inc C", 9.0)],
+    "XLF": [("BRK.B", "Berkshire Hathaway B", 12.0), ("JPM", "Jpmorgan Chase", 10.0), ("GS", "Goldman Sachs", 3.0)],
+    "XLI": [("CAT", "Caterpillar", 5.0)],
+    "XLE": [("XOM", "Exxon Mobil", 23.0)],
+    "XLB": [], "XLP": [], "XLRE": [], "XLU": [], "XLV": [],
+    "MDY": [("ROST", "Ross Stores", 0.6), ("", "Us Dollar", 0.4)],
 }
-# GICS sectors as the issuer gives them; IPO has none (shown as OTHER_SECTOR).
-SECTORS = {"AAPL": "Information Technology", "MSFT": "Information Technology", "NVDA": "Information Technology",
-           "AMZN": "Consumer Discretionary", "TSLA": "Consumer Discretionary", "ROST": "Consumer Discretionary",
-           "META": "Communication Services", "GOOGL": "Communication Services", "GOOG": "Communication Services",
-           "BRK.B": "Financials", "JPM": "Financials", "GS": "Financials", "CAT": "Industrials", "XOM": "Energy"}
+# Funds whose file still lists sectors, as the issuer gives them: {fund: {ticker: GICS sector}}.
+ISSUER_SECTORS = {"MDY": {"ROST": "Consumer Discretionary"}}
 
 
 class FakeHoldingsSource(Ssga):
@@ -34,17 +46,18 @@ class FakeHoldingsSource(Ssga):
 
     def __init__(self):
         super().__init__()            # an HTTP session, never used
-        self.calls = 0
+        self.asked = []               # every fund downloaded, in order
         self.failing = set()          # funds whose download fails (the stored copy, if any, is used)
 
     def download(self, fund_symbol: str) -> HoldingsSnapshot:
-        self.calls += 1
+        self.asked.append(fund_symbol)
         if fund_symbol not in HOLDINGS or fund_symbol in self.failing:
             raise SourceError(f"Fake issuer has no file for {fund_symbol}")
         return HoldingsSnapshot(
             fund_symbol=fund_symbol, as_of="2026-12-03", source=self.name,
             source_url=f"https://issuer.example/{fund_symbol}.xlsx",
-            holdings=[Holding(sym, name, w, SECTORS.get(sym)) for sym, name, w in HOLDINGS[fund_symbol]])
+            holdings=[Holding(sym, name, w, ISSUER_SECTORS.get(fund_symbol, {}).get(sym))
+                      for sym, name, w in HOLDINGS[fund_symbol]])
 
 
 class CashOnlyHoldings(FakeHoldingsSource):
@@ -140,8 +153,18 @@ def main_html(page: str) -> str:
     return page.split("<main>")[1]
 
 
+def filled(template: str, text: str) -> bool:
+    """Whether `text` is `template` (a config text) with each {name} filled in by a number."""
+    return re.fullmatch(re.sub(r"\\\{\w+\\\}", r"\\d+", re.escape(template)), text) is not None
+
+
 def data_texts(page: str, attribute: str = "data-texts") -> dict:
     """The words a rendered page hands its script: the JSON in its one `attribute`."""
     found = re.findall(attribute + "='([^']*)'", page)
     assert len(found) == 1, f"{attribute}: {len(found)} on the page"
     return json.loads(found[0])
+
+
+def freeze_market_time(monkeypatch, when: str) -> None:
+    """Freeze the market's clock (core/clock.py) at `when`, New York time: "2026-11-27 13:30"."""
+    monkeypatch.setattr(clock, "market_now", lambda: pd.Timestamp(when, tz=clock.MARKET_TZ))

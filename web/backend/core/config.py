@@ -30,6 +30,8 @@ REQUEST_MESSAGES = {
 # The feature pages linked from the banner at the top of every page, by feature key (its folder
 # name in backend/features/), left to right. A turned-off feature (DISABLED_FEATURES) is left out.
 BANNER_FEATURES = ["funds", "algorithms"]
+BANNER_LABEL = "Sections"       # the banner's links, for screen readers
+THEME_TOGGLE_LABEL = "Toggle dark mode"   # the light/dark switch at its right edge (and on hover)
 
 # ---------------------------------------------------------------- footer
 # The feature pages linked in every page's footer, after FOOTER, by feature key, left to right.
@@ -61,6 +63,7 @@ HOME_SECTIONS = ["funds"]
 # icon, TITLE and DESCRIPTION (its config.py) and links to its page. A turned-off feature is
 # left out.
 HOME_PANELS = ["funds", "algorithms"]
+HOME_PANELS_LABEL = "Explore"   # the panels, for screen readers
 
 # A search that found nothing (the home page, under the greeting; core/search.py).
 NO_MATCH_TEXTS = {
@@ -82,4 +85,16 @@ ERROR_TEXTS = {
 }
 
 # ---------------------------------------------------------------- search engines
-ROBOTS = "User-agent: *\nDisallow: /api/\nDisallow: /search\n"     # served at /robots.txt
+# Served at /robots.txt. Stock pages are closed to crawlers too: each one calls Alpaca on a
+# cache miss, and Alpaca's data may not be republished (docs/launch-readiness.md L1).
+ROBOTS = "User-agent: *\nDisallow: /api/\nDisallow: /search\nDisallow: /stock/\n"
+
+# ---------------------------------------------------------------- outside calls
+ALPACA_QUICK_MAX_WAIT_SECONDS = 5   # a visitor's request waits at most this long for room in the
+                                    # Alpaca budget, then gets MARKET_TEXTS["busy"]
+# What a visitor reads when Alpaca fails ("failed", HTTP 502) or its budget had no room in time
+# ("busy", HTTP 503), on any page or API answer that needed market data (sources/market.py).
+MARKET_TEXTS = {
+    "failed": "Market data provider error. Try again shortly.",
+    "busy": "Lots of people are looking right now. Try again in a few seconds.",
+}

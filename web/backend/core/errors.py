@@ -15,11 +15,19 @@ so callers can still catch the specific case.
 """
 from __future__ import annotations
 
+from typing import Optional
+
 
 class ServiceError(Exception):
-    """Base class. `status_code` is the HTTP status; the message is shown to the visitor."""
+    """Base class. `status_code` is the HTTP status; the message is shown to the visitor.
+    `retry_after` (seconds), when set, is sent as the Retry-After header (main.py), so clients
+    told "too many" or "busy" know when to come back."""
     status_code = 500
     log_traceback = False             # True for failures worth investigating (logged by main.py)
+
+    def __init__(self, message: str = "", retry_after: Optional[int] = None):
+        super().__init__(message)
+        self.retry_after = retry_after
 
 
 class BadRequest(ServiceError):
@@ -50,7 +58,8 @@ class UnknownSymbol(NotFound):
 
 
 class TooManyRequests(ServiceError):
-    """This visitor started too much expensive work too quickly (HTTP 429)."""
+    """This visitor started too much expensive work too quickly (HTTP 429; core/throttle.py sets
+    retry_after to the seconds until there's room)."""
     status_code = 429
 
 
@@ -63,3 +72,12 @@ class UpstreamError(ServiceError):
     """An outside source (market data, a fund issuer) failed or sent something unexpected."""
     status_code = 502
     log_traceback = True
+
+
+class MarketBusy(UpstreamError):
+    """The market data budget has no room for a visitor's call right now (HTTP 503). An
+    UpstreamError, so every page that degrades on a failed source degrades on this too; not
+    logged with a traceback: it's expected under load, not a fault. core/budget.py alpaca_call
+    raises it with retry_after set to ALPACA_QUICK_MAX_WAIT_SECONDS."""
+    status_code = 503
+    log_traceback = False

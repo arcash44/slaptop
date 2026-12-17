@@ -15,6 +15,7 @@ from ...core.features import Feature
 from . import config
 from .api import router as api_router
 from .pages import router as page_router
+from .service import funds
 from .view_service import views
 
 feature = Feature(
@@ -27,5 +28,6 @@ feature = Feature(
     scripts=["funds.js"],
     accent=config.ACCENT,
     home_section="funds/_indexes.html",       # the big indexes' move today
+    jobs=[funds.warm_sectors],                # python -m server.warm: sector funds kept in storage
     link_for=views.link,                      # other pages link to a fund's holdings
 )

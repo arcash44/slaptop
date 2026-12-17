@@ -77,7 +77,13 @@ missed bug, and a bug-free branch that breaks the rules isn't ready either.
 3. Professional and precise, as little code as possible
 4. Built in, not patched on
 5. Styling is separate and themeable
-6. Ready for AWS and a full-scale app
+6. Ready for AWS and a full-scale app: also every outside service's terms and limits (may we
+   call it this way, store its data, show it publicly?), and anything the branch adds or reveals
+   that isn't a problem now but will be later (licences, performance at scale, AWS, security,
+   cost, dependencies). Check [launch-readiness.md](launch-readiness.md) against the branch. A
+   future problem the branch causes is a finding to fix. One it reveals but doesn't cause, the
+   reviewer adds to the register while writing the review (coding-standards rule 9) and lists
+   in the review's summary under "Future problems recorded".
 7. Full replacement, nothing lingering
 8. Tests
 9. Navigation
@@ -100,7 +106,9 @@ Write it to `docs/reviews/<branch>.md` ([Where review files live](#where-review-
 must be complete enough that another agent can make every fix without asking anything:
 
 - **Summary** at the top: what the branch does, the commit reviewed, the test result, the overall
-  verdict, and the most important findings in order (bugs and security holes first).
+  verdict, and the most important findings in order (bugs and security holes first). Then
+  **Future problems recorded**: the entries you added to
+  [launch-readiness.md](launch-readiness.md) (point 6), or "none".
 - **One section per point of emphasis** above, in that order.
 - **Each finding** has an id (e.g. `N3`), a severity (**must fix** / **should fix** / **nit**),
   the file and line (`path/to/file.py:123`), what is wrong and why it matters, and the
@@ -140,7 +148,9 @@ live](#where-review-files-live): look there first; if it's missing, list `docs/r
    new bug.
 6. Run every check a merge needs: the full suite with coverage at 100%, plus anything else
    the change touches (lock file, `.env.example`, the AWS checklist). Check any changed script in
-   the browser (AGENTS.md "Working rules").
+   the browser (AGENTS.md "Working rules"). Before deleting the review file, copy anything in it
+   that still matters for going public, and isn't fixed on the branch, into
+   [launch-readiness.md](launch-readiness.md), so it isn't lost with the file.
 7. Leave the branch fully ready to merge to `master` and deploy: every change on it makes sense
    and agrees with the code around it.
 8. **Delete the review file.** Once every finding is addressed and the branch is ready to merge,

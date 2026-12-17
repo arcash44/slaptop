@@ -19,7 +19,8 @@ def test_assets():
     assert ds.get_asset("aapl")["name"].startswith("Apple")
     every = ds.list_symbols()
     assert "AAPL" in every and "DEAD" not in every and every == sorted(every)
-    assert ds.list_symbols("arca") == ["DIA", "SPSM", "SPTM", "SPY", "SPYG", "VOO", "XLE", "XLF", "XLK", "XSD"]
+    assert ds.list_symbols("arca") == ["DIA", "MDY", "SPSM", "SPTM", "SPY", "SPYG", "VOO", "XBI", "XLB", "XLC", "XLE",
+                                       "XLF", "XLI", "XLK", "XLP", "XLRE", "XLU", "XLV", "XLY", "XSD"]
 
 
 def test_screeners():

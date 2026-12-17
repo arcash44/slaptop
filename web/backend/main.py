@@ -123,7 +123,10 @@ def create_app() -> FastAPI:
         # Any feature's service errors (core/errors.py): the status code comes with the error.
         if exc.log_traceback:
             log.error("%s on %s: %s", type(exc).__name__, request.url.path, exc, exc_info=exc)
-        return _error_response(request, exc.status_code, str(exc))
+        response = _error_response(request, exc.status_code, str(exc))
+        if exc.retry_after is not None:
+            response.headers["Retry-After"] = str(exc.retry_after)
+        return response
 
     @app.exception_handler(Exception)
     async def unexpected_error(request: Request, exc: Exception):

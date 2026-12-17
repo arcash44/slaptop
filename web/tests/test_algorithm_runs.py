@@ -16,7 +16,7 @@ from backend.features.algorithms.run import Run
 from backend.features.algorithms.service import RESULTS_FORMAT, RunService, runs
 from backend.features.algorithms.target_service import targets
 from backend.sources import SecEdgar
-from fakes import copy_config
+from fakes import copy_config, filled
 
 
 def loose_fibonacci(**changes) -> RunService:
@@ -95,7 +95,7 @@ def test_one_stock_that_doesnt_fit_is_left_out_like_in_a_fund(client):
 @pytest.mark.parametrize("key", list(ALGORITHMS))
 def test_api_errors(client, key):
     assert client.get(f"/api/v1/algorithms/{key}?fund=QQQ").status_code == 503   # no holdings source
-    assert client.get(f"/api/v1/algorithms/{key}?fund=XLE").status_code == 502   # source failed
+    assert client.get(f"/api/v1/algorithms/{key}?fund=XSD").status_code == 502   # source failed
     r = client.get(f"/api/v1/algorithms/{key}?fund=ZZZ")
     assert r.status_code == 404 and "fund we recognize" in r.json()["detail"]
 
@@ -192,10 +192,10 @@ def test_pe_settings_follow_config():
 
 
 def test_pe_without_an_sec_identity_explains_how_to_fix_it():
-    """With the real SEC source and no SEC_USER_AGENT: a 503 (Unavailable) that says what to set."""
+    """With the real SEC source and no CONTACT_USER_AGENT: a 503 (Unavailable) that says what to set."""
     no_identity = {config.EARNINGS_SOURCE: SecEdgar(user_agent=lambda: "")}
     service = RunService(inputs=InputService(source=no_identity.get))
-    with pytest.raises(Unavailable, match="SEC_USER_AGENT") as e:
+    with pytest.raises(Unavailable, match="CONTACT_USER_AGENT") as e:
         service.results(runs.make("pe_ratio", "DIA"))
     assert e.value.status_code == 503
 
@@ -290,7 +290,7 @@ def test_new_runs_per_visitor_are_limited_but_finished_ones_are_free(client, mon
     assert client.get("/api/v1/algorithms/rsi2_pullback?fund=DIA").status_code == 200
     assert client.get("/api/v1/algorithms/rsi2_pullback?fund=DIA").status_code == 200   # finished: free
     r = client.get("/api/v1/algorithms/rsi2_pullback?fund=XLK")                          # new work
-    assert r.status_code == 429 and "Try again" in r.json()["detail"]
+    assert r.status_code == 429 and filled(config.BUSY_TEXT, r.json()["detail"])          # its own words
 
 
 # ---------------------------------------------------------------- scheduled precompute
@@ -335,8 +335,9 @@ def test_precompute_keeps_going_then_reports_failures():
     assert service.ratings.pruned == 1                                       # pruned all the same
 
 
-def test_the_feature_registers_its_job_and_logo_source():
-    assert runs.precompute in feature.jobs and config.LOGO_URL in feature.img_sources
+def test_the_feature_registers_its_job_and_no_outside_image_host():
+    """Initials only (LOGO_URL ""): the page CSP lets visitors' browsers load no outside image."""
+    assert runs.precompute in feature.jobs and config.LOGO_URL == "" and feature.img_sources == []
 
 
 def test_results_another_copy_finished_are_free_too(monkeypatch):

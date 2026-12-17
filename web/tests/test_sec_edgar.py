@@ -166,13 +166,13 @@ def test_a_concept_the_company_never_filed_is_just_none(fake_sec):
 
 def test_without_an_identity_the_sec_is_not_called(fake_sec):
     routes, calls = fake_sec
-    with pytest.raises(sec.SecIdentityMissing, match="SEC_USER_AGENT") as e:
+    with pytest.raises(sec.SecIdentityMissing, match="CONTACT_USER_AGENT") as e:
         bulk(sec.SecEdgar(user_agent=lambda: ""))
     assert e.value.status_code == 503 and calls == []
 
 
 def test_default_identity_comes_from_settings(monkeypatch):
-    monkeypatch.setattr(sec, "get_settings", lambda: type("S", (), {"sec_user_agent": "app me@x.org"})())
+    monkeypatch.setattr(sec, "get_settings", lambda: type("S", (), {"contact_user_agent": "app me@x.org"})())
     assert sec.SecEdgar()._user_agent() == "app me@x.org"
 
 

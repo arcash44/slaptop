@@ -1,4 +1,5 @@
 """data_stream._ratelimit: the per-host call budget, server headers, 429 and network retries."""
+import math
 import time
 import types
 
@@ -6,6 +7,14 @@ import pytest
 import requests
 
 from data_stream import _ratelimit as rl
+
+
+@pytest.fixture(autouse=True)
+def no_sharing_or_wait_limit(monkeypatch):
+    """Each test starts with data_stream's defaults, whatever an app built elsewhere installed:
+    no shared budget, and quick calls wait as long as it takes."""
+    monkeypatch.setattr(rl, "_shared", [None])
+    monkeypatch.setattr(rl, "_quick_max_wait", [None])
 
 
 @pytest.fixture
@@ -142,19 +151,71 @@ def test_install_refuses_a_client_it_cant_limit():
         rl.install(types.SimpleNamespace(), per_minute=10)
 
 
-def test_a_shared_budget_decides_when_it_answers(sleeps, monkeypatch):
+def test_a_shared_budget_decides_when_it_answers(sleeps):
     """use_shared_budget(): calls take their moment from the shared (account-wide) count; when it
     can't answer (None), the local count does. Server headers still apply on top."""
     asked, answers = [], [0.0, 5.0, None, None]
-    monkeypatch.setattr(rl, "_shared", [None])
-    rl.use_shared_budget(lambda host, bulk, per_minute, bulk_limit: asked.append(
-        (host, bulk, per_minute, bulk_limit)) or answers.pop(0))
+    rl.use_shared_budget(lambda host, bulk, per_minute, bulk_limit, max_wait: asked.append(
+        (host, bulk, per_minute, bulk_limit, max_wait)) or answers.pop(0))
     lim = rl.RateLimiter(per_minute=2, bulk_share=0.5, host="data.example")
     assert lim.reserve() == 0 and lim.reserve(bulk_lane=True) == 5.0      # shared: 2 calls, no local limit
     assert lim.reserve() > 59           # local takes over, still knowing this process's 2 calls
     lim.after_call(resp(**{"X-Ratelimit-Remaining": "0", "X-Ratelimit-Reset": str(time.time() + 600)}))
     assert lim.reserve() > 599                                             # headers: wait for the reset
-    assert asked[:2] == [("data.example", False, 2, 1), ("data.example", True, 2, 1)]
+    assert asked[:2] == [("data.example", False, 2, 1, math.inf), ("data.example", True, 2, 1, math.inf)]
     assert lim.status()["shared_calls"] == 2
     rl.use_shared_budget(None)
     assert rl._shared == [None]
+
+
+@pytest.fixture
+def quick_limit():
+    """A 5-second ceiling on quick calls' waits, as the web app installs it."""
+    rl.use_quick_wait_limit(5)
+
+
+def test_a_quick_call_over_the_wait_limit_is_busy_and_takes_no_slot(sleeps, quick_limit):
+    lim = rl.RateLimiter(per_minute=2)
+    lim.before_call(); lim.before_call()
+    with pytest.raises(rl.RateLimitBusy):
+        lim.before_call()                                         # would wait ~60 s
+    assert lim.status()["calls_last_minute"] == 2 and lim.total_calls == 2 and sleeps == []
+
+
+def test_a_quick_call_is_busy_when_alpacas_own_count_is_spent(sleeps, quick_limit):
+    lim = rl.RateLimiter(per_minute=100)
+    lim.after_call(resp(**{"X-Ratelimit-Remaining": "0", "X-Ratelimit-Reset": str(time.time() + 600)}))
+    with pytest.raises(rl.RateLimitBusy):
+        lim.before_call()
+    assert lim.remaining == 0 and lim.total_calls == 0            # still known for the next call
+
+
+def test_a_quick_call_alpacas_own_count_rules_out_never_asks_the_shared_budget(sleeps, quick_limit):
+    asked = []
+    rl.use_shared_budget(lambda *args: asked.append(args) or 0.0)
+    lim = rl.RateLimiter(per_minute=100)
+    lim.after_call(resp(**{"X-Ratelimit-Remaining": "0", "X-Ratelimit-Reset": str(time.time() + 600)}))
+    with pytest.raises(rl.RateLimitBusy):
+        lim.before_call()
+    assert asked == [] and lim.total_calls == 0                   # no account-wide slot wasted
+
+
+def test_the_bulk_lane_and_no_limit_still_wait(sleeps, quick_limit):
+    lim = rl.RateLimiter(per_minute=2, bulk_share=1.0)
+    lim.before_call(); lim.before_call()
+    with rl.bulk():
+        lim.before_call(rl._bulk.get())                           # background work waits its turn
+    assert sleeps and sleeps[0] > 59
+    rl.use_quick_wait_limit(None)
+    lim.before_call(); lim.before_call()                          # the default: wait as long as it takes
+    assert len(sleeps) == 2 and sleeps[1] > 59
+
+
+def test_the_shared_budget_is_told_the_quick_wait_limit(sleeps, quick_limit):
+    asked = []
+    rl.use_shared_budget(lambda host, bulk, per_minute, bulk_limit, max_wait: asked.append(max_wait) or 30.0)
+    lim = rl.RateLimiter(per_minute=2)
+    with pytest.raises(rl.RateLimitBusy):
+        lim.reserve()                                             # the shared count took nothing
+    assert lim.reserve(bulk_lane=True) == 30.0 and asked == [5, math.inf]
+    assert lim.status()["shared_calls"] == 1 and lim.total_calls == 1

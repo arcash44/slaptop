@@ -21,7 +21,7 @@ MEMORY_SECONDS, so a run doesn't re-read megabytes from storage. Unlike fund hol
 copy isn't marked stale on the page: filings change once a quarter, so a copy from an earlier
 day almost always holds the same figures (and a late filing shows up as "stale_earnings" in the
 P/E results anyway). The SEC allows 10 requests a second and asks every client to identify
-itself (SEC_USER_AGENT); both are respected here, over one pooled connection (sources/http.py).
+itself (CONTACT_USER_AGENT); both are respected here, over one pooled connection (sources/http.py).
 
 Returns Facts (a figure for a period) only: what they mean, e.g. twelve-month EPS, and when a
 company has enough of them, is up to the feature that asked (algorithms/input_service.py).
@@ -69,7 +69,7 @@ class Fact(NamedTuple):
 
 
 class SecIdentityMissing(Unavailable):
-    """SEC_USER_AGENT isn't set, so the SEC would refuse the requests (HTTP 503)."""
+    """CONTACT_USER_AGENT isn't set, so the SEC would refuse the requests (HTTP 503)."""
 
 
 def sec_ticker(symbol: str) -> str:
@@ -101,7 +101,7 @@ def period_end(period: str) -> date:
 class SecEdgar:
     name = "U.S. SEC EDGAR"
 
-    def __init__(self, user_agent: Callable[[], str] = lambda: get_settings().sec_user_agent):
+    def __init__(self, user_agent: Callable[[], str] = lambda: get_settings().contact_user_agent):
         self._user_agent = user_agent
         self.session = http.session(pool_size=WORKERS)
         self._memory: Dict[str, Tuple[float, Any]] = {}     # storage key -> (read at, value)
@@ -196,7 +196,7 @@ class SecEdgar:
         if not agent:
             raise SecIdentityMissing(
                 "Earnings data comes from the SEC, which asks every app to identify itself. "
-                'Set SEC_USER_AGENT="<app name> <your email>" in slaptop/.env (or the server\'s '
+                'Set CONTACT_USER_AGENT="<app name> <your email>" in slaptop/.env (or the server\'s '
                 "environment) and restart.")
         time.sleep(budget.reserve("sec", [("all", PER_SECOND)], 1.0))
         try:

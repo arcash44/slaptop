@@ -23,7 +23,7 @@ MAX_TICKERS = 1600                # cap: check at most this many companies per r
 # covered by the Funds feature's STAND_INS: searching one suggests the button that tracks the
 # same companies, and each button's tooltip lists them.
 SCAN_FUNDS = {
-    "Funds": ["SPTM", "SPY", "DIA", "SPYG", "MDY", "SPSM"],      # broad indexes, most companies first
+    "Funds": ["SPTM", "SPY", "QNDX", "DIA", "SPYG", "MDY"],      # the total market, then the big three
     "Sectors": ["XSD", "XLK", "XLC", "XLY", "XLF", "XLV", "XBI", "XLI", "XLE", "XLP", "XLU",
                 "XLB", "XLRE"],                                    # industries and sectors
 }
@@ -39,16 +39,24 @@ RESULTS_CACHE_SECONDS = 1800      # reuse a run's results this long (prices are 
 RESULTS_MEMORY_SECONDS = 60       # ...and in each server's memory this long, between storage reads
 BARS_CACHE_SECONDS = 900          # reuse today's prices this long, across algorithms, ratios
                                   # and funds (SPY's companies are inside SPTM). Earlier days'
-                                  # prices are kept in storage (S3 on AWS) for the whole day,
-                                  # shared by every server copy and the precompute.
-BARS_CACHE_MAX_SYMBOLS = 2000     # memory cap: companies' price series kept (~62 KB each for
-                                  # 5 years of daily prices and volume: ~125 MB at the cap)
+                                  # prices are kept in storage (S3 on AWS), shared by every
+                                  # server copy and the precompute, and extended day by day.
+PRICES_APPEND_MAX_DAYS = 10       # a stored price history is downloaded again in full at least
+                                  # every this many days (and after any split or dividend since
+                                  # its last full download), however often it's extended in
+                                  # between: bounds drift, e.g. a correction or an action Alpaca
+                                  # recorded late. Keep it under the S3 lifecycle rule's expiry
+                                  # (cloud/README.md step 4)
+BARS_CACHE_MAX_SYMBOLS = 2000     # memory cap: companies' price series kept, each at the length
+                                  # asked for (~62 KB for 5 years of daily prices and volume:
+                                  # ~125 MB at the cap)
 RUN_WAIT_SECONDS = 2              # the API answers within this; a longer run answers 202 and
                                   # the page checks back (static/algorithms.js). Short: the
                                   # request holds a server thread while it waits.
 RUN_TIMEOUT_SECONDS = 300         # another server already running the same scan is waited on
                                   # this long before starting it here too
 NEW_RUNS_PER_MINUTE = 20          # per visitor: runs that start new work (finished ones are free)
+BUSY_TEXT = "Too many new runs in a short time. Try again in {seconds} seconds."   # over that limit
 PRECOMPUTE_FUNDS = None           # the scheduled precompute (`python -m server.warm`) runs every
                                   # algorithm and setting choice on these funds; None = every
                                   # SCAN_FUNDS button
@@ -203,7 +211,7 @@ PE_YOUNG_FAIR_PE = 25.0           # young: 2 stars at or below this
 
 
 # ---------------------------------------------------------------- data besides prices (NEEDS)
-# Earnings per share, from companies' 10-K/10-Q filings at the SEC. Needs SEC_USER_AGENT set
+# Earnings per share, from companies' 10-K/10-Q filings at the SEC. Needs CONTACT_USER_AGENT set
 # (see .env.example). Stock splits (from Alpaca) put the filed EPS in today's shares.
 HISTORY_YEARS = 5                 # years of weekly prices (split-adjusted) loaded for histories
 EARNINGS_SOURCE = "sec_edgar"     # a name in backend/sources/SOURCES (sources/sec_edgar.py)
@@ -309,9 +317,11 @@ METHOD_SOURCES = {
 
 
 # ---------------------------------------------------------------- display
-LOGO_URL = "https://financialmodelingprep.com/image-stock/{symbol}.png"
-# Company logos (Alpaca's logo API isn't on the free plan). "" = show initials only.
-# Missing logos fall back to initials automatically.
+# Company logos in the result tables, "{symbol}" filled in; "" = initials only. Initials only by the
+# owner's decision (2026-12-15): logos need a licensed source served from our own origin
+# (docs/launch-readiness.md L2). Never set this to a third party's hotlink: every visitor's
+# browser would contact it. Missing logos fall back to initials automatically.
+LOGO_URL = ""
 
 
 # ---------------------------------------------------------------- the feature
@@ -331,10 +341,38 @@ SEARCH_TAB_HINT = "Any stock or fund"
 SEARCH_TAB_POSITION = 1
 SEARCH_PLACEHOLDER = "A stock or any fund, e.g. Apple, NVDA or SOXX"
 LINK_TEXT = "Run algorithms on {symbol}"   # other pages' link to the default algorithm on a ticker
+PICKER_LABEL = "Algorithms"       # the row of algorithm buttons, for screen readers
+RUN_ON_LABEL = "Run on"           # the "Run on" tabs, for screen readers
+STANDS_IN_TEXT = "{name} (in place of {funds})"   # a fund button's tooltip when it stands in for others
+# "How it works", behind the info button at the end of the algorithm picker: what the run checks,
+# then the algorithm's own explanation (frontend methods/<key>.html), then METHOD_SOURCES.
+ABOUT_TEXTS = {
+    "title": "How {title} works",
+    "stock": "Checks {symbol} ({name}) on its own.",
+    "fund": "Checks the largest holdings (up to {max}) of {symbol} ({name}).",
+    "method": "Method:",
+}
+# The page's words around the results table (the table's own: RESULTS_TEXTS).
+PAGE_TEXTS = {
+    "running_stock": "Running on {symbol}…",
+    "running_fund": "Running on up to {max} companies in {symbol}…",
+    "stale": "These results couldn't be refreshed just now; they're from the last successful run.",
+    "top": "Top setups",
+    "column_guide": "What the {label} column means",   # a column header's link to its guide
+}
+# The results table's columns every algorithm has (each algorithm adds its own between rating
+# and signal: frontend methods/<key>.html columns()).
+COLUMN_LABELS = {"company": "Company", "rating": "Rating", "signal": "Signal"}
 # Messages shown instead of results.
 NO_DEFAULT_MESSAGE = "Pick a fund or search for a stock to run this on."   # DEFAULT_FUND not found
 SEARCH_EMPTY_MESSAGE = "Type a fund or a stock."
 SEARCH_NO_MATCH_MESSAGE = 'No fund or stock matched "{query}".'
+NOTICE_TEXTS = {
+    "hint": 'Pick a fund above, or search any fund or stock by ticker or name (e.g. XLK, "SPDR technology", Apple).',
+    "unavailable": "{symbol} can't be run yet.",            # a fund with no holdings source
+    "no_source": "There's no holdings data source for {name}, so its companies aren't known. {supported} work today.",
+    "stand_in": "The closest fund that can be run:",
+}
 # The results' own words, around every algorithm's (its TEXTS): the summary line ("15 companies
 # checked · 9 fit · 2 YES · showing 9"), how a rating changed, the note when no company fits,
 # and the spinner and errors of a run. algorithms.js fills in each {name}.

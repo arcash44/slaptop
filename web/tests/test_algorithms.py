@@ -6,8 +6,11 @@ import re
 from pathlib import Path
 
 import pytest
+from markupsafe import escape
 
+from backend import templating
 from backend.features.algorithms import config, feature
+from backend.features.credits import config as credits_config
 from backend.features.algorithms.algorithms import ALGORITHMS
 from fakes import data_texts, main_html
 
@@ -30,6 +33,7 @@ def test_every_algorithm_page(client, key):
     assert f'href="/algorithms/{key}?fund=DIA"' in page.text            # fund buttons stay on this page
     assert '<span class="algos__chip-symbol">SPY</span>' in page.text     # buttons show label + ticker
     assert '<link rel="canonical"' in page.text
+    assert 'data-logo-url=""' in page.text                               # initials only: no logo host
     assert "a fund we recognize" in client.get(f"/algorithms/{key}?fund=ZZZ").text
     assert "No fund or stock matched" in client.get(f"/algorithms/{key}/search?q=qqqqzzzzxxxx").text
     assert "Type a fund or a stock" in client.get(f"/algorithms/{key}/search?q=").text
@@ -82,9 +86,12 @@ def test_rsi2_page(client):
 def test_fund_without_holdings(client):
     soxx = client.get("/algorithms/fibonacci?fund=SOXX").text             # not a button: own chip
     assert re.search(r'class="algos__chip" aria-current="true"[^>]*>\s*[^<]*<span class="algos__chip-symbol">SOXX', soxx)
-    assert "can't be run yet" in soxx and "data-algo-results" not in soxx
-    assert 'The closest fund that can be run:' in soxx and 'href="/algorithms/fibonacci?fund=XSD"' in soxx
-    assert "SPDR funds (" in soxx and "work today" in soxx                 # names the funds that work
+    texts = config.NOTICE_TEXTS
+    assert f"<strong>{escape(texts['unavailable'].format(symbol='SOXX'))}</strong>" in soxx
+    assert "data-algo-results" not in soxx
+    assert texts["stand_in"] in soxx and 'href="/algorithms/fibonacci?fund=XSD"' in soxx
+    no_source = escape(texts["no_source"]).split("{supported}")[0].format(name="iShares Semiconductor ETF")
+    assert no_source + "SPDR funds (" in soxx                              # names the funds that work
 
 
 def test_one_stock_page(client):
@@ -141,12 +148,38 @@ def test_explanation_is_behind_the_info_button(client):
     page = client.get("/algorithms/pe_ratio?stock=NVDA").text
     picker = page.split('class="algos__picker"')[1].split("</nav>")[0]
     assert 'class="info__button"' in picker and 'aria-controls="algo-about"' in picker
-    assert 'aria-label="How P/E ratio works"' in picker
+    assert f'aria-label="{config.ABOUT_TEXTS["title"].format(title="P/E ratio")}"' in picker
     panel = picker.split('id="algo-about"')[1]
-    assert "Checks <strong>NVDA</strong>" in panel and "Method:" in panel and "sec.gov" in panel
+    assert "Checks <strong>NVDA</strong>" in panel and config.ABOUT_TEXTS["method"] in panel and "sec.gov" in panel
     assert page.count("Checks <strong>") == 1                                   # nowhere else
     assert "algo-about" not in client.get("/algorithms/pe_ratio?stock=ZZZ").text   # nothing to explain
     assert "/js/info.js" in page and "/css/core.css" in page              # info.css is in the core bundle
+
+
+def test_page_words_come_from_config(client):
+    page = client.get("/algorithms/fibonacci?fund=SPY").text
+    assert f'class="algos__picker" aria-label="{config.PICKER_LABEL}"' in page
+    assert f'role="tablist" aria-label="{config.RUN_ON_LABEL}"' in page
+    assert config.PAGE_TEXTS["running_fund"].format(max=config.MAX_TICKERS, symbol="SPY") in page
+    assert escape(config.PAGE_TEXTS["stale"]) in page and f">{config.PAGE_TEXTS['top']}</h2>" in page
+    headers = re.findall(r'<th scope="col"[^>]*>(?:<a [^>]*>)?([^<]*)', page)
+    assert [headers[0], headers[1], headers[-1]] == list(config.COLUMN_LABELS.values())
+    guide = config.PAGE_TEXTS["column_guide"].format(label=config.COLUMN_LABELS["rating"])
+    assert f'title="{guide}">{config.COLUMN_LABELS["rating"]}</a>' in page
+    tooltip = config.STANDS_IN_TEXT.format(name="SPDR Series Trust State Street SPDR Portfolio Nasdaq 100 ETF",
+                                           funds="QQQ, QQQM")
+    assert f'title="{escape(tooltip)}"' in page                            # QNDX stands in for QQQ
+    assert config.ABOUT_TEXTS["fund"].format(symbol="<strong>SPY</strong>", name="SPDR S&amp;P 500 ETF Trust",
+                                             max=config.MAX_TICKERS) in page
+
+
+def test_about_links_to_credits_by_its_own_title(client, monkeypatch):
+    about = client.get("/algorithms/pe_ratio?stock=NVDA").text.split('id="algo-about"')[1]
+    assert f'<a href="/credits">{escape(credits_config.PAGE_TITLE)}</a>' in about
+    without = [f for f in templating.templates.env.globals["features"] if f.key != "credits"]
+    monkeypatch.setitem(templating.templates.env.globals, "features", without)   # credits turned off
+    about = client.get("/algorithms/pe_ratio?stock=NVDA").text.split('id="algo-about"')[1]
+    assert 'href="/credits"' not in about.split("</nav>")[0]
 
 
 def test_page_opens_on_the_search_while_running_the_default_fund(client):

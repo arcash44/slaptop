@@ -86,7 +86,8 @@ class RunService:
         return jobs.submit(key, lambda: self.results(run), wait=self.cfg.RUN_WAIT_SECONDS,
                            timeout=self.cfg.RUN_TIMEOUT_SECONDS,
                            before_start=lambda: throttle.limit("algorithm-runs", client,
-                                                               self.cfg.NEW_RUNS_PER_MINUTE, 60))
+                                                               self.cfg.NEW_RUNS_PER_MINUTE, 60,
+                                                               self.cfg.BUSY_TEXT))
 
     @ttl_cache(seconds=lambda self: self.cfg.RESULTS_MEMORY_SECONDS,
                prefix=f"algorithms.run.v{RESULTS_FORMAT}",
