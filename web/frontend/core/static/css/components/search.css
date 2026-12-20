@@ -2,15 +2,8 @@
 
 /* ---- Search --------------------------------------------------------------- */
 .search { position: relative; width: 100%; }
-.search__input {
-  width: 100%;
-  font: inherit; font-size: var(--text-sm); color: var(--color-text);
-  background: var(--color-surface);
-  border: var(--border-width) solid var(--color-border); border-radius: var(--radius-md);
-  padding: var(--space-2) var(--space-3);
-}
+/* The box itself is components/input.css (class="input search__input") */
 .search__input::placeholder { color: var(--color-text-muted); }
-.search__input:focus { outline: none; border-color: var(--color-accent); box-shadow: 0 0 0 var(--focus-glow-width) color-mix(in srgb, var(--color-accent) 20%, transparent); }
 
 .search__results {
   position: absolute; z-index: 10; left: 0; right: 0; top: calc(100% + var(--space-1));

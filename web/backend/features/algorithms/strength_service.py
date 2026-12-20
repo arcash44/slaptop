@@ -10,13 +10,17 @@ cache, so building it costs no Alpaca calls.
 """
 from __future__ import annotations
 
+import logging
 from typing import List
 
+from ...core.errors import UpstreamError
 from ...core.storage import cached_download
 from . import config
 from .algorithms.trend_template import rs_score
 from .price_service import PriceService, prices
 from .target_service import TargetService, targets
+
+log = logging.getLogger(__name__)
 
 
 class StrengthService:
@@ -32,8 +36,15 @@ class StrengthService:
                                self.cfg.RS_REFERENCE_SECONDS, self._build).value
 
     def check(self) -> None:
-        """At startup: RS_REFERENCE_FUND is a fund whose holdings can be loaded."""
-        fund = self.targets.find(self.cfg.RS_REFERENCE_FUND)
+        """At startup: RS_REFERENCE_FUND is a fund whose holdings can be loaded. That takes the
+        symbol list, so without market data yet (no Alpaca keys: the setup wizard asks for them;
+        or Alpaca down on a first start) the check is skipped with a warning, and the app starts
+        anyway. A wrong setting then shows up at the first Trend Template run instead."""
+        try:
+            fund = self.targets.find(self.cfg.RS_REFERENCE_FUND)
+        except UpstreamError as e:
+            log.warning("Skipped checking RS_REFERENCE_FUND %r: %s", self.cfg.RS_REFERENCE_FUND, e)
+            return
         if fund is None or fund.kind != "fund" or not fund.available:
             raise ValueError(f"algorithms config: RS_REFERENCE_FUND {self.cfg.RS_REFERENCE_FUND!r} "
                              f"isn't a fund with a holdings source")

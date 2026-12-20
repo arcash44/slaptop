@@ -10,10 +10,12 @@ The matching algorithm itself lives in data_stream/symbols.py so the website,
 scripts, and any future service all share one implementation. Suggestions are cached for a
 few minutes: people type the same prefixes ("a", "ap", "app") over and over, and each fresh
 search scans every listed symbol. A lookup loads the symbol list if startup couldn't, so each
-runs inside budget.alpaca_call(): a failed load is UpstreamError or MarketBusy, like any Alpaca call.
+runs inside budget.alpaca_call(): a failed load is UpstreamError, MarketBusy or MarketNotSetUp,
+like any Alpaca call.
 """
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass, field
 from typing import List, Optional
@@ -25,6 +27,7 @@ from . import config as site
 from .budget import alpaca_call
 from .cache import ttl_cache
 
+log = logging.getLogger(__name__)
 _TICKER = re.compile(r"[A-Z0-9.\-]{1,10}")          # BRK.B, BRK-B, SPY, 7203 ...
 SUGGESTION_CACHE_SECONDS = 300
 
@@ -79,7 +82,11 @@ def resolve(raw: Optional[str]) -> SearchResult:
 
 
 def warm_up() -> None:
-    """Load the symbol list at startup so the first search is instant."""
+    """Load the symbol list at startup so the first search is instant. Without Alpaca keys
+    there's nothing to load yet: the first search loads it once they're set."""
+    if not ds.has_keys():
+        log.warning("No Alpaca keys yet: open the site to set them up (or fill in alpaca/.env)")
+        return
     ds.load_symbols()
 
 

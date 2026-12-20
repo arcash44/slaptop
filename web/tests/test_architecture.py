@@ -137,13 +137,25 @@ def test_service_files_define_a_service():
     assert not offenders, f"service files without a Service class and its instance: {offenders}"
 
 
+def feature_arguments(pkg: Path) -> Set[str]:
+    """The keyword arguments a feature package's __init__.py passes to Feature(...)."""
+    calls = [n for n in ast.walk(ast.parse((pkg / "__init__.py").read_text()))
+             if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "Feature"]
+    return {k.arg for call in calls for k in call.keywords}
+
+
 def test_features_share_one_shape():
-    """Every feature: config.py + pages.py, a service.py if it has logic, and no ad-hoc
-    data-access folders (outside clients go in backend/sources/)."""
+    """Every feature: config.py, something it shows (a page: pages.py as its page_router, or a
+    popup over every page: overlay), a service.py if it has logic, and no ad-hoc data-access
+    folders (outside clients go in backend/sources/)."""
     for pkg in (BACKEND / "features").iterdir():
         if not (pkg / "__init__.py").exists():
             continue
-        assert (pkg / "config.py").exists() and (pkg / "pages.py").exists(), pkg.name
+        arguments = feature_arguments(pkg)
+        assert (pkg / "config.py").exists(), pkg.name
+        assert arguments & {"page_router", "overlay"}, f"features/{pkg.name}: shows no page and no popup"
+        assert ("page_router" in arguments) == (pkg / "pages.py").exists(), \
+            f"features/{pkg.name}: pages.py and Feature(page_router=...) go together"
         stray = [d.name for d in pkg.iterdir() if d.name in {"providers", "services", "sources", "apis", "clients"}]
         assert not stray, f"features/{pkg.name}: move {stray} to backend/sources/ or service.py"
         if (pkg / "api.py").exists():

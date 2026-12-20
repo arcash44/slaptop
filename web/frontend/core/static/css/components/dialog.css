@@ -1,0 +1,16 @@
+/* Dialog (partials/dialog.html): a popup over a dimmed page. Uses only theme variables. */
+
+.dialog {
+  width: calc(100% - var(--space-8)); max-width: var(--dialog-width);
+  max-height: calc(100% - var(--space-8)); overflow: auto;
+  padding: var(--space-6); border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg); background: var(--color-surface); color: var(--color-text);
+  box-shadow: var(--shadow-popover);
+}
+.dialog::backdrop { background: var(--dialog-backdrop); }
+.dialog__head {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+.dialog__title { margin: 0; font-size: var(--text-lg); }
+.dialog__body { display: flex; flex-direction: column; gap: var(--space-4); }

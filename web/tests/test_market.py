@@ -12,7 +12,7 @@ import data_stream as ds
 from backend.core import cache, clock
 from backend.core import config as site
 
-from backend.core.errors import MarketBusy, NotFound, UnknownSymbol, UpstreamError
+from backend.core.errors import MarketBusy, MarketNotSetUp, NotFound, UnknownSymbol, UpstreamError
 from backend.sources import Company, MarketData, market
 from backend.sources.market import _plain
 from fakes import freeze_market_time
@@ -268,6 +268,48 @@ def test_no_room_in_the_budget_is_market_busy():
     assert isinstance(e.value, UpstreamError) and e.value.status_code == 503
     assert not e.value.log_traceback                            # expected under load, not a fault
     assert e.value.retry_after == site.ALPACA_QUICK_MAX_WAIT_SECONDS
+
+
+def test_no_alpaca_keys_is_market_not_set_up():
+    """A copy without keys answers 503 with words saying so, without a traceback in the log."""
+    class NoKeys:
+        def get_snapshots(self, symbols):
+            raise ds.MissingKeys("Alpaca keys not found")
+    with pytest.raises(MarketNotSetUp, match=site.MARKET_TEXTS["no_keys"]) as e:
+        MarketData(client=NoKeys()).snapshots(["AAPL"], 15)
+    assert isinstance(e.value, UpstreamError) and e.value.status_code == 503   # pages degrade as usual
+    assert not e.value.log_traceback
+
+
+class KeyStore:
+    """data_stream's key functions: keys_work answers `answer` (or raises it)."""
+    def __init__(self, answer):
+        self.answer, self.saved = answer, None
+
+    def has_keys(self):
+        return self.saved is not None
+
+    def keys_work(self, key, secret):
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+    def save_keys(self, key, secret):
+        self.saved = (key, secret)
+
+
+def test_alpaca_keys_are_checked_and_kept_through_data_stream():
+    store = KeyStore(True)
+    m = MarketData(client=store)
+    assert not m.has_keys() and m.keys_work("PK", "secret")
+    m.save_keys("PK", "secret")
+    assert m.has_keys() and store.saved == ("PK", "secret")
+    assert not MarketData(client=KeyStore(False)).keys_work("PK", "wrong")
+
+
+def test_checking_keys_when_alpaca_fails_is_an_upstream_error():
+    with pytest.raises(UpstreamError, match=site.MARKET_TEXTS["failed"]):
+        MarketData(client=KeyStore(ConnectionError("Alpaca down"))).keys_work("PK", "secret")
 
 
 class SymbolListLoad:

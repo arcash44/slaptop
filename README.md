@@ -19,7 +19,12 @@ From the project folder:
 ```
 
 Then open **http://localhost:8000**. The server reloads by itself when you edit any file. Ctrl+C stops it.
-Your Alpaca keys are read from `alpaca/.env`. For the P/E algorithm (earnings from the SEC, free,
+
+slaptop needs your own free Alpaca API keys (each person who runs it uses their own: Alpaca's data
+is only for the account holder). The first time you open the site without them, a setup window
+says how to get them and takes them in a form; they're checked with Alpaca, saved in `alpaca/.env`
+(git-ignored) and used straight away. You can also fill in `alpaca/.env` yourself (see
+`.env.example`). For the P/E algorithm (earnings from the SEC, free,
 no key) add one line to `slaptop/.env`: `CONTACT_USER_AGENT="slaptop you@example.com"` (the SEC asks
 every app for a contact email; State Street's holdings downloads send it too).
 
@@ -57,7 +62,8 @@ slaptop/
 │   │       ├── funds/            "Funds" page: biggest ETFs and their holdings
 │   │       ├── algorithms/       "Algorithms" page; algorithms/ (pure logic, one contract:
 │   │       │                     pe_ratio, fibonacci, trend_template, rsi2_pullback; TA-Lib)
-│   │       └── credits/          /credits: open-source licenses, data sources, methods
+│   │       ├── credits/          /credits: open-source licenses, data sources, methods
+│   │       └── alpaca_setup/     the setup window over every page while there are no Alpaca keys
 │   ├── frontend/             HTML / CSS / JS (same core/ + features/<name>/ tree)
 │   │   ├── core/static/css/themes/default.css  ← ALL colors, fonts, sizes
 │   │   └── features/<name>/    templates/<name>/ and static/

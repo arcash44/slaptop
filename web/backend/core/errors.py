@@ -40,6 +40,11 @@ class InvalidParam(BadRequest):
     status_code = 422
 
 
+class Forbidden(ServiceError):
+    """Understood, but not allowed from here (HTTP 403)."""
+    status_code = 403
+
+
 class NotFound(ServiceError):
     """The thing asked for doesn't exist (an unknown fund, algorithm, ...)."""
     status_code = 404
@@ -79,5 +84,14 @@ class MarketBusy(UpstreamError):
     UpstreamError, so every page that degrades on a failed source degrades on this too; not
     logged with a traceback: it's expected under load, not a fault. core/budget.py alpaca_call
     raises it with retry_after set to ALPACA_QUICK_MAX_WAIT_SECONDS."""
+    status_code = 503
+    log_traceback = False
+
+
+class MarketNotSetUp(UpstreamError):
+    """There are no Alpaca keys yet (HTTP 503): a copy that hasn't been set up, not a fault, so
+    no traceback. An UpstreamError, so every page that degrades on a failed source degrades on
+    this too; locally the Alpaca setup wizard is shown over the page (features/alpaca_setup).
+    core/budget.py alpaca_call raises it with MARKET_TEXTS["no_keys"]."""
     status_code = 503
     log_traceback = False

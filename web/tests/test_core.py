@@ -23,7 +23,7 @@ from fakes import data_texts, main_html
 # ---------------------------------------------------------------- app + landing page
 def test_features_discovered_by_key(client):
     keys = [f.key for f in client.app.state.features]
-    assert keys == ["algorithms", "credits", "funds", "stocks"]
+    assert keys == ["algorithms", "alpaca_setup", "credits", "funds", "stocks"]
 
 
 def test_home_stacks_a_panel_per_home_panels_feature(client):
@@ -146,6 +146,18 @@ def test_startup_survives_symbol_preload_failure(monkeypatch, caplog):
     assert "Could not preload symbols" in caplog.text
 
 
+def test_startup_without_alpaca_keys_waits_for_them_quietly(monkeypatch, caplog):
+    loaded = []
+    monkeypatch.setattr(search.ds, "has_keys", lambda: False)
+    monkeypatch.setattr(search.ds, "load_symbols", lambda: loaded.append(True))
+    with caplog.at_level(logging.WARNING):
+        search.warm_up()
+    assert not loaded and "No Alpaca keys yet: open the site to set them up" in caplog.text
+    monkeypatch.setattr(search.ds, "has_keys", lambda: True)
+    search.warm_up()
+    assert loaded == [True]
+
+
 # ---------------------------------------------------------------- search
 def test_search_api_and_page(client):
     assert client.get("/api/v1/search?q=apple").json()["results"][0]["symbol"] == "AAPL"
@@ -243,9 +255,9 @@ def test_links_for_lists_every_other_features_page_for_a_ticker(client):
 
 def test_discover_skips_disabled_and_bad_packages(monkeypatch, tmp_path, caplog):
     found = features.discover_features(disabled=("funds",))
-    assert [f.key for f in found] == ["algorithms", "credits", "stocks"]
+    assert [f.key for f in found] == ["algorithms", "alpaca_setup", "credits", "stocks"]
     from backend.features.credits import config as credits_config
-    assert found[1].config is credits_config                  # its config.py, for templates' cfg
+    assert found[2].config is credits_config                  # its config.py, for templates' cfg
 
     import backend.features as pkg
 
@@ -282,6 +294,13 @@ def test_formatting_filters():
 def test_fill_escapes_the_text_and_plain_values_but_keeps_built_markup():
     filled = templating.fill("<b>{a}</b> & {b}", a="<i>", b=templating.Markup("<em>x</em>"))
     assert filled == "&lt;b&gt;&lt;i&gt;&lt;/b&gt; &amp; <em>x</em>"
+
+
+def test_asset_features_lists_the_page_then_each_popup_once():
+    page, popup = features.Feature(key="page", title="Page"), features.Feature(key="popup", title="Popup")
+    assert templating.asset_features(None, [popup]) == [popup]
+    assert templating.asset_features(page, []) == [page]
+    assert templating.asset_features(popup, [page, popup]) == [popup, page]    # its page and popup: once, first
 
 
 def test_feature_named_follows_the_registry(client):
