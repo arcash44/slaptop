@@ -15,7 +15,7 @@
      data-result-base="{{ result_base | default(path_prefix('stock_page')) }}">
   <form class="search__form" action="{{ search_action | default(path_for('search_page')) }}" method="get" role="search" autocomplete="off">
     <label class="visually-hidden" for="search-{{ sid }}">{{ placeholder | default(site.SEARCH_LABEL) }}</label>
-    <input class="search__input" id="search-{{ sid }}" name="q" type="search"
+    <input class="input search__input" id="search-{{ sid }}" name="q" type="search"
            placeholder="{{ placeholder | default(site.SEARCH_PLACEHOLDER) }}"
            value="{{ query | default('') }}" maxlength="{{ site.MAX_QUERY_LENGTH }}" spellcheck="false"
            role="combobox" aria-expanded="false" aria-autocomplete="list"

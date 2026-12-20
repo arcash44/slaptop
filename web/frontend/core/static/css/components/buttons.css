@@ -9,5 +9,10 @@
 }
 .btn:hover { background: var(--color-surface-2); }
 .btn[aria-pressed="true"] { background: var(--color-surface-2); border-color: var(--color-text-muted); }
+.btn:disabled { opacity: var(--disabled-opacity); }
+.btn[aria-busy="true"] { cursor: progress; }   /* waiting on the server, e.g. saving */
+/* The one main action of a form or dialog */
+.btn--primary { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-accent-contrast); }
+.btn--primary:hover { background: var(--color-accent-hover); border-color: var(--color-accent-hover); }
 .btn--icon { padding: var(--space-2); line-height: 1; }
 .btn--icon .icon { display: block; width: var(--icon-size); height: var(--icon-size); }

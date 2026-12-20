@@ -25,6 +25,23 @@ def fake_market(fake_alpaca, request):
     sources.source.cache_clear()
 
 
+@pytest.fixture(scope="session", autouse=True)
+def fake_keys(request, tmp_path_factory):
+    """Fake Alpaca keys in the environment, and data_stream's ENV_FILE a throwaway file, for the
+    whole run: every web test (the app's startup included) starts from the same "keys present"
+    state, whatever the developer's alpaca/.env holds, and nothing reads or writes that file.
+    Tests that need "no keys" fake the market. The real keys for `-m live`."""
+    if request.config.option.markexpr.strip() == "live":
+        yield
+        return
+    from data_stream import config
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(config, "ENV_FILE", tmp_path_factory.mktemp("alpaca") / ".env")
+        for name in config.KEY_NAMES:
+            patch.setenv(name, f"FAKE{name}")
+        yield
+
+
 @pytest.fixture(autouse=True)
 def fresh_cache(monkeypatch):
     """Each test starts with an empty cache, empty storage, fresh call budgets (so per-visitor
@@ -71,7 +88,7 @@ def temp_db(monkeypatch, tmp_path):
 
 
 @pytest.fixture(scope="session")
-def app(fake_market):
+def app(fake_market, fake_keys):
     from backend.main import create_app
     return create_app()
 

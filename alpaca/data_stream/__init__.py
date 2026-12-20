@@ -21,7 +21,8 @@ Modules (open these to see everything available):
     config      keys, plan limits, API clients
 
 Who uses what. The web app (../../web) uses the data functions: prices, bars, symbols, the
-calendar and splits; its algorithms compute indicators with TA-Lib in their own package
+calendar and splits, and its setup wizard uses has_keys, keys_work and save_keys. Its
+algorithms compute indicators with TA-Lib in their own package
 (web/backend/features/algorithms/algorithms/indicators.py), so results there never depend on
 this package's pandas versions. `analysis`, `live` (WebSocket) and `events.get_news` are for
 notebooks and scripts.
@@ -36,6 +37,7 @@ import warnings as _warnings
 _warnings.filterwarnings("ignore", message=".*urllib3 v2 only supports OpenSSL.*")
 
 from . import analysis, config, events, historical, live, market, realtime, symbols  # noqa: E402,F401
+from .config import MissingKeys, has_keys, keys_work, save_keys  # noqa: E402,F401
 from ._ratelimit import (  # noqa: E402,F401
     WINDOW as RATE_WINDOW, RateLimitBusy, bulk, status as rate_limit_status,
     use_quick_wait_limit, use_shared_budget,

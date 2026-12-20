@@ -28,10 +28,14 @@
      stylesheet in one (see the comment at its top) #}
   <link rel="stylesheet" href="{{ asset('css/themes/' ~ theme ~ '.css') }}">
   <link rel="stylesheet" href="{{ asset('css/core.css') }}">
-  {# The current feature's own CSS (declared in its Feature(styles=[...])) #}
-  {% if feature %}{% for css in feature.styles %}
-  <link rel="stylesheet" href="{{ feature.asset(css) }}">
-  {% endfor %}{% endif %}
+  {# The features whose popup shows over this page (Feature.overlay), and the features whose own
+     CSS and JS this page loads (Feature(styles=[...], scripts=[...])): the current one, then each
+     popup's, once each #}
+  {% set shown_overlays = overlays() %}
+  {% set page_features = asset_features(feature, shown_overlays) %}
+  {% for f in page_features %}{% for css in f.styles %}
+  <link rel="stylesheet" href="{{ f.asset(css) }}">
+  {% endfor %}{% endfor %}
   {% block head %}{% endblock %}
 </head>
 <body data-page="{{ page | default('') }}" data-request-messages='{{ site.REQUEST_MESSAGES | tojson }}'>
@@ -63,6 +67,9 @@
     </div>
   </footer>
 
+  {# Each shown popup, with its own feature's config as cfg #}
+  {% for f in shown_overlays %}{% with cfg = f.config %}{% include f.overlay.template %}{% endwith %}{% endfor %}
+
   {# Core scripts stay separate small files, unlike core.css: over HTTP/2 (App Runner, CloudFront)
      they download in parallel, and their versioned URLs are cached for a year, so a bundle would
      only add a build step. dom.js, format.js, fetch.js, toggle.js and url-state.js add to
@@ -77,12 +84,13 @@
   <script src="{{ asset('js/search.js') }}" defer></script>
   <script src="{{ asset('js/tabs.js') }}" defer></script>
   <script src="{{ asset('js/info.js') }}" defer></script>
+  <script src="{{ asset('js/dialog.js') }}" defer></script>
   <script src="{{ asset('js/market-refresh.js') }}" defer></script>
   <script src="{{ asset('js/quotes.js') }}" defer></script>
   {% block scripts %}{% endblock %}
-  {# The current feature's own JS (declared in its Feature(scripts=[...])) #}
-  {% if feature %}{% for js in feature.scripts %}
-  <script src="{{ feature.asset(js) }}" defer></script>
-  {% endfor %}{% endif %}
+  {# Then the same features' JS (see the head) #}
+  {% for f in page_features %}{% for js in f.scripts %}
+  <script src="{{ f.asset(js) }}" defer></script>
+  {% endfor %}{% endfor %}
 </body>
 </html>

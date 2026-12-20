@@ -4,8 +4,9 @@ Alpaca market data, as the web app uses it: the only door from features to data_
 Symbol-list lookups (company, search_funds) cost no API call once the list is loaded; the first
 one loads it if startup couldn't. Every Alpaca call, that first load included, runs inside
 core/budget.py alpaca_call(): a failure raises UpstreamError (HTTP 502, logged), so no feature
-maps market-data errors itself, and one that found no room in the Alpaca budget in time (a
-visitor's quick call) raises its subclass MarketBusy (HTTP 503, "try again in a few seconds").
+maps market-data errors itself. Two subclasses aren't faults (HTTP 503, not logged): MarketBusy,
+when a visitor's quick call found no room in the Alpaca budget in time ("try again in a few
+seconds"), and MarketNotSetUp, when this copy has no Alpaca keys yet.
 """
 from __future__ import annotations
 
@@ -84,6 +85,21 @@ class MarketData:
 
     def __init__(self, client=ds):
         self.ds = client
+
+    # ---------------------------------------------------------------- Alpaca keys
+    def has_keys(self) -> bool:
+        """Are there Alpaca keys to use? (No call: it doesn't check that Alpaca accepts them.)"""
+        return self.ds.has_keys()
+
+    def keys_work(self, key: str, secret: str) -> bool:
+        """Does Alpaca accept these keys? One Alpaca call; False if it refuses them, and any other
+        failure is UpstreamError (or MarketBusy), like every Alpaca call."""
+        with alpaca_call():
+            return self.ds.keys_work(key, secret)
+
+    def save_keys(self, key: str, secret: str) -> None:
+        """Keep the keys for this copy (alpaca/.env) and use them from now on, no restart needed."""
+        self.ds.save_keys(key, secret)
 
     # ---------------------------------------------------------------- the symbol list
     def company(self, symbol: str) -> Optional[Company]:

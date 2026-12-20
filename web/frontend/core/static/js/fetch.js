@@ -1,4 +1,5 @@
 // Shared JSON fetching for every page: slaptop.fetchJSON(url, options) -> {status, data}.
+// A GET by default; options.body (any value) sends it as JSON in a POST.
 // Checks the status and that the answer really is JSON (a proxy timeout sends an HTML page),
 // gives up after a timeout, and turns every failure into a sentence a visitor can read
 // (error.message): the answer's own, or one of <body data-request-messages> (core config.py).
@@ -20,13 +21,20 @@
     return MESSAGES.rejected;
   }
 
+  function request(body, signal) {
+    const headers = { Accept: "application/json" };
+    if (body === undefined) return { headers, signal };
+    headers["Content-Type"] = "application/json";
+    return { method: "POST", headers, body: JSON.stringify(body), signal };
+  }
+
   async function fetchJSON(url, options = {}) {
     const timeout = options.timeout || TIMEOUT_MS;
     const signals = [AbortSignal.timeout ? AbortSignal.timeout(timeout) : null, options.signal].filter(Boolean);
     const signal = signals.length > 1 && AbortSignal.any ? AbortSignal.any(signals) : signals[0];
     let res;
     try {
-      res = await fetch(url, { headers: { Accept: "application/json" }, signal });
+      res = await fetch(url, request(options.body, signal));
     } catch (e) {
       if (e.name === "AbortError" && options.signal && options.signal.aborted) throw e;   // caller cancelled
       if (e.name === "TimeoutError" || e.name === "AbortError") {

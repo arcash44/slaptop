@@ -92,7 +92,8 @@ frontend <- backend -> data_stream          server -> backend, cloud
 - Features meet only through services and the `Feature` registration (`core/features.py`):
   `startup` runs each feature's settings checks once the app is built (importing a feature
   does nothing else), and `link_for` lets a page link to another feature's page for a ticker
-  (templates: `links_for(symbol)`) without naming that feature.
+  (templates: `links_for(symbol)`) without naming that feature. `overlay` draws a feature's
+  popup over every page while it says so (the Alpaca setup wizard, while there are no keys).
 - Infrastructure is chosen by URL settings. The backend ships local implementations,
   and `server/app.py` registers the AWS ones from `cloud/` under their URL schemes:
   - `CACHE_URL`: memory → `redis://`
@@ -151,7 +152,7 @@ secrets come from Secrets Manager, never baked into the image.
 | `STORAGE_URL` | `s3://<bucket>/cache` | fund holdings, SEC earnings (frames, per-company filings `sec/companies/<cik>/<concept>.json`, and one EPS index: `sec/eps-index.json`, rebuilt daily), scan results (`algorithms/results/v<RESULTS_FORMAT>/`: a new folder whenever the results' shape changes; old ones are never read again, so add an S3 lifecycle rule expiring them), the RS reference (`algorithms/strength/<fund>.json`) and earlier days' prices (`algorithms/prices/v<PRICES_FORMAT>/<series>/`, one file per company and series, extended each market day and downloaded again in full at least every `PRICES_APPEND_MAX_DAYS` days, and after any split or dividend since its last full download; the same lifecycle rule expires old versions' folders, after more than `PRICES_APPEND_MAX_DAYS`); IAM role needs read/write on that prefix |
 | `STATIC_URL` | `https://<cloudfront>/static` (optional) | after `cloud/scripts/collect_static.py` + `aws s3 sync` |
 | `DATA_STREAM_CACHE_DIR` | Dockerfile: `/tmp/slaptop-cache` | daily symbol list; per container, rebuilt on start |
-| `ENVIRONMENT` | `production` (Dockerfile) | shown by `/healthz` |
+| `ENVIRONMENT` | `production` (Dockerfile) | shown by `/healthz`. **Never `local` on a server:** `local` lets a browser at the same machine save Alpaca keys (`features/alpaca_setup`, docs/launch-readiness.md F15) |
 | `LOG_FORMAT`, `LOG_LEVEL` | `json` (Dockerfile), `info` | JSON lines for CloudWatch |
 | `HOST`, `PORT`, `WEB_WORKERS` | Dockerfile: `0.0.0.0`, `8000`, `1` | scale with copies, not workers. Health checks: liveness `/healthz`, readiness `/readyz` |
 | `TRUSTED_PROXIES` | **`1`** behind App Runner or an ALB (`2` with CloudFront in front) | how many proxies append to `X-Forwarded-For`; the visitor is that many entries from the right (`core/throttle.client_ip`). Wrong (or 0) behind a proxy: per-visitor limits count the proxy, or a forged header |

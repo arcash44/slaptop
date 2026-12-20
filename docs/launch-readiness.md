@@ -387,6 +387,98 @@ logic must be rebuilt against whatever corporate-actions feed a licensed provide
 **Done when:** an extended history can't stay wrongly adjusted after an action the list missed
 (option 1), or the owner accepts the risk.
 
+### F15. Security: the Alpaca setup wizard writes keys from the browser, guarded by ENVIRONMENT=local (found 2026-12-20)
+
+Found while building the Alpaca setup feature (`web/backend/features/alpaca_setup/`). A copy
+without Alpaca keys shows a setup wizard over every page, and its form
+(`POST /api/v1/alpaca-setup/keys`) checks the keys with Alpaca and writes them to `alpaca/.env`.
+It's allowed only when every one of these holds (`AlpacaSetupService._at_this_computer`,
+`_from_our_page`): `ENVIRONMENT` is `local`, the connection comes from loopback, the `Host` is
+`localhost` / `127.0.0.1` / `::1`, `Origin` is the site's own, and there are no keys yet.
+
+**Why it will matter.** Today it only runs on the owner's laptop, and other people who clone
+the repo. On a server, the whole guard rests on `ENVIRONMENT` not being `local`. The Dockerfile
+sets `production`, but a deployment that overrides it (or leaves `ENVIRONMENT` unset, which
+means `local`: `backend/settings.py`) and runs behind a reverse proxy on the same machine could
+let a visitor set the keys for a keyless copy: that copy would then show data from the visitor's
+Alpaca account. Most local proxies are stopped by the loopback check anyway: uvicorn reads proxy
+headers by default and trusts them from `127.0.0.1` and `::1` (0.55: `proxy_headers=True`,
+`forwarded_allow_ips` from `FORWARDED_ALLOW_IPS`, else `127.0.0.1,::1`), so a proxy that sends
+`X-Forwarded-For` (nginx, Caddy and ngrok do by default) makes the visitor's own address the
+client, which isn't loopback. Only a proxy that sends no `X-Forwarded-For` *and* forwards
+`Host: localhost` gets through. Once there are keys the form refuses everything, so
+the risk is only for a copy that starts without keys. Accounts (`features/accounts/`, later)
+will also want "who may change settings" to be a signed-in owner, not "whoever is at this
+machine".
+
+**Where:** `features/alpaca_setup/service.py`, `features/alpaca_setup/config.py`
+(`SETUP_ENVIRONMENT`, `LOCAL_HOSTS`), `alpaca/data_stream/config.py` (`save_keys`).
+
+**Options:**
+1. **At launch, turn the feature off on servers (recommended):** set
+   `DISABLED_FEATURES=alpaca_setup` in the Dockerfile / App Runner settings, so a server never has
+   the route at all, and keys come only from Secrets Manager (AGENTS.md "Moving to AWS").
+2. Keep the guards as they are and add an alarm on `/readyz` showing no symbol list (no keys).
+3. With accounts: let only the signed-in owner change keys, through Secrets Manager rather than
+   a file.
+
+**Owner's decision:** none yet.
+
+**Done when:** no server deployment can reach the key form (option 1), or it's behind owner
+sign-in (option 3).
+
+### F16. Dependency: the setup wizard's sign-up steps describe Alpaca's dashboard (found 2026-12-20)
+
+Found while building the Alpaca setup feature. The wizard tells a new user how to get keys:
+the sign-up page (`SIGNUP_URL`), "Paper Trading" account menu, "API Keys" panel, "Generate New
+Keys" button (`features/alpaca_setup/config.py` `SIGNUP_STEPS`). Alpaca can rename or move any
+of these without notice.
+
+**Why it will matter.** Whenever Alpaca redesigns its dashboard, a newcomer following the
+wizard gets lost. It costs nothing until then, and the fix is a text edit. If slaptop moves to a
+licensed data provider (section 3), the whole feature changes with it: provider keys come from
+Secrets Manager, not from visitors.
+
+**Where:** `features/alpaca_setup/config.py` (`SIGNUP_URL`, `SIGNUP_STEPS`, `WIZARD_TEXTS`).
+
+**Options:** check the steps against Alpaca's dashboard whenever someone reports trouble, or
+once before sharing the repo with anyone new (recommended); no code change needed.
+
+**Owner's decision:** none yet.
+
+**Done when:** the steps match Alpaca's dashboard when last checked, or the feature is removed
+with a move to a licensed provider.
+
+### F17. Security: a malformed JSON body is echoed back in the 422 answer, secrets included (found 2026-12-20)
+
+Found while reviewing the `alpaca-setup` branch. The app has no handler for FastAPI's
+`RequestValidationError`, so a POST whose body doesn't match its model gets FastAPI's default
+answer, which repeats what was sent in each error's `input`. Checked: posting
+`{"secret_key": "MYSECRETVALUE1234"}` to `POST /api/v1/alpaca-setup/keys` answers
+`422 {"detail":[{"type":"missing","loc":["body","key_id"],...,"input":{"secret_key":"MYSECRETVALUE1234"}}]}`.
+It runs before the route, so before any of the route's own checks.
+
+**Why it will matter.** Today the only thing a visitor sends is their own input, back to
+themselves, and the one secret-carrying form (the Alpaca setup wizard) only runs on localhost.
+Once accounts arrive (`features/accounts/`: sign-in and sign-up forms, passwords) or any form
+takes a secret on a public server, every malformed request puts the secret into a response
+body, where a logging proxy, an error tracker, a browser extension or a CloudWatch log of
+response bodies can keep it. The default answer also isn't our error shape (`detail` is a list,
+not a sentence), so `fetch.js` shows a generic message.
+
+**Where:** `web/backend/main.py` (where the error handlers are registered), `core/errors.py`.
+
+**Options:**
+1. **Add one `RequestValidationError` handler (recommended):** answer `422` with our usual
+   `{"detail": "<one sentence>"}` (a `core/config.py` text naming the fields, never their
+   values), through the same handler that answers JSON for `/api/` and the friendly page for
+   browsers.
+2. Keep FastAPI's shape but strip `input` from each error.
+
+**Owner's decision:** none yet.
+
+**Done when:** no 422 answer repeats a submitted value.
+
 ---
 
 ## 3. Moving to a licensed data provider: what it takes

@@ -5,12 +5,15 @@
    Keep each line exactly in this form: @import url("<file>"); */
 @import url("base.css");
 @import url("components/buttons.css");
+@import url("components/input.css");
 @import url("components/search.css");
 @import url("components/card.css");
 @import url("components/notice.css");
 @import url("components/table.css");
 @import url("components/toggle.css");
 @import url("components/info.css");
+@import url("components/dialog.css");
+@import url("components/field.css");
 @import url("components/panel.css");
 @import url("components/quotes.css");
 @import url("components/hero.css");

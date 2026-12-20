@@ -6,7 +6,9 @@ only file that knows about credentials.
 
 Keys are read from (first match wins):
   1. Environment variables APCA_API_KEY_ID / APCA_API_SECRET_KEY
-  2. The .env file in the alpaca/ folder (one level above this package)
+  2. The .env file in the alpaca/ folder (one level above this package), read again while
+     there are no keys, so keys saved there later (save_keys(): the web app's setup wizard)
+     are used without a restart, by every process
 
 Tests swap the clients for an offline fake with use_clients() (see data_stream_testing, next to this package).
 
@@ -19,23 +21,76 @@ from __future__ import annotations
 import os
 import threading
 from pathlib import Path
+from typing import Optional
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv, set_key
 
 # ---------------------------------------------------------------- credentials
 PACKAGE_DIR = Path(__file__).resolve().parent
 ENV_FILE = PACKAGE_DIR.parent / ".env"
 load_dotenv(ENV_FILE)  # does not override real environment variables
+KEY_NAMES = ("APCA_API_KEY_ID", "APCA_API_SECRET_KEY")
+AUTH_REFUSED = (401, 403)   # HTTP statuses Alpaca answers keys it doesn't accept with
+
+
+class MissingKeys(RuntimeError):
+    """There are no Alpaca keys yet (neither in the environment nor in ENV_FILE)."""
+
+
+def _load_keys() -> Optional[tuple[str, str]]:
+    """The keys from the environment, else from ENV_FILE (saved there since this process
+    started, by save_keys() here or in another process). None if neither has both. Keys found
+    in ENV_FILE are copied into the environment, so the file is read only until keys are found."""
+    key, secret = (os.getenv(name) for name in KEY_NAMES)
+    if key and secret:
+        return key, secret
+    saved = dotenv_values(ENV_FILE)
+    key, secret = (saved.get(name) for name in KEY_NAMES)
+    if not (key and secret):
+        return None
+    os.environ.update(zip(KEY_NAMES, (key, secret)))
+    return key, secret
 
 
 def _keys() -> tuple[str, str]:
-    key, secret = os.getenv("APCA_API_KEY_ID"), os.getenv("APCA_API_SECRET_KEY")
-    if not key or not secret:
-        raise RuntimeError(
-            f"Alpaca keys not found. Fill in APCA_API_KEY_ID and "
-            f"APCA_API_SECRET_KEY in {ENV_FILE}"
-        )
-    return key, secret
+    keys = _load_keys()
+    if keys is None:
+        raise MissingKeys(f"Alpaca keys not found. Fill in APCA_API_KEY_ID and "
+                          f"APCA_API_SECRET_KEY in {ENV_FILE}")
+    return keys
+
+
+def has_keys() -> bool:
+    """True once there are Alpaca keys to use (it doesn't check that Alpaca accepts them). Keys
+    found in ENV_FILE are loaded into the environment on the way (_load_keys)."""
+    return _load_keys() is not None
+
+
+def keys_work(key: str, secret: str) -> bool:
+    """Does Alpaca accept these keys? One call (the market clock) on the paper account, which
+    trading_client() uses too. False if Alpaca refuses them; any other failure raises."""
+    from alpaca.common.exceptions import APIError
+    from ._ratelimit import install
+    try:
+        install(_paper_trading_client(key, secret), _BUDGET).get_clock()
+    except APIError as e:
+        if e.status_code in AUTH_REFUSED:
+            return False
+        raise
+    return True
+
+
+def save_keys(key: str, secret: str) -> None:
+    """Write the keys to ENV_FILE (keeping anything else in it) and use them from now on.
+    The file holds a secret, so it is made readable by its owner only (0600) before the secret
+    goes in; set_key keeps that mode. Each key is written in one step (python-dotenv writes a
+    copy beside the file and swaps it in), so the file is never half-written. If the second
+    write fails, only the key ID is there, which counts as no keys: the wizard asks again."""
+    ENV_FILE.touch(mode=0o600)
+    ENV_FILE.chmod(0o600)                  # an existing file (copied from .env.example) may be 0644
+    for name, value in zip(KEY_NAMES, (key, secret)):
+        set_key(ENV_FILE, name, value)
+    os.environ.update(zip(KEY_NAMES, (key, secret)))
 
 
 # ---------------------------------------------------------------- plan limits
@@ -108,10 +163,14 @@ def corporate_actions_client():
     return _client("corporate_actions", lambda: CorporateActionsClient(*_keys()))
 
 
+def _paper_trading_client(key: str, secret: str):
+    from alpaca.trading.client import TradingClient
+    return TradingClient(key, secret, paper=True)
+
+
 def trading_client():
     """Market clock, calendar, asset list. Uses the paper account (no real money)."""
-    from alpaca.trading.client import TradingClient
-    return _client("trading", lambda: TradingClient(*_keys(), paper=True))
+    return _client("trading", lambda: _paper_trading_client(*_keys()))
 
 
 def new_stream(feed=None):

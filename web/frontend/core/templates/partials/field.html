@@ -1,0 +1,15 @@
+{# Form field: a label over a text box. Styles: components/field.css (the box: components/input.css).
+
+     {% from "partials/field.html" import field %}
+     {{ field("key_id", "Key ID") }}
+     {{ field("secret", "Secret", type="password", autocomplete="new-password") }}
+
+   The box is required and never spell-checked or auto-capitalized (built for codes and keys,
+   which also suits most short answers). #}
+{% macro field(name, label, type="text", autocomplete="off") -%}
+<label class="field">
+  <span class="field__label">{{ label }}</span>
+  <input class="input field__input" name="{{ name }}" type="{{ type }}" autocomplete="{{ autocomplete }}"
+         autocapitalize="off" spellcheck="false" required>
+</label>
+{%- endmacro %}

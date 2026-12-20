@@ -78,6 +78,9 @@ MAX_QUERY_LENGTH = 64           # longest search text accepted, in every search 
 SEARCH_LABEL = "Search stocks"  # the banner's search box, for screen readers
 SEARCH_PLACEHOLDER = "Search ticker or company"   # shown in it while it's empty
 
+# ---------------------------------------------------------------- dialogs
+DIALOG_CLOSE_LABEL = "Close"    # every popup's × button (partials/dialog.html), for screen readers
+
 # ---------------------------------------------------------------- error page
 ERROR_TEXTS = {
     "not_found": "Page not found.",       # under "404"
@@ -92,9 +95,11 @@ ROBOTS = "User-agent: *\nDisallow: /api/\nDisallow: /search\nDisallow: /stock/\n
 # ---------------------------------------------------------------- outside calls
 ALPACA_QUICK_MAX_WAIT_SECONDS = 5   # a visitor's request waits at most this long for room in the
                                     # Alpaca budget, then gets MARKET_TEXTS["busy"]
-# What a visitor reads when Alpaca fails ("failed", HTTP 502) or its budget had no room in time
-# ("busy", HTTP 503), on any page or API answer that needed market data (sources/market.py).
+# What a visitor reads when Alpaca fails ("failed", HTTP 502), its budget had no room in time
+# ("busy", HTTP 503) or there are no Alpaca keys yet ("no_keys", HTTP 503), on any page or API
+# answer that needed market data (sources/market.py).
 MARKET_TEXTS = {
     "failed": "Market data provider error. Try again shortly.",
     "busy": "Lots of people are looking right now. Try again in a few seconds.",
+    "no_keys": "Market data isn't connected yet: this copy of the site has no Alpaca keys.",
 }

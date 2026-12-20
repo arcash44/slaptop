@@ -24,6 +24,9 @@ In every template:
                  format.fill)
     links_for(symbol)
                  the other features' pages for a ticker (Feature.link_for): [(url, text), ...]
+    overlays()   the features whose popup (Feature.overlay) is shown over this page (base.html)
+    asset_features(feature, shown_overlays)
+                 the features whose own CSS and JS this page loads (base.html)
     feature_named(key)
                  another feature, or None when it's turned off: link to it by its own link and
                  title without naming its words, e.g. {% set credits = feature_named("credits") %}
@@ -122,6 +125,21 @@ def fill(text: str, **values) -> Markup:
 
 
 @pass_context
+def overlays(context) -> List[Feature]:
+    """The features whose popup (Feature.overlay) shows over this page, for this request."""
+    return [f for f in templates.env.globals["features"]
+            if f.overlay and f.overlay.shown(context["request"])]
+
+
+def asset_features(feature: Optional[Feature], shown_overlays: List[Feature]) -> List[Feature]:
+    """The features whose own CSS and JS (Feature.styles, Feature.scripts) this page loads: the
+    current page's feature, if any, then each feature whose popup shows over it. A feature with
+    both a page and a popup is listed once, so its files load once."""
+    current = [feature] if feature else []
+    return current + [f for f in shown_overlays if f is not feature]
+
+
+@pass_context
 def path_for(context, name: str, query=(), **params) -> str:
     """The path of the route function `name` (raises if that feature is turned off)."""
     return navigation.path(context["request"], name, query, **params)
@@ -161,5 +179,6 @@ def configure(features) -> None:
 templates.env.filters.update(money=money, signed=signed, compact=compact, percent=percent)
 templates.env.globals.update(asset=asset, path_for=path_for, path_prefix=path_prefix, api=api,
                              links_for=links_for, feature_named=feature_named, fill=fill,
+                             overlays=overlays, asset_features=asset_features,
                              site=site, theme="default", features=[], banner=[], home_sections=[],
                              home_panels=[], footer=[], ticker_links=[])

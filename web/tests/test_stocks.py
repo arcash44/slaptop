@@ -18,7 +18,7 @@ import data_stream as ds
 
 from backend.core import clock
 from backend.core import config as site
-from backend.core.errors import BadRequest, TooManyRequests, UpstreamError
+from backend.core.errors import BadRequest, MarketNotSetUp, TooManyRequests, UpstreamError
 from backend.features.algorithms.config import DEFAULT_ALGORITHM
 from backend.features.stocks import config
 from backend.features.stocks.pages import render_page
@@ -47,6 +47,13 @@ class Down(Market):
 
     def snapshots(self, symbols, max_age):
         raise UpstreamError("Market data provider error")
+
+
+class NotSetUp(Market):
+    """A market on a copy with no Alpaca keys yet, as core/budget.py alpaca_call reports it."""
+
+    def snapshots(self, symbols, max_age):
+        raise MarketNotSetUp(site.MARKET_TEXTS["no_keys"])
 
 
 def stock_service(market=None, **changes) -> StocksService:
@@ -103,6 +110,12 @@ def test_stock_page_shows_an_error_when_the_quote_fails(app):
     assert page.context["quote"] is None and page.context["error"] == config.QUOTE_ERROR
     html = render_page(request, page)
     assert html.status_code == 200 and str(escape(config.QUOTE_ERROR)) in html.body.decode()
+
+
+def test_stock_page_says_market_data_isnt_connected_without_logging_a_fault(app, caplog):
+    page = stock_service(NotSetUp()).page(page_request(app, "/stock/MSFT"), "MSFT", "")
+    assert page.context["quote"] is None and page.context["error"] == site.MARKET_TEXTS["no_keys"]
+    assert "Quote failed" not in caplog.text
 
 
 def test_stock_page_decides_spelling_and_range(app):

@@ -1,0 +1,40 @@
+{# The Alpaca setup wizard, shown over every page while there are no Alpaca keys (Feature.overlay;
+   cfg is this feature's config). Three steps, one shown at a time (alpaca_setup.js): how to get
+   keys, the form to paste them, then done. #}
+{% from "partials/dialog.html" import dialog %}
+{% from "partials/field.html" import field %}
+{% set texts = cfg.WIZARD_TEXTS %}
+{% call dialog(cfg.WIZARD_ID, cfg.WIZARD_TITLE, open_on_load=True) %}
+<div class="alpaca-setup" data-alpaca-setup data-api="{{ api('/alpaca-setup/keys') }}"
+     data-texts='{{ texts | tojson }}'>
+  <section class="alpaca-setup__step" data-step="signup">
+    <p>{{ texts.intro }}</p>
+    <ol class="alpaca-setup__list">
+      {% for step in cfg.SIGNUP_STEPS %}<li>{{ step }}</li>{% endfor %}
+    </ol>
+    <p class="muted">{{ texts.own_keys }}</p>
+    <div class="alpaca-setup__actions">
+      <a class="btn" href="{{ cfg.SIGNUP_URL }}" target="_blank" rel="noopener noreferrer">{{ texts.open_alpaca }}</a>
+      <button class="btn btn--primary" type="button" data-step-go="keys">{{ texts.have_keys }}</button>
+    </div>
+  </section>
+
+  <form class="alpaca-setup__step" data-step="keys" hidden>
+    {{ field("key_id", texts.key_id) }}
+    {{ field("secret_key", texts.secret_key, type="password", autocomplete="new-password") }}
+    <p class="muted">{{ texts.stored }}</p>
+    <p class="alpaca-setup__error" data-error role="alert" hidden></p>
+    <div class="alpaca-setup__actions">
+      <button class="btn" type="button" data-step-go="signup">{{ texts.back }}</button>
+      <button class="btn btn--primary" type="submit">{{ texts.save }}</button>
+    </div>
+  </form>
+
+  <section class="alpaca-setup__step" data-step="done" hidden>
+    <p>{{ texts.done }}</p>
+    <div class="alpaca-setup__actions">
+      <button class="btn btn--primary" type="button" data-reload>{{ texts.reload }}</button>
+    </div>
+  </section>
+</div>
+{% endcall %}

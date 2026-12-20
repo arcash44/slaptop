@@ -1,0 +1,17 @@
+{# Dialog: a popup over the page, with a title and a × button. It's the browser's own <dialog>,
+   so focus stays inside it and Escape closes it. Styles: components/dialog.css; js/dialog.js
+   opens it when the page loads (open_on_load=True) and closes it from any button inside with
+   data-dialog-close.
+
+     {% from "partials/dialog.html" import dialog %}
+     {% call dialog("setup", "Connect market data", open_on_load=True) %} ...any HTML... {% endcall %} #}
+{% macro dialog(id, title, open_on_load=False) -%}
+<dialog class="dialog" id="{{ id }}" aria-labelledby="{{ id }}-title"{% if open_on_load %} data-dialog-open-on-load{% endif %}>
+  <div class="dialog__head">
+    <h2 class="dialog__title" id="{{ id }}-title">{{ title }}</h2>
+    <button class="btn btn--icon dialog__close" type="button" data-dialog-close
+            aria-label="{{ site.DIALOG_CLOSE_LABEL }}" title="{{ site.DIALOG_CLOSE_LABEL }}">×</button>
+  </div>
+  <div class="dialog__body">{{ caller() }}</div>
+</dialog>
+{%- endmacro %}

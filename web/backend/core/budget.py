@@ -22,8 +22,9 @@ ALPACA_QUICK_MAX_WAIT_SECONDS): past it the call fails as "busy" instead of hold
 thread. Scans run in data_stream's bulk lane and always wait.
 
 Every Alpaca call the app makes runs inside alpaca_call() (sources/market.py, and the search
-bar's symbol-list lookups), which turns "busy" into MarketBusy (HTTP 503) and any other failure
-into UpstreamError (HTTP 502), so no caller maps market-data errors itself.
+bar's symbol-list lookups), which turns "busy" into MarketBusy (HTTP 503), missing keys into
+MarketNotSetUp (HTTP 503) and any other failure into UpstreamError (HTTP 502), so no caller maps
+market-data errors itself.
 """
 from __future__ import annotations
 
@@ -36,7 +37,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import data_stream as ds
 
 from . import cache, config
-from .errors import MarketBusy, ServiceError, UpstreamError
+from .errors import MarketBusy, MarketNotSetUp, ServiceError, UpstreamError
 
 RETRY_AFTER_SECONDS = 30.0        # after a shared-backend failure, count locally this long
 KEY_PREFIX = "slaptop:rate:"
@@ -132,11 +133,14 @@ def _alpaca(host: str, bulk_lane: bool, per_minute: int, bulk_limit: int, max_wa
 @contextmanager
 def alpaca_call():
     """No room in the Alpaca budget becomes MarketBusy (retry after ALPACA_QUICK_MAX_WAIT_SECONDS),
-    any other failure UpstreamError; our own errors pass through as they are."""
+    no Alpaca keys MarketNotSetUp, any other failure UpstreamError; our own errors pass through
+    as they are."""
     try:
         yield
     except ServiceError:
         raise
+    except ds.MissingKeys as e:
+        raise MarketNotSetUp(config.MARKET_TEXTS["no_keys"]) from e
     except ds.RateLimitBusy as e:
         raise MarketBusy(config.MARKET_TEXTS["busy"],
                          retry_after=config.ALPACA_QUICK_MAX_WAIT_SECONDS) from e

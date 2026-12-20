@@ -7,6 +7,8 @@ from datetime import date, timedelta
 
 import pytest
 
+from backend.core import config as site
+from backend.core.errors import MarketNotSetUp, UpstreamError
 from backend.features.algorithms import config
 from backend.features.algorithms.algorithms import Bar, PriceSeries
 from backend.features.algorithms.algorithms.trend_template import YEAR, rs_score
@@ -77,6 +79,24 @@ def test_each_fund_has_its_own_reference():
 def test_check_needs_a_fund_with_holdings(fund):
     with pytest.raises(ValueError, match="RS_REFERENCE_FUND 'SPY' isn't a fund"):
         StrengthService(targets=Targets(fund), prices=Prices(), cfg=config).check()
+
+
+class Unreachable(Targets):
+    """Targets before the symbol list can load: market data can't answer (`error`)."""
+
+    def __init__(self, error):
+        super().__init__()
+        self.error = error
+
+    def find(self, symbol):
+        raise self.error
+
+
+@pytest.mark.parametrize("error", [MarketNotSetUp(site.MARKET_TEXTS["no_keys"]),
+                                   UpstreamError(site.MARKET_TEXTS["failed"])])
+def test_check_is_skipped_without_market_data_so_the_app_still_starts(error, caplog):
+    StrengthService(targets=Unreachable(error), prices=Prices(), cfg=config).check()
+    assert f"Skipped checking RS_REFERENCE_FUND 'SPY': {error}" in caplog.text
 
 
 def test_the_shipped_reference_fund_is_fine():

@@ -1,8 +1,9 @@
 """
 Feature packages: how the app grows.
 
-A feature is one page (or set of pages) of the site. It has two halves with the same name,
-one in each tree, so backend and frontend stay separate:
+A feature is one page (or set of pages) of the site, or a popup over every page (overlay,
+below). It has two halves with the same name, one in each tree, so backend and frontend stay
+separate:
 
     web/backend/features/<name>/           BACKEND (Python)
         __init__.py     feature = Feature(...)          <- required
@@ -17,7 +18,7 @@ one in each tree, so backend and frontend stay separate:
         models.py       optional database tables (see core/db.py)
 
     web/frontend/features/<name>/          FRONTEND (HTML/CSS/JS)
-        templates/<name>/   its pages
+        templates/<name>/   its pages (and its popup's template)
         static/             <name>.css, <name>.js, icon.svg (its home-page panel)
     (core keeps its own site-wide text in core/config.py the same way)
 
@@ -28,6 +29,10 @@ the banner, the home page and the footer show, and in what order, is core/config
 BANNER_FEATURES, HOME_SECTIONS, HOME_PANELS and FOOTER_FEATURES (features_named()). check_named()
 stops the app at startup if one of those lists (or TICKER_LINKS) names a feature that doesn't
 exist, or one without what its list needs.
+
+A feature can draw a popup over every page (Feature(overlay=Overlay(template, shown))): while
+shown(request) is true, the base layout adds its template, styles and scripts to whatever page
+is open (features/alpaca_setup: its setup wizard, while there are no Alpaca keys).
 
 Features link to each other without knowing each other: a feature's link_for(request, symbol)
 gives its page for a ticker ((url, text), or None), and a page shows the other features'
@@ -57,6 +62,15 @@ log = logging.getLogger(__name__)
 API_PREFIX = "/api/v1"
 
 
+@dataclass(frozen=True)
+class Overlay:
+    """A feature's popup drawn over every page while shown(request) is true (base.html). Its
+    template gets the feature's config.py as `cfg`, and the feature's styles and scripts load
+    with it."""
+    template: str                         # e.g. "alpaca_setup/_wizard.html"
+    shown: Callable[[Request], bool]      # asked on every page: keep it cheap
+
+
 @dataclass
 class Feature:
     key: str                              # folder name in both trees; also its URL/static name
@@ -78,6 +92,7 @@ class Feature:
                                           # settings checks (a typo stops the app at startup)
     link_for: Optional[Callable[[Request, str], Optional[Tuple[str, str]]]] = None
                                           # its page for a ticker, for other features' pages
+    overlay: Optional[Overlay] = None     # its popup over every page, while overlay.shown()
     module: str = ""                      # filled in automatically
     config: Any = None                    # filled in automatically: its config.py (templates
                                           # read it as `cfg`)

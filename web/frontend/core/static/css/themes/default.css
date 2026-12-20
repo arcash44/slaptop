@@ -32,6 +32,7 @@
   /* ---- Text ------------------------------------------------------------- */
   --color-text:       #191919;
   --color-text-muted: #666666;
+  --color-error:      var(--color-down);   /* what went wrong, e.g. in a form */
 
   /* ---- Price movement (always paired with ▲/▼ and a +/- sign) ----------- */
   --color-up:   #006c10;
@@ -202,7 +203,8 @@
   --measure:       72ch;       /* comfortable line length for paragraphs */
   --border-width:  1px;        /* hairlines: cards, tables, inputs */
   --focus-ring-width: 2px;     /* keyboard focus outline */
-  --focus-glow-width: 3px;     /* glow around a focused search box */
+  --focus-glow-width: 3px;     /* glow around a focused text box (components/input.css) */
+  --focus-glow-color: color-mix(in srgb, var(--color-accent) 20%, transparent);   /* its color */
 
   /* ---- Layout widths ----------------------------------------------------- */
   --banner-height:            64px;
@@ -212,6 +214,7 @@
   --home-panels-width:        640px;   /* the stack of panels on the home page */
   --info-size:                22px;       /* the circular "i" button */
   --info-width:               640px;      /* its panel */
+  --dialog-width:             560px;      /* a popup (components/dialog.css) */
   --page-header-heading-width: 320px;  /* below this the search wraps under the title */
   --page-header-search-width: 360px;
   --filter-width:             320px;   /* "filter holdings" box */
@@ -222,6 +225,8 @@
   --stat-min-width:           140px;   /* stock page stat boxes */
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 16px rgb(0 0 0 / 0.04);
   --shadow-popover: 0 8px 28px rgb(0 0 0 / 0.12);
+  --dialog-backdrop: rgb(0 0 0 / 0.45);   /* dims the page behind a popup */
+  --disabled-opacity: 0.6;                /* a button that can't be pressed */
 }
 
 /* ---- Small screens: sizes only (colors stay the same) -------------------- */

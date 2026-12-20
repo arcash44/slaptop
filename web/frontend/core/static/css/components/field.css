@@ -1,0 +1,6 @@
+/* Form field (partials/field.html): a label over a text box (components/input.css). Uses only
+   theme variables. */
+
+.field { display: flex; flex-direction: column; gap: var(--space-1); }
+.field__label { font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.field__input { font-family: var(--font-mono); }    /* codes and keys: easy to check by eye */
